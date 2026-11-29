@@ -1355,6 +1355,13 @@ export function renderCustomerPaymentsPortalHtml({
               }
 
               <div class="payment-card-actions">
+                ${
+                  canSubmitUtr
+                    ? `<button type="button" class="btn-gold btn-sm" data-open-payment-confirm-modal="${escapeHtml(p.id || "")}">
+                        📷 ${escapeHtml(t("payConfirmModalOpenBtn"))}
+                      </button>`
+                    : ""
+                }
                 <button type="button" class="btn-outline" data-print-payment-receipt="${escapeHtml(p.id || "")}">
                   🖨 ${escapeHtml(t("payDownloadReceiptBtn"))}
                 </button>
@@ -1392,14 +1399,24 @@ export function renderCustomerPaymentsPortalHtml({
           <strong>💳 ${escapeHtml(t("payPortalTitle"))}</strong>
           <p>${escapeHtml(t("payPortalSubtitle"))}</p>
         </div>
-        <button
-          type="button"
-          class="btn-gold btn-sm portal-scan-qr-btn"
-          data-open-portal-qr-scanner="true"
-        >
-          <span aria-hidden="true">📷</span>
-          <span>${escapeHtml(t("portalScanQrToPayBtn"))}</span>
-        </button>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+          <button
+            type="button"
+            class="btn-gold btn-sm portal-scan-qr-btn"
+            data-open-portal-qr-scanner="true"
+          >
+            <span aria-hidden="true">📷</span>
+            <span>${escapeHtml(t("portalScanQrToPayBtn"))}</span>
+          </button>
+          <button
+            type="button"
+            class="btn-outline btn-sm"
+            data-open-payment-confirm-modal="quick"
+          >
+            <span aria-hidden="true">✓</span>
+            <span>${escapeHtml(t("payConfirmModalOpenBtn"))}</span>
+          </button>
+        </div>
       </div>
 
       ${scannedUpiPanelHtml || ""}
@@ -1934,9 +1951,131 @@ export function filterPaymentHistoryByStatus(items = [], statusFilter = "all") {
 }
 
 /**
+ * Maps any payment verification status into a high-contrast semantic badge tone
+ * for rapid visual scanning in the Payment History list:
+ *   - verified -> green
+ *   - pending  -> amber
+ *   - rejected -> red
+ *   - refunded -> slate-blue
+ */
+export function getPaymentHistoryVerificationBadgeMeta(paymentStatus = "") {
+  const bucket = classifyPaymentVerificationBucket(paymentStatus);
+  if (bucket === "verified") {
+    return {
+      bucket,
+      tone: "green",
+      badgeClass: "payment-history-badge-verified",
+      rowAccentClass: "is-tone-verified",
+      icon: "✓"
+    };
+  }
+  if (bucket === "rejected") {
+    return {
+      bucket,
+      tone: "red",
+      badgeClass: "payment-history-badge-rejected",
+      rowAccentClass: "is-tone-rejected",
+      icon: "✕"
+    };
+  }
+  if (bucket === "refunded") {
+    return {
+      bucket,
+      tone: "blue",
+      badgeClass: "payment-history-badge-refunded",
+      rowAccentClass: "is-tone-refunded",
+      icon: "↩"
+    };
+  }
+  return {
+    bucket: "pending",
+    tone: "amber",
+    badgeClass: "payment-history-badge-pending",
+    rowAccentClass: "is-tone-pending",
+    icon: "⏳"
+  };
+}
+
+/**
+ * Escapes a single CSV cell per RFC 4180 and neutralizes spreadsheet formula injection
+ * (cells starting with =, +, -, @, tab, or carriage return).
+ */
+export function escapeCsvCell(rawValue) {
+  let str = String(rawValue ?? "");
+  if (/^[=+\-@\t\r]/.test(str)) {
+    str = `'${str}`;
+  }
+  if (/[",\r\n]/.test(str)) {
+    return `"${str.replaceAll('"', '""')}"`;
+  }
+  return str;
+}
+
+/**
+ * Builds an RFC 4180 UTF-8 CSV string containing all currently listed UPI payment history
+ * transactions strictly scoped to the authenticated customer UID.
+ */
+export function buildPaymentHistoryCsv({
+  payments = [],
+  currentUserUid = "",
+  statusFilter = "all",
+  lang = "en",
+  now = new Date()
+} = {}) {
+  const allItems = normalizeUpiPaymentHistoryItems(payments, currentUserUid);
+  const listedItems = filterPaymentHistoryByStatus(allItems, statusFilter);
+
+  const headers = [
+    "Transaction ID",
+    "Booking / Service",
+    "Category",
+    "Transaction UTR",
+    "Amount (INR)",
+    "Date",
+    "Shoot Date",
+    "Verification Status",
+    "Verification Category",
+    "Rejection Reason"
+  ];
+
+  const lines = [headers.map(escapeCsvCell).join(",")];
+  for (const item of listedItems) {
+    const formattedDate = item.dateValue ? formatNetworkTimestamp(item.dateValue, lang) : "";
+    const row = [
+      item.receiptNumber || item.id,
+      item.title,
+      item.paymentCategory === "wedding_booking" ? "Wedding / Event" : "Model Shoot",
+      item.hasUtr ? item.utrNumber : "Not submitted",
+      item.amount > 0 ? String(item.amount) : "0",
+      formattedDate,
+      item.shootDate || "",
+      item.paymentStatus,
+      item.verificationBucket,
+      item.rejectionReason || ""
+    ];
+    lines.push(row.map(escapeCsvCell).join(","));
+  }
+
+  const dateObj = now instanceof Date && !Number.isNaN(now.getTime()) ? now : new Date();
+  const y = dateObj.getFullYear();
+  const m = String(dateObj.getMonth() + 1).padStart(2, "0");
+  const d = String(dateObj.getDate()).padStart(2, "0");
+  const safeFilterSuffix =
+    PAYMENT_HISTORY_STATUS_FILTERS.includes(statusFilter) && statusFilter !== "all"
+      ? `-${statusFilter}`
+      : "";
+
+  return {
+    csv: `\uFEFF${lines.join("\r\n")}\r\n`,
+    filename: `star-artist-payment-history${safeFilterSuffix}-${y}-${m}-${d}.csv`,
+    rowCount: listedItems.length
+  };
+}
+
+/**
  * Renders the Customer Portal 'Payment History' section displaying all past UPI payments
  * fetched from Firestore in a clean scrollable list with Transaction UTR, Amount, Date,
- * and Verification Status.
+ * color-coded Verification Status badges, and a Download CSV export button.
  */
 export function renderCustomerPaymentHistoryHtml({
   payments = [],
@@ -2002,13 +2141,15 @@ export function renderCustomerPaymentHistoryHtml({
               : item.amountContext === "submitted"
               ? t("portalPayHistoryAmtSubmittedLabel")
               : t("portalPayHistoryAmtDueLabel");
+          const badgeMeta = getPaymentHistoryVerificationBadgeMeta(item.paymentStatus);
 
           return `
             <article
-              class="payment-history-row"
+              class="payment-history-row ${escapeHtml(badgeMeta.rowAccentClass)}"
               role="listitem"
               data-payment-history-id="${escapeHtml(item.id)}"
               data-payment-history-bucket="${escapeHtml(item.verificationBucket)}"
+              data-status-tone="${escapeHtml(badgeMeta.tone)}"
             >
               <div class="payment-history-row-head">
                 <div class="payment-history-title-wrap">
@@ -2016,10 +2157,12 @@ export function renderCustomerPaymentHistoryHtml({
                   <h4 class="payment-history-title">${escapeHtml(item.title)}</h4>
                 </div>
                 <span
-                  class="payment-status-pill ${escapeHtml(item.statusClass)}"
+                  class="payment-status-pill payment-history-status-badge ${escapeHtml(badgeMeta.badgeClass)} ${escapeHtml(item.statusClass)}"
                   data-payment-history-status="${escapeHtml(item.paymentStatus)}"
+                  data-status-tone="${escapeHtml(badgeMeta.tone)}"
                 >
-                  ${escapeHtml(item.paymentStatus)}
+                  <span class="payment-history-status-dot" aria-hidden="true"></span>
+                  <span>${escapeHtml(item.paymentStatus)}</span>
                 </span>
               </div>
 
@@ -2064,8 +2207,12 @@ export function renderCustomerPaymentHistoryHtml({
 
                 <div class="payment-history-field">
                   <span class="payment-history-field-label">${escapeHtml(t("portalPayHistoryStatusCol"))}</span>
-                  <strong class="payment-history-verify-text ${escapeHtml(item.statusClass)}">
-                    ${escapeHtml(item.paymentStatus)}
+                  <strong
+                    class="payment-history-verify-text payment-history-status-badge ${escapeHtml(badgeMeta.badgeClass)} ${escapeHtml(item.statusClass)}"
+                    data-status-tone="${escapeHtml(badgeMeta.tone)}"
+                  >
+                    <span class="payment-history-status-dot" aria-hidden="true"></span>
+                    <span>${escapeHtml(item.paymentStatus)}</span>
                   </strong>
                 </div>
               </div>
@@ -2113,15 +2260,26 @@ export function renderCustomerPaymentHistoryHtml({
           <h3 style="margin:0;color:var(--gold);">🧾 ${escapeHtml(t("portalTabPaymentHistory"))}</h3>
           <p style="margin:4px 0 0;font-size:0.86rem;color:var(--text-secondary);">${escapeHtml(t("portalPayHistorySubtitle"))}</p>
         </div>
-        <button
-          id="portalRefreshPaymentHistoryBtn"
-          type="button"
-          class="btn-outline btn-sm"
-          data-refresh-payment-history="true"
-          ${isLoading ? "disabled" : ""}
-        >
-          ↻ ${escapeHtml(t("portalPayHistoryRefreshBtn"))}
-        </button>
+        <div class="portal-payment-history-header-actions">
+          <button
+            id="portalDownloadPaymentHistoryCsvBtn"
+            type="button"
+            class="btn-gold btn-sm portal-pay-history-csv-btn"
+            data-download-payment-history-csv="true"
+            ${visibleItems.length === 0 || isLoading ? "disabled" : ""}
+          >
+            ⬇ ${escapeHtml(t("portalPayHistoryDownloadCsvBtn"))}
+          </button>
+          <button
+            id="portalRefreshPaymentHistoryBtn"
+            type="button"
+            class="btn-outline btn-sm"
+            data-refresh-payment-history="true"
+            ${isLoading ? "disabled" : ""}
+          >
+            ↻ ${escapeHtml(t("portalPayHistoryRefreshBtn"))}
+          </button>
+        </div>
       </div>
 
       <div class="payment-history-kpi-grid">
@@ -2139,8 +2297,24 @@ export function renderCustomerPaymentHistoryHtml({
         </div>
       </div>
 
-      <div class="payment-history-filters" role="group" aria-label="${escapeHtml(t("portalTabPaymentHistory"))}">
-        ${filterChipsHtml}
+      <div class="payment-history-controls-row">
+        <div class="payment-history-filters" role="group" aria-label="${escapeHtml(t("portalTabPaymentHistory"))}">
+          ${filterChipsHtml}
+        </div>
+        <div class="payment-history-status-legend" aria-label="${escapeHtml(t("portalPayHistoryStatusCol"))}">
+          <span class="payment-history-status-badge payment-history-badge-verified" data-status-tone="green">
+            <span class="payment-history-status-dot" aria-hidden="true"></span>
+            <span>${escapeHtml(t("portalPayHistoryFilterVerified"))}</span>
+          </span>
+          <span class="payment-history-status-badge payment-history-badge-pending" data-status-tone="amber">
+            <span class="payment-history-status-dot" aria-hidden="true"></span>
+            <span>${escapeHtml(t("portalPayHistoryFilterPending"))}</span>
+          </span>
+          <span class="payment-history-status-badge payment-history-badge-rejected" data-status-tone="red">
+            <span class="payment-history-status-dot" aria-hidden="true"></span>
+            <span>${escapeHtml(t("portalPayHistoryFilterRejected"))}</span>
+          </span>
+        </div>
       </div>
 
       ${loadingHtml}

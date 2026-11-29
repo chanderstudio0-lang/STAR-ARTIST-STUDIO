@@ -8293,3 +8293,677 @@ test("My Portal 'Payment History' section fetches past UPI payments from Firesto
   assert.ok(css.includes(".payment-history-row"));
 });
 
+test("My Portal 'Payment History' supports Download CSV export of listed transactions and color-coded verification status badges", async () => {
+  const payMod = await import(pathToFileURL(path.join(webDir, "js/payment-system.js")).href);
+  const portalMod = await import(pathToFileURL(path.join(webDir, "js/customer-portal.js")).href);
+  const i18nMod = await import(pathToFileURL(path.join(webDir, "js/i18n.js")).href);
+  const appJs = fs.readFileSync(path.join(webDir, "js/app.js"), "utf8");
+  const css = fs.readFileSync(path.join(webDir, "styles.css"), "utf8");
+
+  // 1. CSV escaping handles commas, quotes, and neutralizes spreadsheet formula injection
+  assert.equal(payMod.escapeCsvCell('Royal, "Gold" Film'), '"Royal, ""Gold"" Film"');
+  assert.equal(payMod.escapeCsvCell("=CMD|' /C calc'!A0"), "'=CMD|' /C calc'!A0");
+  assert.equal(payMod.escapeCsvCell("+SUM(A1:A2)"), "'+SUM(A1:A2)");
+  assert.equal(payMod.escapeCsvCell("@evil"), "'@evil");
+
+  // 2. Semantic verification badge color mapping (green verified, amber pending, red rejected, blue refunded)
+  const verifiedMeta = payMod.getPaymentHistoryVerificationBadgeMeta("Payment Verified");
+  assert.equal(verifiedMeta.tone, "green");
+  assert.equal(verifiedMeta.badgeClass, "payment-history-badge-verified");
+  assert.equal(verifiedMeta.rowAccentClass, "is-tone-verified");
+
+  const pendingMeta = payMod.getPaymentHistoryVerificationBadgeMeta("Submitted for Verification");
+  assert.equal(pendingMeta.tone, "amber");
+  assert.equal(pendingMeta.badgeClass, "payment-history-badge-pending");
+  assert.equal(pendingMeta.rowAccentClass, "is-tone-pending");
+
+  const awaitingMeta = payMod.getPaymentHistoryVerificationBadgeMeta("Payment Pending");
+  assert.equal(awaitingMeta.tone, "amber");
+  assert.equal(awaitingMeta.badgeClass, "payment-history-badge-pending");
+
+  const rejectedMeta = payMod.getPaymentHistoryVerificationBadgeMeta("Payment Rejected");
+  assert.equal(rejectedMeta.tone, "red");
+  assert.equal(rejectedMeta.badgeClass, "payment-history-badge-rejected");
+  assert.equal(rejectedMeta.rowAccentClass, "is-tone-rejected");
+
+  const refundedMeta = payMod.getPaymentHistoryVerificationBadgeMeta("Refund Processed");
+  assert.equal(refundedMeta.tone, "blue");
+  assert.equal(refundedMeta.badgeClass, "payment-history-badge-refunded");
+
+  // 3. CSV export generates strictly UID-scoped, filter-aware transaction CSV
+  const payments = [
+    {
+      id: "pay_csv_1",
+      customerUid: "cust_csv_1",
+      paymentCategory: "wedding_booking",
+      eventType: "Royal Wedding, Jaipur",
+      shootDate: "2026-12-10",
+      verifiedAmount: 15000,
+      paidAmount: 15000,
+      utrNumber: "UTR202611280001",
+      paymentStatus: "Payment Verified",
+      submittedAt: "2026-11-28T09:00:00Z"
+    },
+    {
+      id: "pay_csv_2",
+      customerUid: "cust_csv_1",
+      paymentCategory: "model_booking",
+      modelName: "Meera Kapoor",
+      serviceType: "Editorial Shoot",
+      shootDate: "2026-12-15",
+      requiredAdvance: 6000,
+      utrNumber: "UTR202611280002",
+      paymentStatus: "Submitted for Verification",
+      submittedAt: "2026-11-27T18:30:00Z"
+    },
+    {
+      id: "pay_csv_3",
+      customerUid: "cust_csv_1",
+      paymentCategory: "wedding_booking",
+      eventType: "Mehendi Coverage",
+      requiredAdvance: 4500,
+      utrNumber: "UTR202611280003",
+      paymentStatus: "Payment Rejected",
+      rejectionReason: "Duplicate bank ref",
+      submittedAt: "2026-11-25T10:00:00Z"
+    },
+    {
+      id: "pay_csv_other_uid",
+      customerUid: "cust_other_888",
+      paymentCategory: "wedding_booking",
+      eventType: "LEAKED_OTHER_CUSTOMER",
+      verifiedAmount: 99999,
+      utrNumber: "UTR_SECRET_LEAK",
+      paymentStatus: "Payment Verified",
+      submittedAt: "2026-11-28T10:00:00Z"
+    }
+  ];
+
+  const fixedDate = new Date("2026-11-28T12:00:00Z");
+  const allCsv = payMod.buildPaymentHistoryCsv({
+    payments,
+    currentUserUid: "cust_csv_1",
+    statusFilter: "all",
+    now: fixedDate
+  });
+  assert.equal(allCsv.rowCount, 3);
+  assert.equal(allCsv.filename, "star-artist-payment-history-2026-11-28.csv");
+  assert.ok(allCsv.csv.startsWith("\uFEFFTransaction ID,Booking / Service,Category,Transaction UTR,Amount (INR),Date,Shoot Date,Verification Status,Verification Category,Rejection Reason"));
+  assert.ok(allCsv.csv.includes('"Royal Wedding, Jaipur"'));
+  assert.ok(allCsv.csv.includes("UTR202611280001,15000"));
+  assert.ok(allCsv.csv.includes("UTR202611280002,6000"));
+  assert.ok(allCsv.csv.includes("Duplicate bank ref"));
+  assert.equal(allCsv.csv.includes("LEAKED_OTHER_CUSTOMER"), false);
+  assert.equal(allCsv.csv.includes("UTR_SECRET_LEAK"), false);
+
+  const verifiedOnlyCsv = payMod.buildPaymentHistoryCsv({
+    payments,
+    currentUserUid: "cust_csv_1",
+    statusFilter: "verified",
+    now: fixedDate
+  });
+  assert.equal(verifiedOnlyCsv.rowCount, 1);
+  assert.equal(verifiedOnlyCsv.filename, "star-artist-payment-history-verified-2026-11-28.csv");
+  assert.ok(verifiedOnlyCsv.csv.includes("UTR202611280001"));
+  assert.equal(verifiedOnlyCsv.csv.includes("UTR202611280002"), false);
+
+  // 4. Rendered Payment History HTML includes Download CSV button & color-coded badges/accents/legend
+  const tEn = (k) => i18nMod.TRANSLATIONS.en[k] || k;
+  const html = portalMod.renderCustomerPortalHtml({
+    user: { uid: "cust_csv_1", email: "client@example.com", displayName: "Aarav" },
+    payments,
+    activeTab: "payment-history",
+    t: tEn
+  });
+
+  assert.ok(html.includes('id="portalDownloadPaymentHistoryCsvBtn"'));
+  assert.ok(html.includes('data-download-payment-history-csv="true"'));
+  assert.ok(html.includes("Download CSV"));
+  assert.ok(html.includes("payment-history-badge-verified"));
+  assert.ok(html.includes("payment-history-badge-pending"));
+  assert.ok(html.includes("payment-history-badge-rejected"));
+  assert.ok(html.includes('data-status-tone="green"'));
+  assert.ok(html.includes('data-status-tone="amber"'));
+  assert.ok(html.includes('data-status-tone="red"'));
+  assert.ok(html.includes("is-tone-verified"));
+  assert.ok(html.includes("is-tone-pending"));
+  assert.ok(html.includes("is-tone-rejected"));
+  assert.ok(html.includes("payment-history-status-legend"));
+  assert.ok(html.includes("payment-history-status-dot"));
+
+  // Empty history disables the Download CSV button
+  const emptyHtml = payMod.renderCustomerPaymentHistoryHtml({
+    payments: [],
+    currentUserUid: "cust_csv_1",
+    t: tEn
+  });
+  assert.ok(emptyHtml.includes('id="portalDownloadPaymentHistoryCsvBtn"'));
+  assert.ok(/portalDownloadPaymentHistoryCsvBtn[\s\S]{0,220}disabled/.test(emptyHtml));
+
+  // 5. app.js download trigger, EN/HI i18n keys, and CSS color-coded badge rules
+  assert.ok(appJs.includes("buildPaymentHistoryCsv"));
+  assert.ok(appJs.includes("[data-download-payment-history-csv]"));
+  assert.ok(appJs.includes('type: "text/csv;charset=utf-8;"'));
+  assert.ok(appJs.includes("URL.revokeObjectURL"));
+
+  for (const key of [
+    "portalPayHistoryDownloadCsvBtn",
+    "portalPayHistoryCsvDownloadedToast",
+    "portalPayHistoryCsvEmptyToast",
+    "portalPayHistoryCsvErrorToast"
+  ]) {
+    assert.ok(i18nMod.TRANSLATIONS.en[key], `Missing EN key: ${key}`);
+    assert.ok(i18nMod.TRANSLATIONS.hi[key], `Missing HI key: ${key}`);
+  }
+
+  for (const selector of [
+    ".payment-history-badge-verified",
+    ".payment-history-badge-pending",
+    ".payment-history-badge-rejected",
+    ".payment-history-badge-refunded",
+    ".payment-history-row.is-tone-verified",
+    ".payment-history-row.is-tone-pending",
+    ".payment-history-row.is-tone-rejected"
+  ]) {
+    assert.ok(css.includes(selector), `styles.css missing badge/accent rule: ${selector}`);
+  }
+});
+
+test("Client-side scanned UPI QR validation in app.js strictly verifies 9812890081@ybl before payment confirmation", async () => {
+  const scannerMod = await import(pathToFileURL(path.join(webDir, "js/qr-pay-scanner.js")).href);
+  const payMod = await import(pathToFileURL(path.join(webDir, "js/payment-system.js")).href);
+  const i18nMod = await import(pathToFileURL(path.join(webDir, "js/i18n.js")).href);
+  const appJs = fs.readFileSync(path.join(webDir, "js/app.js"), "utf8");
+
+  assert.equal(payMod.OFFICIAL_STUDIO_UPI_ID, "9812890081@ybl");
+
+  // 1. app.js defines dedicated client-side official UPI QR validator & confirmation screen guards
+  for (const symbol of [
+    "function validateScannedOfficialStudioUpiQr",
+    "function isVerifiedOfficialScannedUpiPayment",
+    "function showPortalQrValidationError",
+    'closest("[data-upi-pay-deep-link]")',
+    "portalScanQrMismatchError",
+    "portalScanQrInvalidError"
+  ]) {
+    assert.ok(appJs.includes(symbol), `web/js/app.js missing required validation guard: ${symbol}`);
+  }
+
+  // 2. Extract validateScannedOfficialStudioUpiQr & isVerifiedOfficialScannedUpiPayment from app.js and execute real cases
+  const valStart = appJs.indexOf("function validateScannedOfficialStudioUpiQr");
+  const errFnStart = appJs.indexOf("function showPortalQrValidationError", valStart);
+  assert.ok(valStart !== -1 && errFnStart > valStart, "Could not locate validation helpers in app.js");
+  const helperSrc = appJs.slice(valStart, errFnStart);
+  const tEn = (k) => i18nMod.TRANSLATIONS.en[k] || k;
+  const { validateScannedOfficialStudioUpiQr, isVerifiedOfficialScannedUpiPayment } = new Function(
+    "OFFICIAL_STUDIO_UPI_ID",
+    "parseUpiPaymentQrDetails",
+    "t",
+    `${helperSrc}\nreturn { validateScannedOfficialStudioUpiQr, isVerifiedOfficialScannedUpiPayment };`
+  )(payMod.OFFICIAL_STUDIO_UPI_ID, scannerMod.parseUpiPaymentQrDetails, tEn);
+
+  // Accepts exact official studio QR (case-insensitive)
+  const validOfficial = validateScannedOfficialStudioUpiQr(
+    "upi://pay?pa=9812890081@YBL&pn=STAR%20ARTIST%20STUDIO&am=2500&cu=INR"
+  );
+  assert.equal(validOfficial.valid, true);
+  assert.equal(validOfficial.upiId ?? validOfficial.scannedUpiId, "9812890081@ybl");
+  assert.equal(validOfficial.parsed.upiId, "9812890081@ybl");
+  assert.equal(validOfficial.parsed.isOfficialStudioUpi, true);
+
+  // Blocks mismatched UPI IDs (even same phone with wrong handle or attacker UPI)
+  const wrongHandle = validateScannedOfficialStudioUpiQr(
+    "upi://pay?pa=9812890081@ibl&pn=STAR%20ARTIST%20STUDIO&am=2500&cu=INR"
+  );
+  assert.equal(wrongHandle.valid, false);
+  assert.equal(wrongHandle.reason, "upi_mismatch");
+  assert.match(wrongHandle.error, /9812890081@ibl/);
+  assert.match(wrongHandle.error, /9812890081@ybl/);
+
+  const attackerQr = validateScannedOfficialStudioUpiQr(
+    "upi://pay?pa=scammer@okaxis&pn=Fake&am=5000&cu=INR"
+  );
+  assert.equal(attackerQr.valid, false);
+  assert.equal(attackerQr.reason, "upi_mismatch");
+  assert.match(attackerQr.error, /scammer@okaxis/);
+
+  // Blocks forged parsed object claiming valid=true while rawPayload points elsewhere
+  const forgedObj = validateScannedOfficialStudioUpiQr({
+    valid: true,
+    upiId: "9812890081@ybl",
+    isOfficialStudioUpi: true,
+    rawPayload: "upi://pay?pa=spoof@ybl&pn=Spoof&am=1000&cu=INR"
+  });
+  assert.equal(forgedObj.valid, false);
+  assert.equal(forgedObj.reason, "upi_mismatch");
+
+  // Blocks non-UPI QR payloads
+  const nonUpi = validateScannedOfficialStudioUpiQr("https://malicious.example.com/pay");
+  assert.equal(nonUpi.valid, false);
+  assert.equal(nonUpi.reason, "invalid_qr");
+
+  // Payment confirmation object guard blocks tampered deep link or wrong UPI ID
+  assert.equal(
+    isVerifiedOfficialScannedUpiPayment({
+      upiId: "9812890081@ybl",
+      isOfficialStudioUpi: true,
+      upiDeepLink: "upi://pay?pa=9812890081@ybl&pn=STAR+ARTIST+STUDIO&am=2500&cu=INR"
+    }),
+    true
+  );
+  assert.equal(
+    isVerifiedOfficialScannedUpiPayment({
+      upiId: "9812890081@ybl",
+      isOfficialStudioUpi: true,
+      upiDeepLink: "upi://pay?pa=hijack@ybl&pn=Hijack&am=2500&cu=INR"
+    }),
+    false
+  );
+  assert.equal(
+    isVerifiedOfficialScannedUpiPayment({
+      upiId: "other@ybl",
+      isOfficialStudioUpi: true
+    }),
+    false
+  );
+
+  // 3. applyScannedUpiPaymentDetails validates before calling closePortalQrScannerModal / setting portalScannedUpiPayment
+  const applyStart = appJs.indexOf("function applyScannedUpiPaymentDetails");
+  const applyEnd = appJs.indexOf("function startPortalQrLiveCamera", applyStart);
+  assert.ok(applyStart !== -1 && applyEnd > applyStart);
+  const applyBody = appJs.slice(applyStart, applyEnd);
+  assert.ok(
+    applyBody.includes("validateScannedOfficialStudioUpiQr(parsedQr)") &&
+      applyBody.indexOf("validateScannedOfficialStudioUpiQr(parsedQr)") <
+        applyBody.indexOf("closePortalQrScannerModal()"),
+    "applyScannedUpiPaymentDetails must validate official UPI ID before closing scanner & rendering confirmation screen"
+  );
+  assert.ok(
+    applyBody.includes("isVerifiedOfficialScannedUpiPayment(prefilled)") &&
+      applyBody.indexOf("isVerifiedOfficialScannedUpiPayment(prefilled)") <
+        applyBody.indexOf("state.portalScannedUpiPayment = prefilled"),
+    "applyScannedUpiPaymentDetails must verify built prefill object before storing confirmation state"
+  );
+
+  // 4. EN and HI translations exist and reference 9812890081@ybl
+  for (const key of ["portalScanQrMismatchError", "portalScanQrInvalidError"]) {
+    assert.ok(i18nMod.TRANSLATIONS.en[key]?.includes("9812890081@ybl"), `EN ${key} must include 9812890081@ybl`);
+    assert.ok(i18nMod.TRANSLATIONS.hi[key]?.includes("9812890081@ybl"), `HI ${key} must include 9812890081@ybl`);
+  }
+});
+
+test("Scanner modal Confirm Payment button stays disabled until regex UPI check confirms 9812890081@ybl", async () => {
+  const scannerMod = await import(pathToFileURL(path.join(webDir, "js/qr-pay-scanner.js")).href);
+  const payMod = await import(pathToFileURL(path.join(webDir, "js/payment-system.js")).href);
+  const i18nMod = await import(pathToFileURL(path.join(webDir, "js/i18n.js")).href);
+  const appJs = fs.readFileSync(path.join(webDir, "js/app.js"), "utf8");
+  const indexHtml = fs.readFileSync(path.join(webDir, "index.html"), "utf8");
+  const stylesCss = fs.readFileSync(path.join(webDir, "styles.css"), "utf8");
+
+  // 1. HTML contains disabled Confirm Payment button and verified summary banner inside scanner modal
+  assert.ok(indexHtml.includes('id="portalQrConfirmPaymentBtn"'), "Missing #portalQrConfirmPaymentBtn in index.html");
+  assert.ok(indexHtml.includes('id="portalQrVerifiedSummary"'), "Missing #portalQrVerifiedSummary in index.html");
+  assert.ok(indexHtml.includes('data-confirm-scanned-payment="true"'), "Missing data-confirm-scanned-payment attribute");
+  const btnSnippetStart = indexHtml.indexOf('id="portalQrConfirmPaymentBtn"');
+  const btnSnippetEnd = indexHtml.indexOf("</button>", btnSnippetStart);
+  const btnSnippet = indexHtml.slice(btnSnippetStart, btnSnippetEnd);
+  assert.ok(btnSnippet.includes("disabled"), "Confirm Payment button must be disabled by default");
+  assert.ok(btnSnippet.includes('aria-disabled="true"'), "Confirm Payment button must start with aria-disabled=true");
+
+  // 2. CSS styles exist for confirm button and verified summary
+  for (const selector of [".portal-qr-verified-summary", ".portal-qr-confirm-row", ".portal-qr-confirm-btn", ".portal-qr-confirm-btn:disabled"]) {
+    assert.ok(stylesCss.includes(selector), `web/styles.css missing ${selector}`);
+  }
+
+  // 3. EN & HI translations exist for Confirm Payment button & verified messages
+  for (const key of [
+    "portalScanQrConfirmPaymentBtn",
+    "portalScanQrVerifiedReadyMsg",
+    "portalScanQrVerifiedReadyAmountMsg"
+  ]) {
+    assert.ok(i18nMod.TRANSLATIONS.en[key], `Missing EN translation for ${key}`);
+    assert.ok(i18nMod.TRANSLATIONS.hi[key], `Missing HI translation for ${key}`);
+  }
+
+  // 4. Click handler re-validates state.portalPendingScannedQr before calling applyScannedUpiPaymentDetails
+  assert.ok(
+    appJs.includes('e.target.closest("[data-confirm-scanned-payment], #portalQrConfirmPaymentBtn")'),
+    "Missing Confirm Payment click handler in app.js"
+  );
+  assert.ok(
+    appJs.includes("handleScannedQrCodeInModal(rawPayload)"),
+    "Live camera onDetected must route through handleScannedQrCodeInModal"
+  );
+  assert.ok(
+    appJs.includes("handleScannedQrCodeInModal(parsed)"),
+    "Fallback QR image upload must route through handleScannedQrCodeInModal"
+  );
+
+  // 5. Execute real extractUpiIdFromQrData + handleScannedQrCodeInModal + setPortalQrConfirmPaymentState against DOM stub
+  const startIdx = appJs.indexOf("function validateScannedOfficialStudioUpiQr");
+  const endIdx = appJs.indexOf("function applyScannedUpiPaymentDetails", startIdx);
+  assert.ok(startIdx !== -1 && endIdx > startIdx, "Could not slice scanner modal validation functions from app.js");
+  const modalValidationSrc = appJs.slice(startIdx, endIdx);
+
+  const makeEl = (initialDisabled = false) => {
+    const classes = new Set(["hidden"]);
+    const attrs = new Map();
+    let focused = false;
+    return {
+      textContent: "",
+      disabled: initialDisabled,
+      classList: {
+        add: (c) => classes.add(c),
+        remove: (c) => classes.delete(c),
+        contains: (c) => classes.has(c)
+      },
+      setAttribute: (k, v) => attrs.set(k, String(v)),
+      getAttribute: (k) => attrs.get(k) ?? null,
+      focus: () => {
+        focused = true;
+      },
+      wasFocused: () => focused
+    };
+  };
+
+  const els = {
+    portalQrConfirmPaymentBtn: makeEl(true),
+    portalQrVerifiedSummary: makeEl(false),
+    portalQrScannerError: makeEl(false),
+    portalQrScannerStatus: makeEl(false)
+  };
+  const fakeDoc = { getElementById: (id) => els[id] || null };
+  const fakeState = { portalScannedUpiPayment: null, portalPendingScannedQr: null };
+  const toasts = [];
+  const tEn = (k) => i18nMod.TRANSLATIONS.en[k] || k;
+
+  const { extractUpiIdFromQrData, handleScannedQrCodeInModal } = new Function(
+    "OFFICIAL_STUDIO_UPI_ID",
+    "parseUpiPaymentQrDetails",
+    "document",
+    "state",
+    "showToast",
+    "t",
+    `${modalValidationSrc}\nreturn { extractUpiIdFromQrData, handleScannedQrCodeInModal };`
+  )(
+    payMod.OFFICIAL_STUDIO_UPI_ID,
+    scannerMod.parseUpiPaymentQrDetails,
+    fakeDoc,
+    fakeState,
+    (msg) => toasts.push(msg),
+    tEn
+  );
+
+  // Regex extraction checks
+  assert.equal(
+    extractUpiIdFromQrData("upi://pay?pa=9812890081@ybl&pn=STAR%20ARTIST%20STUDIO&am=1500&cu=INR"),
+    "9812890081@ybl"
+  );
+  assert.equal(
+    extractUpiIdFromQrData("UPI://PAY?PA=9812890081%40YBL&am=500"),
+    "9812890081@ybl"
+  );
+  assert.equal(
+    extractUpiIdFromQrData("upi://pay?pa=9812890081@ybl&pa=smuggled@okaxis&am=500"),
+    "smuggled@okaxis"
+  );
+  assert.equal(extractUpiIdFromQrData("fakeuser@okhdfcbank"), "fakeuser@okhdfcbank");
+  assert.equal(extractUpiIdFromQrData("https://example.com/not-upi"), "");
+
+  // Case A: Mismatched UPI QR keeps Confirm Payment disabled and shows error
+  const badRes = handleScannedQrCodeInModal("upi://pay?pa=fraudster@ybl&pn=Fake&am=2000&cu=INR");
+  assert.equal(badRes.valid, false);
+  assert.equal(badRes.reason, "upi_mismatch");
+  assert.equal(els.portalQrConfirmPaymentBtn.disabled, true);
+  assert.equal(els.portalQrConfirmPaymentBtn.getAttribute("aria-disabled"), "true");
+  assert.equal(fakeState.portalPendingScannedQr, null);
+  assert.equal(els.portalQrScannerError.classList.contains("hidden"), false);
+  assert.match(els.portalQrScannerError.textContent, /fraudster@ybl/);
+  assert.match(els.portalQrScannerError.textContent, /9812890081@ybl/);
+  assert.equal(els.portalQrVerifiedSummary.classList.contains("hidden"), true);
+  assert.ok(toasts.length >= 1);
+
+  // Case B: Official Studio QR enables Confirm Payment button and populates verified summary
+  const goodRes = handleScannedQrCodeInModal(
+    "upi://pay?pa=9812890081%40YBL&pn=STAR%20ARTIST%20STUDIO&am=2500&cu=INR"
+  );
+  assert.equal(goodRes.valid, true);
+  assert.equal(els.portalQrConfirmPaymentBtn.disabled, false);
+  assert.equal(els.portalQrConfirmPaymentBtn.getAttribute("aria-disabled"), "false");
+  assert.equal(els.portalQrConfirmPaymentBtn.wasFocused(), true);
+  assert.equal(fakeState.portalPendingScannedQr?.upiId, "9812890081@ybl");
+  assert.equal(els.portalQrScannerError.classList.contains("hidden"), true);
+  assert.equal(els.portalQrVerifiedSummary.classList.contains("hidden"), false);
+  assert.match(els.portalQrVerifiedSummary.textContent, /9812890081@ybl/);
+  assert.match(els.portalQrVerifiedSummary.textContent, /2,500/);
+
+  // Case C: Duplicate-pa smuggling QR immediately re-disables Confirm Payment
+  const smuggledRes = handleScannedQrCodeInModal(
+    "upi://pay?pa=9812890081@ybl&pa=attacker@ybl&am=500&cu=INR"
+  );
+  assert.equal(smuggledRes.valid, false);
+  assert.equal(smuggledRes.reason, "upi_mismatch");
+  assert.equal(els.portalQrConfirmPaymentBtn.disabled, true);
+  assert.equal(fakeState.portalPendingScannedQr, null);
+  assert.equal(els.portalQrVerifiedSummary.classList.contains("hidden"), true);
+  assert.match(els.portalQrScannerError.textContent, /attacker@ybl/);
+});
+
+test("Payment Confirmation Modal in app.js provides camera QR trigger button and strictly validates 9812890081@ybl", async () => {
+  const scannerMod = await import(pathToFileURL(path.join(webDir, "js/qr-pay-scanner.js")).href);
+  const payMod = await import(pathToFileURL(path.join(webDir, "js/payment-system.js")).href);
+  const i18nMod = await import(pathToFileURL(path.join(webDir, "js/i18n.js")).href);
+  const appJs = fs.readFileSync(path.join(webDir, "js/app.js"), "utf8");
+  const stylesCss = fs.readFileSync(path.join(webDir, "styles.css"), "utf8");
+
+  // 1. Payment cards and portal banner expose Confirm Payment modal trigger
+  const portalHtml = payMod.renderCustomerPaymentsPortalHtml({
+    payments: [
+      {
+        id: "pay_modal_1",
+        customerUid: "cust_1",
+        paymentCategory: "model_advance",
+        modelName: "Aanya",
+        serviceType: "Fashion Editorial Shoot",
+        totalPrice: 10000,
+        requiredAdvance: 3000,
+        paidAmount: 0,
+        remainingBalance: 10000,
+        priceSetByAdmin: true,
+        paymentStatus: "Payment Pending",
+        bookingStatus: "Payment Pending"
+      }
+    ],
+    paymentConfig: {
+      ...payMod.DEFAULT_PAYMENT_CONFIG,
+      enabled: true,
+      qrVerified: true,
+      qrImageDataUrl: "data:image/png;base64," + "A".repeat(120)
+    },
+    currentUserUid: "cust_1",
+    t: (k) => i18nMod.TRANSLATIONS.en[k] || k
+  });
+  assert.ok(portalHtml.includes('data-open-payment-confirm-modal="pay_modal_1"'), "Payable card must expose Confirm Payment modal trigger");
+  assert.ok(portalHtml.includes('data-open-payment-confirm-modal="quick"'), "Payments banner must expose quick Confirm Payment modal trigger");
+
+  // 2. EN/HI translation keys and CSS classes exist
+  for (const key of [
+    "payConfirmModalOpenBtn",
+    "payConfirmModalTitle",
+    "payConfirmModalScanCameraBtn",
+    "payConfirmModalStopCameraBtn",
+    "payConfirmModalProceedBtn"
+  ]) {
+    assert.ok(i18nMod.TRANSLATIONS.en[key], `Missing EN key: ${key}`);
+    assert.ok(i18nMod.TRANSLATIONS.hi[key], `Missing HI key: ${key}`);
+  }
+  for (const cls of [".payment-confirm-modal-card", ".payment-confirm-scan-btn", ".payment-confirm-camera-section"]) {
+    assert.ok(stylesCss.includes(cls), `Missing CSS selector ${cls}`);
+  }
+
+  // 3. app.js wires button click -> startPaymentConfirmModalCameraScanner -> verifyPaymentConfirmModalScannedQr
+  for (const snippet of [
+    "function openPaymentConfirmationModal",
+    "function startPaymentConfirmModalCameraScanner",
+    "function verifyPaymentConfirmModalScannedQr",
+    'data-trigger-payment-qr-camera="true"',
+    'id="paymentConfirmScanCameraBtn"',
+    "/assets/aistudio/AccountQRCodeBank_Of_Baroda_-_6000_LIGHT_THEME_ec087fa6.png"
+  ]) {
+    assert.ok(appJs.includes(snippet), `web/js/app.js missing ${snippet}`);
+  }
+
+  // 4. Execute real openPaymentConfirmationModal + startPaymentConfirmModalCameraScanner + verifyPaymentConfirmModalScannedQr
+  const valStart = appJs.indexOf("function validateScannedOfficialStudioUpiQr");
+  const valEnd = appJs.indexOf("function showPortalQrValidationError", valStart);
+  const modalStart = appJs.indexOf("const OFFICIAL_STUDIO_QR_ASSET_PATH");
+  const modalEnd = appJs.indexOf("function renderCustomerPortalView", modalStart);
+  assert.ok(valStart !== -1 && valEnd > valStart && modalStart !== -1 && modalEnd > modalStart);
+  const combinedSrc = `${appJs.slice(valStart, valEnd)}\n${appJs.slice(modalStart, modalEnd)}`;
+
+  const makeEl = (initialDisabled = false, initialHidden = true) => {
+    const classes = new Set(initialHidden ? ["hidden"] : []);
+    const attrs = new Map();
+    let focused = false;
+    return {
+      innerHTML: "",
+      textContent: "",
+      disabled: initialDisabled,
+      classList: {
+        add: (c) => classes.add(c),
+        remove: (c) => classes.delete(c),
+        contains: (c) => classes.has(c)
+      },
+      setAttribute: (k, v) => attrs.set(k, String(v)),
+      getAttribute: (k) => attrs.get(k) ?? null,
+      focus: () => {
+        focused = true;
+      },
+      wasFocused: () => focused
+    };
+  };
+
+  const els = {
+    paymentConfirmationModal: makeEl(false, true),
+    paymentConfirmScanCameraBtn: makeEl(false, false),
+    paymentConfirmCameraSection: makeEl(false, true),
+    paymentConfirmScannerVideo: makeEl(false, false),
+    paymentConfirmScannerCanvas: makeEl(false, true),
+    paymentConfirmScannerStatus: makeEl(false, false),
+    paymentConfirmQrError: makeEl(false, true),
+    paymentConfirmQrVerifiedBox: makeEl(false, true),
+    paymentConfirmProceedBtn: makeEl(true, false)
+  };
+  const fakeDoc = {
+    getElementById: (id) => els[id] || null,
+    createElement: () => els.paymentConfirmationModal,
+    body: { appendChild: () => {} }
+  };
+  const fakeState = {
+    paymentConfig: { ...payMod.DEFAULT_PAYMENT_CONFIG },
+    paymentConfirmModalState: {
+      open: false,
+      paymentId: "",
+      bookingLabel: "",
+      payableAmount: 0,
+      cameraActive: false,
+      verifiedQr: null
+    }
+  };
+  const toasts = [];
+  let cameraStartCount = 0;
+  let cameraStopCount = 0;
+  let capturedOnDetected = null;
+  const fakeCreateCamera = ({ onDetected, onStatus }) => {
+    capturedOnDetected = onDetected;
+    return {
+      start: () => {
+        cameraStartCount += 1;
+        onStatus("Point your camera at the STAR ARTIST STUDIO UPI QR code...");
+      },
+      stop: () => {
+        cameraStopCount += 1;
+      }
+    };
+  };
+
+  const {
+    openPaymentConfirmationModal,
+    startPaymentConfirmModalCameraScanner,
+    closePaymentConfirmationModal
+  } = new Function(
+    "OFFICIAL_STUDIO_UPI_ID",
+    "DEFAULT_PAYMENT_CONFIG",
+    "parseUpiPaymentQrDetails",
+    "isUploadedQrImageDataUrl",
+    "formatInrAmount",
+    "createCameraQrScannerController",
+    "document",
+    "state",
+    "showToast",
+    "t",
+    "escapeHtml",
+    `${combinedSrc}\nreturn { openPaymentConfirmationModal, startPaymentConfirmModalCameraScanner, closePaymentConfirmationModal };`
+  )(
+    payMod.OFFICIAL_STUDIO_UPI_ID,
+    payMod.DEFAULT_PAYMENT_CONFIG,
+    scannerMod.parseUpiPaymentQrDetails,
+    payMod.isUploadedQrImageDataUrl,
+    payMod.formatInrAmount,
+    fakeCreateCamera,
+    fakeDoc,
+    fakeState,
+    (msg) => toasts.push(msg),
+    (k) => i18nMod.TRANSLATIONS.en[k] || k,
+    (s) => String(s ?? "")
+  );
+
+  // Open modal -> renders camera scan button & official Studio QR preview
+  openPaymentConfirmationModal({ paymentId: "pay_modal_1", bookingLabel: "Aanya — Fashion Shoot", payableAmount: 3000 });
+  assert.equal(fakeState.paymentConfirmModalState.open, true);
+  assert.equal(els.paymentConfirmationModal.classList.contains("hidden"), false);
+  assert.ok(els.paymentConfirmationModal.innerHTML.includes('id="paymentConfirmScanCameraBtn"'));
+  assert.ok(els.paymentConfirmationModal.innerHTML.includes("9812890081@ybl"));
+  assert.ok(
+    els.paymentConfirmationModal.innerHTML.includes(
+      "/assets/aistudio/AccountQRCodeBank_Of_Baroda_-_6000_LIGHT_THEME_ec087fa6.png"
+    )
+  );
+
+  // Trigger camera button -> starts camera controller & reveals viewfinder
+  startPaymentConfirmModalCameraScanner();
+  assert.equal(cameraStartCount, 1);
+  assert.equal(fakeState.paymentConfirmModalState.cameraActive, true);
+  assert.equal(els.paymentConfirmCameraSection.classList.contains("hidden"), false);
+  assert.equal(typeof capturedOnDetected, "function");
+
+  // Mismatched scanned QR -> keeps Confirm Payment disabled and displays clear error
+  capturedOnDetected("upi://pay?pa=wronguser@ybl&pn=Other&am=3000&cu=INR");
+  assert.equal(els.paymentConfirmProceedBtn.disabled, true);
+  assert.equal(fakeState.paymentConfirmModalState.verifiedQr, null);
+  assert.equal(els.paymentConfirmQrError.classList.contains("hidden"), false);
+  assert.match(els.paymentConfirmQrError.textContent, /wronguser@ybl/);
+  assert.match(els.paymentConfirmQrError.textContent, /9812890081@ybl/);
+  assert.ok(toasts.length >= 1);
+
+  // Valid official studio QR -> stops camera, clears error, enables Confirm Payment
+  capturedOnDetected("upi://pay?pa=9812890081@ybl&pn=STAR%20ARTIST%20STUDIO&am=3000&cu=INR");
+  assert.equal(cameraStopCount, 1);
+  assert.equal(els.paymentConfirmProceedBtn.disabled, false);
+  assert.equal(els.paymentConfirmProceedBtn.getAttribute("aria-disabled"), "false");
+  assert.equal(fakeState.paymentConfirmModalState.verifiedQr?.upiId, "9812890081@ybl");
+  assert.equal(els.paymentConfirmQrError.classList.contains("hidden"), true);
+  assert.equal(els.paymentConfirmQrVerifiedBox.classList.contains("hidden"), false);
+  assert.match(els.paymentConfirmQrVerifiedBox.textContent, /9812890081@ybl/);
+
+  // Close modal -> cleans up state & hides modal
+  closePaymentConfirmationModal();
+  assert.equal(fakeState.paymentConfirmModalState.open, false);
+  assert.equal(fakeState.paymentConfirmModalState.verifiedQr, null);
+  assert.equal(els.paymentConfirmationModal.classList.contains("hidden"), true);
+});
+
+
+
+
+

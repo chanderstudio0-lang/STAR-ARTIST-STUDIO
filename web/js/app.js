@@ -323,6 +323,7 @@ import {
 import {
   DEFAULT_PAYMENT_CONFIG,
   OFFICIAL_STUDIO_UPI_ID,
+  buildPaymentHistoryCsv,
   buildPrintablePaymentReceiptHtml,
   formatInrAmount,
   isAllowedPaymentImageFileMeta,
@@ -423,6 +424,15 @@ const state = {
   myBookingPayments: [],
   activePaymentForm: "model",
   portalScannedUpiPayment: null,
+  portalPendingScannedQr: null,
+  paymentConfirmModalState: {
+    open: false,
+    paymentId: "",
+    bookingLabel: "",
+    payableAmount: 0,
+    cameraActive: false,
+    verifiedQr: null
+  },
   portalPaymentHistoryFilter: "all",
   portalPaymentHistoryLoading: false,
   portalPaymentHistoryError: "",
@@ -4294,6 +4304,12 @@ function wireEvents() {
 
   window.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
+      const payConfirmModal = document.getElementById("paymentConfirmationModal");
+      if (payConfirmModal && !payConfirmModal.classList.contains("hidden")) {
+        e.preventDefault();
+        closePaymentConfirmationModal();
+        return;
+      }
       const qrModal = document.getElementById("portalQrScannerModal");
       if (qrModal && !qrModal.classList.contains("hidden")) {
         e.preventDefault();
@@ -6838,6 +6854,40 @@ function wireProNetworkEvents() {
       return;
     }
 
+    const downloadPayHistoryCsvBtn = e.target.closest("[data-download-payment-history-csv]");
+    if (downloadPayHistoryCsvBtn) {
+      if (!isAuthenticatedMember(state.user)) {
+        showToast(t("authMustSignInToast"));
+        return;
+      }
+      const { csv, filename, rowCount } = buildPaymentHistoryCsv({
+        payments: state.myBookingPayments,
+        currentUserUid: state.user.uid,
+        statusFilter: state.portalPaymentHistoryFilter || "all",
+        lang: state.lang
+      });
+      if (!rowCount) {
+        showToast(t("portalPayHistoryCsvEmptyToast"));
+        return;
+      }
+      try {
+        const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+        const blobUrl = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = blobUrl;
+        link.download = filename;
+        link.style.display = "none";
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+        showToast(t("portalPayHistoryCsvDownloadedToast"));
+      } catch (err) {
+        showToast(err?.message || t("portalPayHistoryCsvErrorToast"));
+      }
+      return;
+    }
+
     const copyHistoryUtrBtn = e.target.closest("[data-copy-history-utr]");
     if (copyHistoryUtrBtn) {
       const utrValue = copyHistoryUtrBtn.getAttribute("data-copy-history-utr") || "";
@@ -7453,11 +7503,119 @@ function wireProNetworkEvents() {
       return;
     }
 
+    const confirmScannedPaymentBtn = e.target.closest("[data-confirm-scanned-payment], #portalQrConfirmPaymentBtn");
+    if (confirmScannedPaymentBtn) {
+      if (confirmScannedPaymentBtn.disabled || !state.portalPendingScannedQr) {
+        setPortalQrConfirmPaymentState({ enabled: false, verifiedQr: null });
+        showPortalQrValidationError(t("portalScanQrInvalidError"));
+        return;
+      }
+      const recheck = validateScannedOfficialStudioUpiQr(state.portalPendingScannedQr);
+      if (!recheck.valid) {
+        setPortalQrConfirmPaymentState({ enabled: false, verifiedQr: null });
+        showPortalQrValidationError(recheck.error);
+        return;
+      }
+      applyScannedUpiPaymentDetails(recheck.parsed);
+      return;
+    }
+
+    const openPayConfirmModalBtn = e.target.closest("[data-open-payment-confirm-modal]");
+    if (openPayConfirmModalBtn) {
+      if (!isAuthenticatedMember(state.user)) {
+        showToast(t("portalSignInRequired"));
+        return;
+      }
+      const paymentIdAttr = String(openPayConfirmModalBtn.getAttribute("data-open-payment-confirm-modal") || "").trim();
+      const matchedRecord =
+        paymentIdAttr && paymentIdAttr !== "quick"
+          ? (state.myBookingPayments || []).find((p) => String(p?.id || "") === paymentIdAttr) || null
+          : null;
+      const bookingLabel = matchedRecord
+        ? matchedRecord.paymentCategory === "wedding_booking"
+          ? matchedRecord.eventType || matchedRecord.serviceType || ""
+          : `${matchedRecord.modelName || "Model"} — ${matchedRecord.serviceType || ""}`.trim()
+        : "";
+      const payableAmount = matchedRecord
+        ? Math.max(0, Number(matchedRecord.requiredAdvance || matchedRecord.remainingBalance || 0) || 0)
+        : 0;
+      openPaymentConfirmationModal({
+        paymentId: matchedRecord ? String(matchedRecord.id || "") : "",
+        bookingLabel,
+        payableAmount
+      });
+      return;
+    }
+
+    const triggerPayConfirmCameraBtn = e.target.closest("[data-trigger-payment-qr-camera], #paymentConfirmScanCameraBtn");
+    if (triggerPayConfirmCameraBtn) {
+      startPaymentConfirmModalCameraScanner();
+      return;
+    }
+
+    const stopPayConfirmCameraBtn = e.target.closest("#paymentConfirmStopCameraBtn");
+    if (stopPayConfirmCameraBtn) {
+      stopPaymentConfirmModalCameraScanner();
+      return;
+    }
+
+    const closePayConfirmModalBtn = e.target.closest("#closePaymentConfirmModalBtn, #cancelPaymentConfirmModalBtn");
+    if (closePayConfirmModalBtn || e.target?.id === "paymentConfirmationModal") {
+      closePaymentConfirmationModal();
+      return;
+    }
+
+    const proceedPayConfirmBtn = e.target.closest("[data-proceed-payment-confirm], #paymentConfirmProceedBtn");
+    if (proceedPayConfirmBtn) {
+      const pendingVerified = state.paymentConfirmModalState?.verifiedQr;
+      if (proceedPayConfirmBtn.disabled || !pendingVerified) {
+        verifyPaymentConfirmModalScannedQr(null);
+        return;
+      }
+      const recheck = validateScannedOfficialStudioUpiQr(pendingVerified);
+      if (!recheck.valid) {
+        verifyPaymentConfirmModalScannedQr(pendingVerified);
+        return;
+      }
+      const targetPaymentId = String(state.paymentConfirmModalState?.paymentId || "").trim();
+      const fallbackAmount = Number(state.paymentConfirmModalState?.payableAmount || 0) || 0;
+      const parsedToApply = {
+        ...recheck.parsed,
+        amount: Number(recheck.parsed.amount || 0) > 0 ? recheck.parsed.amount : fallbackAmount
+      };
+      closePaymentConfirmationModal();
+      applyScannedUpiPaymentDetails(parsedToApply);
+      if (targetPaymentId) {
+        setTimeout(() => {
+          const card = document.querySelector(
+            `[data-payment-id="${CSS?.escape ? CSS.escape(targetPaymentId) : targetPaymentId}"]`
+          );
+          const utrInput = card?.querySelector("input[name='utrNumber']");
+          utrInput?.focus?.();
+        }, 120);
+      }
+      return;
+    }
+
     const clearScannedBtn = e.target.closest("[data-clear-scanned-upi]");
     if (clearScannedBtn) {
       state.portalScannedUpiPayment = null;
       renderCustomerPortalView();
       return;
+    }
+
+    const upiPayLink = e.target.closest("[data-upi-pay-deep-link]");
+    if (upiPayLink) {
+      const hrefVal = String(upiPayLink.getAttribute("href") || "").trim();
+      const stateCheck = isVerifiedOfficialScannedUpiPayment(state.portalScannedUpiPayment);
+      const linkCheck = validateScannedOfficialStudioUpiQr(hrefVal);
+      if (!stateCheck || !linkCheck.valid) {
+        e.preventDefault();
+        state.portalScannedUpiPayment = null;
+        renderCustomerPortalView();
+        showToast(linkCheck.error || t("portalScanQrInvalidError"));
+        return;
+      }
     }
 
     const jumpUtrBtn = e.target.closest("[data-jump-utr-payment-id]");
@@ -7695,6 +7853,7 @@ function wireProNetworkEvents() {
 
     const statusEl = document.getElementById("portalQrScannerStatus");
     const errEl = document.getElementById("portalQrScannerError");
+    setPortalQrConfirmPaymentState({ enabled: false, verifiedQr: null });
     if (errEl) {
       errEl.textContent = "";
       errEl.classList.add("hidden");
@@ -7705,16 +7864,31 @@ function wireProNetworkEvents() {
       expectedUpiId: OFFICIAL_STUDIO_UPI_ID,
       requireOfficialUpi: true
     });
-    if (!parsed.valid) {
-      if (errEl) {
-        errEl.textContent = parsed.error;
-        errEl.classList.remove("hidden");
-      }
-      if (statusEl) statusEl.textContent = t("portalScanQrTryAgainHint");
-      showToast(parsed.error);
-      return;
+    handleScannedQrCodeInModal(parsed);
+  });
+
+  // Fallback QR Image Picker inside Payment Confirmation Modal
+  document.addEventListener("change", async (e) => {
+    const confirmQrInput = e.target.closest("#paymentConfirmQrFileInput");
+    if (!confirmQrInput) return;
+    const pickedFile = confirmQrInput.files?.[0];
+    confirmQrInput.value = "";
+    if (!pickedFile) return;
+
+    const statusEl = document.getElementById("paymentConfirmScannerStatus");
+    const errEl = document.getElementById("paymentConfirmQrError");
+    setPaymentConfirmModalVerifiedState({ verified: false, verifiedQr: null });
+    if (errEl) {
+      errEl.textContent = "";
+      errEl.classList.add("hidden");
     }
-    applyScannedUpiPaymentDetails(parsed);
+    if (statusEl) statusEl.textContent = t("portalScanQrDecodingImage");
+
+    const parsed = await decodeQrImageFileForPayment(pickedFile, {
+      expectedUpiId: OFFICIAL_STUDIO_UPI_ID,
+      requireOfficialUpi: true
+    });
+    verifyPaymentConfirmModalScannedQr(parsed);
   });
 
   // Live sync when customer edits pre-filled Amount or Note inside Scanned UPI Card
@@ -7723,6 +7897,12 @@ function wireProNetworkEvents() {
     const noteEl = e.target.closest("#portalScannedPayNote");
     if (!amountEl && !noteEl) return;
     if (!state.portalScannedUpiPayment) return;
+    if (!isVerifiedOfficialScannedUpiPayment(state.portalScannedUpiPayment)) {
+      state.portalScannedUpiPayment = null;
+      renderCustomerPortalView();
+      showToast(t("portalScanQrInvalidError"));
+      return;
+    }
 
     const nextAmtInput = document.getElementById("portalScannedPayAmount");
     const nextNoteInput = document.getElementById("portalScannedPayNote");
@@ -7731,10 +7911,12 @@ function wireProNetworkEvents() {
 
     state.portalScannedUpiPayment = {
       ...state.portalScannedUpiPayment,
+      upiId: OFFICIAL_STUDIO_UPI_ID,
+      isOfficialStudioUpi: true,
       amount: parsedAmt,
       note: nextNote,
       upiDeepLink: buildSafeUpiPayLink({
-        upiId: state.portalScannedUpiPayment.upiId,
+        upiId: OFFICIAL_STUDIO_UPI_ID,
         payeeName: state.portalScannedUpiPayment.payeeName,
         amount: parsedAmt,
         note: nextNote,
@@ -7866,18 +8048,257 @@ function closePortalQrScannerModal() {
     portalQrScannerController.stop();
     portalQrScannerController = null;
   }
+  setPortalQrConfirmPaymentState({ enabled: false, verifiedQr: null });
   const modal = document.getElementById("portalQrScannerModal");
   if (modal) {
     modal.classList.add("hidden");
   }
 }
 
+/**
+ * Strict client-side verification ensuring any scanned UPI QR payload or parsed
+ * object matches the official STAR ARTIST STUDIO payment ID (9812890081@ybl)
+ * via regex and exact string matching before enabling 'Confirm Payment' or
+ * allowing the user to proceed to the payment confirmation screen.
+ */
+function validateScannedOfficialStudioUpiQr(scannedInput) {
+  const expectedUpiId = String(OFFICIAL_STUDIO_UPI_ID || "9812890081@ybl").trim().toLowerCase();
+  const officialUpiRegex = /^9812890081@ybl$/i;
+
+  const rawPayload =
+    typeof scannedInput === "string"
+      ? scannedInput
+      : scannedInput && typeof scannedInput === "object" && typeof scannedInput.rawPayload === "string"
+        ? scannedInput.rawPayload
+        : "";
+  const regexExtractedUpiId = extractUpiIdFromQrData(rawPayload);
+
+  if (regexExtractedUpiId && (!officialUpiRegex.test(regexExtractedUpiId) || regexExtractedUpiId !== expectedUpiId)) {
+    const mismatchMsg = t("portalScanQrMismatchError").replace("{scanned}", regexExtractedUpiId);
+    return {
+      valid: false,
+      reason: "upi_mismatch",
+      scannedUpiId: regexExtractedUpiId,
+      expectedUpiId,
+      parsed: null,
+      error: mismatchMsg
+    };
+  }
+
+  let parsed = null;
+  if (typeof scannedInput === "string") {
+    parsed = parseUpiPaymentQrDetails(scannedInput, {
+      expectedUpiId,
+      requireOfficialUpi: true
+    });
+  } else if (scannedInput && typeof scannedInput === "object") {
+    if (typeof scannedInput.rawPayload === "string" && scannedInput.rawPayload.trim()) {
+      parsed = parseUpiPaymentQrDetails(scannedInput.rawPayload, {
+        expectedUpiId,
+        requireOfficialUpi: true
+      });
+    } else {
+      parsed = scannedInput;
+    }
+  }
+
+  if (!parsed || typeof parsed !== "object") {
+    return {
+      valid: false,
+      reason: "invalid_qr",
+      scannedUpiId: regexExtractedUpiId,
+      expectedUpiId,
+      parsed: null,
+      error: t("portalScanQrInvalidError")
+    };
+  }
+
+  const scannedUpiId = regexExtractedUpiId || String(parsed.upiId || "").trim().toLowerCase();
+  if (scannedUpiId && (!officialUpiRegex.test(scannedUpiId) || scannedUpiId !== expectedUpiId)) {
+    const mismatchMsg = t("portalScanQrMismatchError").replace("{scanned}", scannedUpiId);
+    return {
+      valid: false,
+      reason: "upi_mismatch",
+      scannedUpiId,
+      expectedUpiId,
+      parsed: null,
+      error: mismatchMsg
+    };
+  }
+
+  if (
+    !parsed.valid ||
+    !parsed.isOfficialStudioUpi ||
+    !officialUpiRegex.test(scannedUpiId) ||
+    scannedUpiId !== expectedUpiId
+  ) {
+    return {
+      valid: false,
+      reason: "invalid_qr",
+      scannedUpiId,
+      expectedUpiId,
+      parsed: null,
+      error: parsed.error || t("portalScanQrInvalidError")
+    };
+  }
+
+  return {
+    valid: true,
+    reason: "verified",
+    scannedUpiId: expectedUpiId,
+    expectedUpiId,
+    parsed: {
+      ...parsed,
+      upiId: expectedUpiId,
+      isOfficialStudioUpi: true
+    },
+    error: ""
+  };
+}
+
+/**
+ * Extracts the UPI payee address (`pa=...` query param or bare UPI handle) from
+ * raw scanned QR code text using regex so mismatched or smuggled UPI IDs are
+ * caught immediately.
+ */
+function extractUpiIdFromQrData(rawQrData) {
+  const text = String(rawQrData || "").trim();
+  if (!text) return "";
+  const paMatches = [...text.matchAll(/(?:^|[?&])pa=([^&#\s]+)/gi)];
+  if (paMatches.length > 0) {
+    const normalizedIds = paMatches
+      .map((match) => {
+        let decoded = match[1] || "";
+        try {
+          decoded = decodeURIComponent(decoded.replace(/\+/g, " "));
+        } catch {
+          // Preserve raw matched value if percent-encoding is malformed
+        }
+        return String(decoded || "").trim().toLowerCase();
+      })
+      .filter(Boolean);
+    const mismatched = normalizedIds.find((id) => !/^9812890081@ybl$/i.test(id));
+    return mismatched || normalizedIds[0] || "";
+  }
+  if (/^[a-zA-Z0-9._\-]{2,}@[a-zA-Z0-9]{2,}$/.test(text)) {
+    return text.toLowerCase();
+  }
+  return "";
+}
+
+function isVerifiedOfficialScannedUpiPayment(paymentObj) {
+  if (!paymentObj || typeof paymentObj !== "object") return false;
+  const expectedUpiId = String(OFFICIAL_STUDIO_UPI_ID || "9812890081@ybl").trim().toLowerCase();
+  const actualUpiId = String(paymentObj.upiId || "").trim().toLowerCase();
+  if (!/^9812890081@ybl$/i.test(actualUpiId) || actualUpiId !== expectedUpiId || paymentObj.isOfficialStudioUpi !== true) {
+    return false;
+  }
+  if (paymentObj.upiDeepLink) {
+    const regexDeepLinkUpi = extractUpiIdFromQrData(paymentObj.upiDeepLink);
+    if (regexDeepLinkUpi !== expectedUpiId) {
+      return false;
+    }
+    const linkCheck = parseUpiPaymentQrDetails(paymentObj.upiDeepLink, {
+      expectedUpiId,
+      requireOfficialUpi: true
+    });
+    if (!linkCheck.valid || linkCheck.upiId !== expectedUpiId) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function showPortalQrValidationError(errorMessage) {
+  const cleanError = String(errorMessage || t("portalScanQrInvalidError")).trim();
+  const statusEl = document.getElementById("portalQrScannerStatus");
+  const errEl = document.getElementById("portalQrScannerError");
+  state.portalScannedUpiPayment = null;
+  setPortalQrConfirmPaymentState({ enabled: false, verifiedQr: null });
+  if (errEl) {
+    errEl.textContent = cleanError;
+    errEl.classList.remove("hidden");
+  }
+  if (statusEl) {
+    statusEl.textContent = t("portalScanQrTryAgainHint");
+  }
+  showToast(cleanError);
+}
+
+function setPortalQrConfirmPaymentState({ enabled = false, verifiedQr = null } = {}) {
+  const confirmBtn = document.getElementById("portalQrConfirmPaymentBtn");
+  const summaryEl = document.getElementById("portalQrVerifiedSummary");
+  const isVerified = Boolean(
+    enabled && verifiedQr && validateScannedOfficialStudioUpiQr(verifiedQr).valid
+  );
+
+  state.portalPendingScannedQr = isVerified ? verifiedQr : null;
+
+  if (confirmBtn) {
+    confirmBtn.disabled = !isVerified;
+    confirmBtn.setAttribute("aria-disabled", isVerified ? "false" : "true");
+  }
+
+  if (summaryEl) {
+    if (isVerified) {
+      const amt = Number(verifiedQr.amount || 0);
+      const summaryMsg =
+        amt > 0
+          ? t("portalScanQrVerifiedReadyAmountMsg").replace("{amount}", amt.toLocaleString("en-IN"))
+          : t("portalScanQrVerifiedReadyMsg");
+      summaryEl.textContent = summaryMsg;
+      summaryEl.classList.remove("hidden");
+    } else {
+      summaryEl.textContent = "";
+      summaryEl.classList.add("hidden");
+    }
+  }
+}
+
+function handleScannedQrCodeInModal(scannedInput) {
+  const validation = validateScannedOfficialStudioUpiQr(scannedInput);
+  if (!validation.valid) {
+    setPortalQrConfirmPaymentState({ enabled: false, verifiedQr: null });
+    showPortalQrValidationError(validation.error);
+    return validation;
+  }
+
+  const errEl = document.getElementById("portalQrScannerError");
+  const statusEl = document.getElementById("portalQrScannerStatus");
+  if (errEl) {
+    errEl.textContent = "";
+    errEl.classList.add("hidden");
+  }
+  if (statusEl) {
+    statusEl.textContent = t("portalScanQrVerifiedReadyMsg");
+  }
+
+  setPortalQrConfirmPaymentState({
+    enabled: true,
+    verifiedQr: validation.parsed
+  });
+
+  document.getElementById("portalQrConfirmPaymentBtn")?.focus?.();
+  return validation;
+}
+
 function applyScannedUpiPaymentDetails(parsedQr) {
-  const prefilled = buildPrefilledUpiPaymentDetails(parsedQr, {
+  const validation = validateScannedOfficialStudioUpiQr(parsedQr);
+  if (!validation.valid) {
+    showPortalQrValidationError(validation.error);
+    return false;
+  }
+
+  const prefilled = buildPrefilledUpiPaymentDetails(validation.parsed, {
     customerPayments: state.myBookingPayments || [],
     fallbackConfig: state.paymentConfig || DEFAULT_PAYMENT_CONFIG
   });
-  if (!prefilled) return;
+  if (!prefilled || !isVerifiedOfficialScannedUpiPayment(prefilled)) {
+    showPortalQrValidationError(
+      t("portalScanQrMismatchError").replace("{scanned}", String(prefilled?.upiId || "unknown"))
+    );
+    return false;
+  }
 
   closePortalQrScannerModal();
   state.portalScannedUpiPayment = prefilled;
@@ -7894,6 +8315,7 @@ function applyScannedUpiPaymentDetails(parsedQr) {
     const card = document.getElementById("portalScannedUpiCard");
     card?.scrollIntoView?.({ behavior: "smooth", block: "start" });
   }, 60);
+  return true;
 }
 
 function startPortalQrLiveCamera() {
@@ -7903,6 +8325,8 @@ function startPortalQrLiveCamera() {
   const canvasEl = document.getElementById("portalQrScannerCanvas");
   const statusEl = document.getElementById("portalQrScannerStatus");
   const errEl = document.getElementById("portalQrScannerError");
+
+  setPortalQrConfirmPaymentState({ enabled: false, verifiedQr: null });
 
   if (permissionEl) {
     permissionEl.classList.add("hidden");
@@ -7939,20 +8363,7 @@ function startPortalQrLiveCamera() {
       if (statusEl) statusEl.textContent = t("portalScanQrTryAgainHint");
     },
     onDetected: (rawPayload) => {
-      const parsed = parseUpiPaymentQrDetails(rawPayload, {
-        expectedUpiId: OFFICIAL_STUDIO_UPI_ID,
-        requireOfficialUpi: true
-      });
-      if (!parsed.valid) {
-        if (errEl) {
-          errEl.textContent = parsed.error;
-          errEl.classList.remove("hidden");
-        }
-        if (statusEl) statusEl.textContent = t("portalScanQrTryAgainHint");
-        showToast(parsed.error);
-        return;
-      }
-      applyScannedUpiPaymentDetails(parsed);
+      handleScannedQrCodeInModal(rawPayload);
     }
   });
 
@@ -7969,6 +8380,8 @@ function openPortalQrScannerModal({ skipPermissionNotice = false } = {}) {
     portalQrScannerController.stop();
     portalQrScannerController = null;
   }
+
+  setPortalQrConfirmPaymentState({ enabled: false, verifiedQr: null });
 
   const errorEl = document.getElementById("portalQrScannerError");
   if (errorEl) {
@@ -7987,6 +8400,286 @@ function openPortalQrScannerModal({ skipPermissionNotice = false } = {}) {
   }
 
   startPortalQrLiveCamera();
+}
+
+const OFFICIAL_STUDIO_QR_ASSET_PATH =
+  "/assets/aistudio/AccountQRCodeBank_Of_Baroda_-_6000_LIGHT_THEME_ec087fa6.png";
+let paymentConfirmCameraController = null;
+
+function stopPaymentConfirmModalCameraScanner() {
+  if (paymentConfirmCameraController) {
+    paymentConfirmCameraController.stop();
+    paymentConfirmCameraController = null;
+  }
+  state.paymentConfirmModalState.cameraActive = false;
+  const cameraSection = document.getElementById("paymentConfirmCameraSection");
+  if (cameraSection) {
+    cameraSection.classList.add("hidden");
+  }
+}
+
+function closePaymentConfirmationModal() {
+  stopPaymentConfirmModalCameraScanner();
+  state.paymentConfirmModalState = {
+    open: false,
+    paymentId: "",
+    bookingLabel: "",
+    payableAmount: 0,
+    cameraActive: false,
+    verifiedQr: null
+  };
+  const modal = document.getElementById("paymentConfirmationModal");
+  if (modal) {
+    modal.classList.add("hidden");
+  }
+}
+
+function setPaymentConfirmModalVerifiedState({ verified = false, verifiedQr = null } = {}) {
+  const proceedBtn = document.getElementById("paymentConfirmProceedBtn");
+  const verifiedBox = document.getElementById("paymentConfirmQrVerifiedBox");
+  const isOfficial = Boolean(
+    verified && verifiedQr && validateScannedOfficialStudioUpiQr(verifiedQr).valid
+  );
+
+  state.paymentConfirmModalState.verifiedQr = isOfficial ? verifiedQr : null;
+
+  if (proceedBtn) {
+    proceedBtn.disabled = !isOfficial;
+    proceedBtn.setAttribute("aria-disabled", isOfficial ? "false" : "true");
+  }
+
+  if (verifiedBox) {
+    if (isOfficial) {
+      const amt = Number(verifiedQr.amount || state.paymentConfirmModalState.payableAmount || 0);
+      verifiedBox.textContent =
+        amt > 0
+          ? t("portalScanQrVerifiedReadyAmountMsg").replace("{amount}", amt.toLocaleString("en-IN"))
+          : t("portalScanQrVerifiedReadyMsg");
+      verifiedBox.classList.remove("hidden");
+    } else {
+      verifiedBox.textContent = "";
+      verifiedBox.classList.add("hidden");
+    }
+  }
+}
+
+/**
+ * Validates any UPI QR code scanned inside the Payment Confirmation Modal,
+ * ensuring the extracted UPI ID strictly matches '9812890081@ybl' before
+ * enabling final payment confirmation.
+ */
+function verifyPaymentConfirmModalScannedQr(scannedInput) {
+  const validation = validateScannedOfficialStudioUpiQr(scannedInput);
+  const errEl = document.getElementById("paymentConfirmQrError");
+  const statusEl = document.getElementById("paymentConfirmScannerStatus");
+
+  if (!validation.valid) {
+    setPaymentConfirmModalVerifiedState({ verified: false, verifiedQr: null });
+    const cleanErr = String(validation.error || t("portalScanQrInvalidError")).trim();
+    if (errEl) {
+      errEl.textContent = cleanErr;
+      errEl.classList.remove("hidden");
+    }
+    if (statusEl) {
+      statusEl.textContent = t("portalScanQrTryAgainHint");
+    }
+    showToast(cleanErr);
+    return validation;
+  }
+
+  stopPaymentConfirmModalCameraScanner();
+  if (errEl) {
+    errEl.textContent = "";
+    errEl.classList.add("hidden");
+  }
+  if (statusEl) {
+    statusEl.textContent = t("portalScanQrVerifiedReadyMsg");
+  }
+  setPaymentConfirmModalVerifiedState({
+    verified: true,
+    verifiedQr: validation.parsed
+  });
+  document.getElementById("paymentConfirmProceedBtn")?.focus?.();
+  return validation;
+}
+
+function startPaymentConfirmModalCameraScanner() {
+  const cameraSection = document.getElementById("paymentConfirmCameraSection");
+  const videoEl = document.getElementById("paymentConfirmScannerVideo");
+  const canvasEl = document.getElementById("paymentConfirmScannerCanvas");
+  const statusEl = document.getElementById("paymentConfirmScannerStatus");
+  const errEl = document.getElementById("paymentConfirmQrError");
+
+  setPaymentConfirmModalVerifiedState({ verified: false, verifiedQr: null });
+
+  if (cameraSection) {
+    cameraSection.classList.remove("hidden");
+  }
+  if (errEl) {
+    errEl.textContent = "";
+    errEl.classList.add("hidden");
+  }
+  if (statusEl) {
+    statusEl.textContent = t("portalScanQrStartingCamera");
+  }
+
+  if (paymentConfirmCameraController) {
+    paymentConfirmCameraController.stop();
+    paymentConfirmCameraController = null;
+  }
+
+  state.paymentConfirmModalState.cameraActive = true;
+  paymentConfirmCameraController = createCameraQrScannerController({
+    videoEl,
+    canvasEl,
+    onStatus: (msg) => {
+      if (statusEl) statusEl.textContent = String(msg || "");
+    },
+    onError: (msg) => {
+      state.paymentConfirmModalState.cameraActive = false;
+      const cleanMsg = String(msg || "Unable to access camera.");
+      if (errEl) {
+        errEl.textContent = cleanMsg;
+        errEl.classList.remove("hidden");
+      }
+      if (statusEl) statusEl.textContent = t("portalScanQrTryAgainHint");
+    },
+    onDetected: (rawPayload) => {
+      verifyPaymentConfirmModalScannedQr(rawPayload);
+    }
+  });
+
+  paymentConfirmCameraController.start();
+}
+
+function openPaymentConfirmationModal({ paymentId = "", bookingLabel = "", payableAmount = 0 } = {}) {
+  stopPaymentConfirmModalCameraScanner();
+
+  const cleanAmount = Math.max(0, Math.round(Number(payableAmount) || 0));
+  const cleanLabel = String(bookingLabel || "").trim();
+  state.paymentConfirmModalState = {
+    open: true,
+    paymentId: String(paymentId || "").trim(),
+    bookingLabel: cleanLabel,
+    payableAmount: cleanAmount,
+    cameraActive: false,
+    verifiedQr: null
+  };
+
+  let modal = document.getElementById("paymentConfirmationModal");
+  if (!modal) {
+    modal = document.createElement("div");
+    modal.id = "paymentConfirmationModal";
+    modal.className = "modal-backdrop hidden";
+    modal.setAttribute("role", "dialog");
+    modal.setAttribute("aria-modal", "true");
+    modal.setAttribute("aria-labelledby", "paymentConfirmModalTitle");
+    document.body.appendChild(modal);
+  }
+
+  const configuredQr = String(state.paymentConfig?.qrImageDataUrl || "").trim();
+  const previewQrSrc = isUploadedQrImageDataUrl(configuredQr)
+    ? configuredQr
+    : OFFICIAL_STUDIO_QR_ASSET_PATH;
+  const payeeName = String(state.paymentConfig?.payeeName || DEFAULT_PAYMENT_CONFIG.payeeName).trim();
+
+  modal.innerHTML = `
+    <div class="modal-card payment-confirm-modal-card">
+      <div class="portal-qr-scanner-head">
+        <div>
+          <span class="eyebrow">${escapeHtml(t("payConfirmModalEyebrow"))}</span>
+          <h3 id="paymentConfirmModalTitle" style="margin: 4px 0 0; color: var(--gold);">
+            ${escapeHtml(t("payConfirmModalTitle"))}
+          </h3>
+        </div>
+        <button id="closePaymentConfirmModalBtn" class="icon-btn" type="button" aria-label="Close">✕</button>
+      </div>
+      <p class="portal-qr-scanner-sub">${escapeHtml(t("payConfirmModalSub"))}</p>
+
+      <div class="payment-confirm-summary-card">
+        <div class="payment-confirm-summary-meta">
+          <strong>${escapeHtml(cleanLabel || payeeName)}</strong>
+          <span>UPI ID: <strong>${escapeHtml(OFFICIAL_STUDIO_UPI_ID)}</strong></span>
+          ${
+            cleanAmount > 0
+              ? `<span>${escapeHtml(t("payExactAmountLabel"))}: <strong>${escapeHtml(formatInrAmount(cleanAmount))}</strong></span>`
+              : ""
+          }
+        </div>
+        <img
+          src="${escapeHtml(previewQrSrc)}"
+          alt="${escapeHtml(t("payConfirmModalOfficialQrLabel"))}"
+          class="payment-confirm-qr-thumb"
+        />
+      </div>
+
+      <button
+        id="paymentConfirmScanCameraBtn"
+        type="button"
+        class="btn-gold payment-confirm-scan-btn"
+        data-trigger-payment-qr-camera="true"
+      >
+        <span aria-hidden="true">📷</span>
+        <span>${escapeHtml(t("payConfirmModalScanCameraBtn"))}</span>
+      </button>
+
+      <div id="paymentConfirmCameraSection" class="payment-confirm-camera-section hidden">
+        <div class="portal-qr-viewfinder">
+          <video id="paymentConfirmScannerVideo" class="portal-qr-video" autoplay playsinline muted></video>
+          <canvas id="paymentConfirmScannerCanvas" class="hidden" aria-hidden="true"></canvas>
+          <div class="portal-qr-reticle" aria-hidden="true">
+            <span class="portal-qr-scanline"></span>
+          </div>
+        </div>
+        <div id="paymentConfirmScannerStatus" class="portal-qr-status" role="status" aria-live="polite">
+          ${escapeHtml(t("portalScanQrStartingCamera"))}
+        </div>
+        <div class="portal-qr-fallback-row">
+          <label class="btn-outline btn-sm portal-qr-upload-label" for="paymentConfirmQrFileInput">
+            <span aria-hidden="true">🖼</span>
+            <span>${escapeHtml(t("portalScanQrUploadFallbackBtn"))}</span>
+          </label>
+          <button id="paymentConfirmStopCameraBtn" type="button" class="btn-outline btn-sm">
+            ${escapeHtml(t("payConfirmModalStopCameraBtn"))}
+          </button>
+        </div>
+      </div>
+
+      <input
+        id="paymentConfirmQrFileInput"
+        type="file"
+        accept="image/png,image/jpeg,image/webp"
+        capture="environment"
+        class="hidden"
+      />
+
+      <div id="paymentConfirmQrError" class="payment-utr-error hidden" role="alert" aria-live="assertive"></div>
+      <div id="paymentConfirmQrVerifiedBox" class="portal-qr-verified-summary hidden" role="status" aria-live="polite"></div>
+
+      <div class="payment-confirm-modal-actions">
+        <button
+          id="paymentConfirmProceedBtn"
+          type="button"
+          class="btn-gold portal-qr-confirm-btn"
+          data-proceed-payment-confirm="true"
+          disabled
+          aria-disabled="true"
+        >
+          ${escapeHtml(t("payConfirmModalProceedBtn"))}
+        </button>
+        <button id="cancelPaymentConfirmModalBtn" type="button" class="btn-outline btn-sm">
+          ${escapeHtml(t("payConfirmModalCancelBtn"))}
+        </button>
+      </div>
+
+      <p class="upi-security-note" style="margin: 0;">
+        ${escapeHtml(t("portalScanQrOfficialGuardNote"))}
+      </p>
+    </div>
+  `;
+
+  modal.classList.remove("hidden");
+  document.getElementById("paymentConfirmScanCameraBtn")?.focus?.();
 }
 
 function renderCustomerPortalView({ checkUrlDeepLink = false } = {}) {
@@ -8068,7 +8761,9 @@ function renderCustomerPortalView({ checkUrlDeepLink = false } = {}) {
     paymentConfig: state.paymentConfig || DEFAULT_PAYMENT_CONFIG,
     publicModels: state.publicModels || [],
     activePaymentForm: state.activePaymentForm || "model",
-    scannedUpiPayment: state.portalScannedUpiPayment,
+    scannedUpiPayment: isVerifiedOfficialScannedUpiPayment(state.portalScannedUpiPayment)
+      ? state.portalScannedUpiPayment
+      : null,
     paymentHistoryFilter: state.portalPaymentHistoryFilter || "all",
     isPaymentHistoryLoading: Boolean(state.portalPaymentHistoryLoading),
     paymentHistoryError: state.portalPaymentHistoryError || "",
@@ -8141,7 +8836,9 @@ async function connectFirebaseCloud() {
 
       if (!authenticated) {
         state.portalScannedUpiPayment = null;
+        state.portalPendingScannedQr = null;
         closePortalQrScannerModal();
+        closePaymentConfirmationModal();
         clearProtectedStudioViews();
         closeModelProfileModal();
         const openLightbox = document.getElementById("lightboxModal");

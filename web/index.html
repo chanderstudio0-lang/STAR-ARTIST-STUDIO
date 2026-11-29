@@ -1909,6 +1909,20 @@
         </div>
       </div>
       <div id="portalQrScannerError" class="payment-utr-error hidden" role="alert" aria-live="assertive"></div>
+      <div id="portalQrVerifiedSummary" class="portal-qr-verified-summary hidden" role="status" aria-live="polite"></div>
+      <div class="portal-qr-confirm-row">
+        <button
+          id="portalQrConfirmPaymentBtn"
+          type="button"
+          class="btn-gold portal-qr-confirm-btn"
+          data-confirm-scanned-payment="true"
+          disabled
+          aria-disabled="true"
+          data-i18n="portalScanQrConfirmPaymentBtn"
+        >
+          Confirm Payment
+        </button>
+      </div>
       <input id="portalQrFallbackFile" type="file" accept="image/png,image/jpeg,image/webp" capture="environment" class="hidden" />
       <p class="upi-security-note" style="margin: 0;" data-i18n="portalScanQrOfficialGuardNote">
         🔒 Security Check: Only QR codes resolving to official Studio UPI ID (9812890081@ybl) are accepted.
