@@ -1590,6 +1590,207 @@
         <div id="adminTabBody" style="display: flex; flex-direction: column; gap: 14px;"></div>
       </div>
     </section>
+
+    <!-- ABOUT US VIEW (ACCESSIBLE FROM FOOTER — PUBLICLY VIEWABLE BEFORE & AFTER SIGN-IN) -->
+    <section id="view-about" class="view-section public-info-view hidden" hidden aria-hidden="true" aria-labelledby="aboutUsHeading">
+      <div class="public-info-topbar public-info-signed-out-only">
+        <button id="aboutBackToSignInBtn" type="button" class="btn-outline btn-sm" data-route="login" data-i18n="publicInfoBackToSignIn">← Back to Sign In</button>
+      </div>
+      <div class="section-header about-header">
+        <div class="about-header-copy">
+          <span class="eyebrow" data-i18n="aboutEyebrow">ABOUT STAR ARTIST STUDIO</span>
+          <h2 id="aboutUsHeading" data-i18n="aboutHeading">About Us — STAR ARTIST STUDIO</h2>
+          <p data-i18n="aboutSubheading">Premium Modeling, Photography &amp; 4K Cinema Video Production Studio serving Haryana &amp; North India.</p>
+        </div>
+        <div class="about-lang-switcher" role="group" aria-label="About Us Language">
+          <span class="about-lang-label" data-i18n="aboutLangSwitchLabel">Read in:</span>
+          <div class="about-lang-pills">
+            <button id="aboutLangEnBtn" type="button" class="chip-btn active" data-about-lang="en" aria-pressed="true">English</button>
+            <button id="aboutLangHiBtn" type="button" class="chip-btn" data-about-lang="hi" aria-pressed="false">हिंदी</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- MISSION CARD -->
+      <article id="aboutMissionCard" class="studio-card about-mission-card">
+        <span class="eyebrow" data-i18n="aboutMissionBadge">OUR MISSION</span>
+        <h3 class="about-mission-title" data-i18n="aboutMissionTitle">Crafting Timeless Visual Stories &amp; Empowering Creative Talent</h3>
+        <p class="about-mission-body" data-i18n="aboutMissionBody">
+          At STAR ARTIST STUDIO, our mission is to bring cinema-grade photography, 4K filmmaking, and ethical 18+ modeling &amp; casting opportunities to artists, couples, families, and brands—combining high-fashion artistry with transparent digital booking and uncompromising privacy.
+        </p>
+        <p class="about-mission-secondary" data-i18n="aboutMissionSecondary">
+          From intimate studio portraits and luxury wedding cinema to verified commercial brand campaigns, every production is guided by precision lighting, modern color grading, and personal creative direction.
+        </p>
+        <div class="about-highlights-row">
+          <span class="badge" data-i18n="aboutHighlightCinema">4K Cinema &amp; Editorial Lighting</span>
+          <span class="badge" data-i18n="aboutHighlightTalent">Verified 18+ Modeling &amp; Casting</span>
+          <span class="badge" data-i18n="aboutHighlightBooking">Transparent Digital Booking</span>
+          <span class="badge" data-i18n="aboutHighlightHours">Open Everyday • 10 AM – 8 PM</span>
+        </div>
+      </article>
+
+      <!-- CORE SERVICES GRID -->
+      <div class="about-services-block">
+        <div class="section-header" style="margin-bottom: 14px;">
+          <span class="eyebrow" data-i18n="aboutServicesEyebrow">WHAT WE DO</span>
+          <h3 style="margin: 6px 0 0; color: var(--gold);" data-i18n="aboutServicesHeading">Our Signature Studio Services</h3>
+        </div>
+        <div id="aboutServicesGrid" class="about-services-grid">
+          <article class="studio-card about-service-card">
+            <span class="about-service-icon" aria-hidden="true">📸</span>
+            <h4 data-i18n="aboutSvcPhotoTitle">High-Fashion &amp; Editorial Photography</h4>
+            <p data-i18n="aboutSvcPhotoDesc">Studio portraits, professional model portfolios, lookbooks, maternity &amp; family sessions crafted with precision studio lighting and fine-art retouching.</p>
+          </article>
+          <article class="studio-card about-service-card">
+            <span class="about-service-icon" aria-hidden="true">🎬</span>
+            <h4 data-i18n="aboutSvcCinemaTitle">4K Cinema &amp; Luxury Wedding Films</h4>
+            <p data-i18n="aboutSvcCinemaDesc">Cinematic wedding photography, pre-wedding films, highlight reels, drone coverage, and color-graded 4K storytelling built to last a lifetime.</p>
+          </article>
+          <article class="studio-card about-service-card">
+            <span class="about-service-icon" aria-hidden="true">✨</span>
+            <h4 data-i18n="aboutSvcModelTitle">18+ Modeling &amp; Verified Talent Casting</h4>
+            <p data-i18n="aboutSvcModelDesc">Dedicated 18+ model onboarding, portfolio development, and privacy-first talent casting for production houses, designers, and verified brands.</p>
+          </article>
+          <article class="studio-card about-service-card">
+            <span class="about-service-icon" aria-hidden="true">🏆</span>
+            <h4 data-i18n="aboutSvcBrandTitle">Commercial, Brand &amp; Event Production</h4>
+            <p data-i18n="aboutSvcBrandDesc">Product photography, music videos, brand advertisements, fashion shows, and full-crew coverage powered by our verified Pro Network.</p>
+          </article>
+        </div>
+      </div>
+
+      <!-- STUDIO ADDRESS & CONTACT DETAILS -->
+      <div class="about-contact-grid">
+        <article id="aboutAddressCard" class="studio-card about-info-card">
+          <h3 class="about-info-title">📍 <span data-i18n="aboutVisitTitle">Studio Address &amp; Timings</span></h3>
+          <div class="about-kv-block">
+            <span class="about-kv-label" data-i18n="aboutAddressLabel">Studio Address</span>
+            <p class="about-kv-value" data-i18n="aboutAddressFull">
+              Star Artist Studio, Talwara Khurd, Tehsil Ellenabad, District Sirsa, Haryana, India - 125102.
+            </p>
+          </div>
+          <div class="about-kv-block">
+            <span class="about-kv-label" data-i18n="aboutHoursLabel">Studio Hours</span>
+            <p class="about-kv-value" data-i18n="aboutHoursValue">10:00 AM – 8:00 PM (Everyday)</p>
+          </div>
+          <div class="about-cta-row">
+            <a
+              id="aboutMapsLink"
+              class="btn-outline btn-sm"
+              href="https://www.google.com/maps/search/?api=1&query=Star%20Artist%20Studio%2C%20Talwara%20Khurd%2C%20Tehsil%20Ellenabad%2C%20District%20Sirsa%2C%20Haryana%2C%20India%20-%20125102."
+              target="_blank"
+              rel="noopener noreferrer"
+              data-i18n="aboutOpenMapsBtn"
+            >
+              Open in Google Maps
+            </a>
+          </div>
+        </article>
+
+        <article id="aboutContactCard" class="studio-card about-info-card">
+          <h3 class="about-info-title">☎ <span data-i18n="aboutContactTitle">Direct Contact Details</span></h3>
+          <p class="about-contact-sub" data-i18n="aboutContactSub">
+            Reach our studio desk directly for bookings, wedding inquiries, model portfolios, or commercial casting.
+          </p>
+          <div class="about-contact-list">
+            <div class="about-contact-item">
+              <span class="about-kv-label" data-i18n="aboutPhoneLabel">Call Studio</span>
+              <a href="tel:+919812890081" class="about-contact-link">+91 9812890081</a>
+            </div>
+            <div class="about-contact-item">
+              <span class="about-kv-label" data-i18n="aboutWhatsappLabel">WhatsApp Desk</span>
+              <a href="https://wa.me/919541024098" target="_blank" rel="noopener noreferrer" class="about-contact-link">+91 9541024098</a>
+            </div>
+            <div class="about-contact-item">
+              <span class="about-kv-label" data-i18n="aboutEmailLabel">Official Email</span>
+              <a href="mailto:chanderstudio0@gmail.com" class="about-contact-link">chanderstudio0@gmail.com</a>
+            </div>
+          </div>
+          <div class="about-cta-row">
+            <a href="tel:+919812890081" class="btn-gold btn-sm" data-i18n="aboutCallNowBtn">Call Now</a>
+            <a href="https://wa.me/919541024098" target="_blank" rel="noopener noreferrer" class="btn-outline btn-sm" data-i18n="aboutWhatsappBtn">Chat on WhatsApp</a>
+            <button type="button" class="btn-outline btn-sm public-info-signed-in-only" data-route="booking" data-i18n="aboutBookCtaBtn">Book a Shoot</button>
+            <button type="button" class="btn-outline btn-sm public-info-signed-in-only" data-route="catalog" data-i18n="aboutCatalogCtaBtn">Explore Catalog</button>
+          </div>
+        </article>
+      </div>
+
+      <nav class="public-info-cross-nav" aria-label="Related Studio Policies">
+        <span class="about-lang-label" data-i18n="publicInfoCrossNavLabel">Studio Info &amp; Policies:</span>
+        <div class="public-info-cross-links">
+          <a href="#privacy" data-route="privacy" class="chip-btn" data-i18n="navPrivacy">Privacy Policy</a>
+          <a href="#terms" data-route="terms" class="chip-btn" data-i18n="navTerms">Terms &amp; Conditions</a>
+        </div>
+      </nav>
+    </section>
+
+    <!-- PRIVACY POLICY VIEW (ACCESSIBLE FROM FOOTER — PUBLICLY VIEWABLE BEFORE & AFTER SIGN-IN) -->
+    <section id="view-privacy" class="view-section public-info-view hidden" hidden aria-hidden="true" aria-labelledby="privacyPolicyHeading">
+      <div class="public-info-topbar public-info-signed-out-only">
+        <button id="privacyBackToSignInBtn" type="button" class="btn-outline btn-sm" data-route="login" data-i18n="publicInfoBackToSignIn">← Back to Sign In</button>
+      </div>
+      <div class="section-header about-header">
+        <div class="about-header-copy">
+          <span class="eyebrow" data-i18n="privacyEyebrow">DATA SAFETY &amp; TRANSPARENCY</span>
+          <h2 id="privacyPolicyHeading" data-i18n="privacyHeading">Privacy Policy — STAR ARTIST STUDIO</h2>
+          <p data-i18n="privacySubheading">How your account, bookings, 18+ modeling profiles, camera QR scan, and UPI payment references are protected.</p>
+        </div>
+        <div class="about-lang-switcher" role="group" aria-label="Privacy Policy Language">
+          <span class="about-lang-label" data-i18n="aboutLangSwitchLabel">Read in:</span>
+          <div class="about-lang-pills">
+            <button id="privacyLangEnBtn" type="button" class="chip-btn active" data-public-lang="en" aria-pressed="true">English</button>
+            <button id="privacyLangHiBtn" type="button" class="chip-btn" data-public-lang="hi" aria-pressed="false">हिंदी</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="privacyPolicyBody"></div>
+
+      <nav class="public-info-cross-nav" aria-label="Related Studio Pages">
+        <span class="about-lang-label" data-i18n="publicInfoCrossNavLabel">Studio Info &amp; Policies:</span>
+        <div class="public-info-cross-links">
+          <a href="#about" data-route="about" class="chip-btn" data-i18n="navAbout">About Us</a>
+          <a href="#terms" data-route="terms" class="chip-btn" data-i18n="navTerms">Terms &amp; Conditions</a>
+        </div>
+      </nav>
+    </section>
+
+    <!-- TERMS & CONDITIONS VIEW (INCLUDES SEPARATE WEDDING DATA STORAGE POLICY & CANCELLATION/REFUND POLICY) -->
+    <section id="view-terms" class="view-section public-info-view hidden" hidden aria-hidden="true" aria-labelledby="termsConditionsHeading">
+      <div class="public-info-topbar public-info-signed-out-only">
+        <button id="termsBackToSignInBtn" type="button" class="btn-outline btn-sm" data-route="login" data-i18n="publicInfoBackToSignIn">← Back to Sign In</button>
+      </div>
+      <div class="section-header about-header">
+        <div class="about-header-copy">
+          <span class="eyebrow" data-i18n="termsEyebrow">STUDIO GUIDELINES &amp; POLICIES</span>
+          <h2 id="termsConditionsHeading" data-i18n="termsHeading">Terms &amp; Conditions — STAR ARTIST STUDIO</h2>
+          <p data-i18n="termsSubheading">General studio terms, our dedicated Wedding Data Storage Policy, and Cancellation &amp; Refund Policy.</p>
+        </div>
+        <div class="about-lang-switcher" role="group" aria-label="Terms Language">
+          <span class="about-lang-label" data-i18n="aboutLangSwitchLabel">Read in:</span>
+          <div class="about-lang-pills">
+            <button id="termsLangEnBtn" type="button" class="chip-btn active" data-public-lang="en" aria-pressed="true">English</button>
+            <button id="termsLangHiBtn" type="button" class="chip-btn" data-public-lang="hi" aria-pressed="false">हिंदी</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="legal-jump-nav" role="navigation" aria-label="Terms Sections">
+        <button id="termsJumpGeneralBtn" type="button" class="chip-btn active" data-legal-jump="termsSectionGeneral" data-i18n="termsJumpGeneral">Terms &amp; Conditions</button>
+        <button id="termsJumpWeddingStorageBtn" type="button" class="chip-btn" data-legal-jump="termsSectionWeddingStorage" data-i18n="termsJumpWeddingStorage">Wedding Data Storage Policy</button>
+        <button id="termsJumpCancelRefundBtn" type="button" class="chip-btn" data-legal-jump="termsSectionCancellationRefund" data-i18n="termsJumpCancellationRefund">Cancellation &amp; Refund Policy</button>
+      </div>
+
+      <div id="termsConditionsBody"></div>
+
+      <nav class="public-info-cross-nav" aria-label="Related Studio Pages">
+        <span class="about-lang-label" data-i18n="publicInfoCrossNavLabel">Studio Info &amp; Policies:</span>
+        <div class="public-info-cross-links">
+          <a href="#about" data-route="about" class="chip-btn" data-i18n="navAbout">About Us</a>
+          <a href="#privacy" data-route="privacy" class="chip-btn" data-i18n="navPrivacy">Privacy Policy</a>
+        </div>
+      </nav>
+    </section>
   </main>
 
   <footer id="siteFooter" class="site-footer" aria-labelledby="newsletterHeading">
@@ -1651,6 +1852,9 @@
         <span data-i18n="footerLocationCopy">STAR ARTIST STUDIO • Talwara Khurd, Sirsa, Haryana - 125102</span>
         <div class="footer-meta-links">
           <a href="#home" data-route="home" data-i18n="navHome">Home</a>
+          <a id="footerAboutUsLink" href="#about" data-route="about" data-i18n="navAbout">About Us</a>
+          <a id="footerPrivacyLink" href="#privacy" data-route="privacy" data-i18n="navPrivacy">Privacy Policy</a>
+          <a id="footerTermsLink" href="#terms" data-route="terms" data-i18n="navTerms">Terms &amp; Conditions</a>
           <a href="#catalog" data-route="catalog" data-i18n="navCatalog">Catalog</a>
           <a href="#booking" data-route="booking" data-i18n="navBooking">Book Shoot</a>
           <a href="#companies" data-route="companies" data-i18n="navCompanies">Companies</a>
@@ -1890,23 +2094,86 @@
         aria-labelledby="portalQrPermissionHeading"
       ></div>
       <div id="portalQrLiveScannerPane" class="portal-qr-live-pane">
+        <div class="portal-qr-status-bar">
+          <div
+            id="portalQrScannerStatusDisplay"
+            class="portal-qr-status-display is-idle"
+            role="status"
+            aria-live="polite"
+            data-status-state="idle"
+          >
+            <span class="portal-qr-status-dot" aria-hidden="true"></span>
+            <span class="portal-qr-status-display-text" data-i18n="portalScanQrStatusReady">Ready to scan</span>
+          </div>
+        </div>
         <div class="portal-qr-viewfinder" id="portalQrViewfinder">
           <video id="portalQrScannerVideo" class="portal-qr-video" autoplay playsinline muted></video>
           <canvas id="portalQrScannerCanvas" class="hidden" aria-hidden="true"></canvas>
-          <div class="portal-qr-reticle" aria-hidden="true">
-            <span class="portal-qr-scanline"></span>
+          <div class="portal-qr-viewfinder-overlay">
+            <div id="portalQrScannerReticle" class="portal-qr-reticle" aria-hidden="true">
+              <span class="portal-qr-scanline"></span>
+            </div>
           </div>
+        </div>
+        <div
+          id="portalQrAnalyzingIndicator"
+          class="portal-qr-analyzing-indicator hidden"
+          role="status"
+          aria-live="polite"
+        >
+          <span class="portal-qr-analyzing-dot" aria-hidden="true"></span>
+          <span class="portal-qr-analyzing-text" data-i18n="portalScanQrStatusAnalyzing">Analyzing...</span>
         </div>
         <div id="portalQrScannerStatus" class="portal-qr-status" role="status" aria-live="polite" data-i18n="portalScanQrStartingCamera">
           Starting camera...
         </div>
         <div class="portal-qr-fallback-row">
+          <button
+            id="portalQrFlashlightBtn"
+            type="button"
+            class="btn-outline btn-sm portal-qr-flashlight-btn"
+            aria-pressed="false"
+            data-torch-supported="false"
+            data-torch-enabled="false"
+            disabled
+            aria-disabled="true"
+          >
+            <span class="portal-qr-flashlight-icon" aria-hidden="true">🔦</span>
+            <span class="portal-qr-flashlight-label" data-i18n="portalScanQrFlashlightOffBtn">Flashlight</span>
+          </button>
           <label class="btn-outline btn-sm portal-qr-upload-label" for="portalQrFallbackFile">
             <span aria-hidden="true">🖼</span>
             <span data-i18n="portalScanQrUploadFallbackBtn">Upload QR Image Instead</span>
           </label>
           <button id="portalQrRetryCameraBtn" type="button" class="btn-outline btn-sm" data-i18n="portalScanQrRetryCameraBtn">Retry Camera</button>
         </div>
+      </div>
+      <div
+        id="portalQrSuccessState"
+        class="portal-qr-success-state hidden"
+        role="status"
+        aria-live="polite"
+        data-success-active="false"
+      >
+        <div class="portal-qr-success-icon" aria-hidden="true">
+          <svg viewBox="0 0 52 52" width="46" height="46" focusable="false">
+            <circle class="portal-qr-success-circle" cx="26" cy="26" r="23" fill="none" stroke="currentColor" stroke-width="3" />
+            <path class="portal-qr-success-check" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" d="M15 27l7 7 15-15" />
+          </svg>
+        </div>
+        <h4 class="portal-qr-success-title" data-i18n="portalScanQrSuccessStateTitle">QR Verified Successfully</h4>
+        <p id="portalQrSuccessStateDesc" class="portal-qr-success-desc" data-i18n="portalScanQrSuccessStateDesc">
+          Camera stopped automatically. Official STAR ARTIST STUDIO UPI details are ready to confirm.
+        </p>
+        <div id="portalQrSuccessMeta" class="portal-qr-success-meta"></div>
+        <button
+          id="portalQrScanAgainBtn"
+          type="button"
+          class="btn-outline btn-sm portal-qr-scan-again-btn"
+          data-i18n="portalScanQrRescanBtn"
+        >
+          Scan Another QR
+        </button>
       </div>
       <div id="portalQrScannerError" class="payment-utr-error hidden" role="alert" aria-live="assertive"></div>
       <div id="portalQrVerifiedSummary" class="portal-qr-verified-summary hidden" role="status" aria-live="polite"></div>
@@ -1927,6 +2194,23 @@
       <p class="upi-security-note" style="margin: 0;" data-i18n="portalScanQrOfficialGuardNote">
         🔒 Security Check: Only QR codes resolving to official Studio UPI ID (9812890081@ybl) are accepted.
       </p>
+    </div>
+  </div>
+
+  <!-- CUSTOMER PORTAL PAY NOW MODAL -->
+  <div id="portalPayNowModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="portalPayNowTitle">
+    <div class="modal-card pay-now-modal-card">
+      <div class="portal-qr-scanner-head">
+        <div>
+          <span class="eyebrow" data-i18n="payNowModalEyebrow">CUSTOMER PORTAL • UPI PAYMENT</span>
+          <h3 id="portalPayNowTitle" style="margin: 4px 0 0; color: var(--gold);" data-i18n="payNowModalTitle">Pay Now</h3>
+        </div>
+        <button id="closePortalPayNowBtn" class="icon-btn" type="button" aria-label="Close" data-close-pay-now-modal="true">✕</button>
+      </div>
+      <p class="portal-qr-scanner-sub" data-i18n="payNowModalSub">
+        Select your booking, pay via official STAR ARTIST STUDIO UPI (9812890081@ybl), and submit your transaction reference (UTR) for pending verification.
+      </p>
+      <div id="portalPayNowModalBody"></div>
     </div>
   </div>
 

@@ -492,6 +492,8 @@ export function createCameraQrScannerController({
   onDetected = () => {},
   onError = () => {},
   onStatus = () => {},
+  onScanAttempt = () => {},
+  onTorchChange = () => {},
   getUserMedia = null,
   barcodeDetector = null,
   customDecoder = null,
@@ -502,18 +504,131 @@ export function createCameraQrScannerController({
   let scanTimer = null;
   let running = false;
   let scanningFrame = false;
+  let torchSupported = false;
+  let torchEnabled = false;
+
+  const getActiveVideoTrack = () => {
+    if (!activeStream) return null;
+    if (typeof activeStream.getVideoTracks === "function") {
+      const videoTrack = activeStream.getVideoTracks()?.[0];
+      if (videoTrack) return videoTrack;
+    }
+    if (typeof activeStream.getTracks === "function") {
+      const tracks = activeStream.getTracks();
+      return tracks.find((tr) => tr?.kind === "video") || tracks[0] || null;
+    }
+    return null;
+  };
+
+  const detectTorchSupportSync = (track) => {
+    if (!track || typeof track.applyConstraints !== "function") return false;
+    if (typeof track.getCapabilities === "function") {
+      try {
+        const caps = track.getCapabilities();
+        if (caps && "torch" in caps) {
+          return Boolean(caps.torch);
+        }
+        if (caps && Array.isArray(caps.fillLightMode)) {
+          return caps.fillLightMode.includes("flash") || caps.fillLightMode.includes("torch");
+        }
+        return false;
+      } catch {
+        return false;
+      }
+    }
+    try {
+      const supportedConstraints =
+        typeof navigator !== "undefined" ? navigator.mediaDevices?.getSupportedConstraints?.() : null;
+      if (supportedConstraints && "torch" in supportedConstraints) {
+        return Boolean(supportedConstraints.torch);
+      }
+    } catch {
+      // Ignore constraint query errors
+    }
+    return false;
+  };
+
+  const detectTorchSupportAsync = async (track) => {
+    if (detectTorchSupportSync(track)) return true;
+    if (!track || typeof track.applyConstraints !== "function") return false;
+    const ImageCaptureCtor =
+      typeof globalThis !== "undefined" && typeof globalThis.ImageCapture === "function"
+        ? globalThis.ImageCapture
+        : null;
+    if (!ImageCaptureCtor) return false;
+    try {
+      const capturer = new ImageCaptureCtor(track);
+      if (typeof capturer?.getPhotoCapabilities !== "function") return false;
+      const photoCaps = await capturer.getPhotoCapabilities();
+      if (photoCaps && "torch" in photoCaps) {
+        return Boolean(photoCaps.torch);
+      }
+      if (photoCaps && Array.isArray(photoCaps.fillLightMode)) {
+        return photoCaps.fillLightMode.includes("flash") || photoCaps.fillLightMode.includes("torch");
+      }
+    } catch {
+      // Ignore ImageCapture capability probe errors
+    }
+    return false;
+  };
+
+  const emitTorchState = () => {
+    try {
+      onTorchChange({ supported: torchSupported, enabled: torchEnabled });
+    } catch {
+      // Ignore UI callback errors
+    }
+  };
+
+  const refreshTorchSupport = async () => {
+    const track = getActiveVideoTrack();
+    if (!running || !track) {
+      if (torchSupported || torchEnabled) {
+        torchSupported = false;
+        torchEnabled = false;
+        emitTorchState();
+      }
+      return false;
+    }
+    const nextSupported = await detectTorchSupportAsync(track);
+    if (!running) return false;
+    const changed = nextSupported !== torchSupported;
+    torchSupported = nextSupported;
+    if (!torchSupported) {
+      torchEnabled = false;
+    }
+    if (changed) {
+      emitTorchState();
+    }
+    return torchSupported;
+  };
 
   const stopTracks = () => {
-    if (activeStream && typeof activeStream.getTracks === "function") {
-      for (const track of activeStream.getTracks()) {
+    if (activeStream) {
+      const videoTrack = getActiveVideoTrack();
+      if (torchEnabled && videoTrack && typeof videoTrack.applyConstraints === "function") {
         try {
-          track.stop();
+          Promise.resolve(videoTrack.applyConstraints({ advanced: [{ torch: false }] })).catch(() => {});
         } catch {
-          // Ignore track stop errors
+          // Ignore torch turn-off errors during shutdown
+        }
+      }
+      if (typeof activeStream.getTracks === "function") {
+        for (const track of activeStream.getTracks()) {
+          try {
+            track.stop();
+          } catch {
+            // Ignore track stop errors
+          }
         }
       }
     }
     activeStream = null;
+    if (torchSupported || torchEnabled) {
+      torchSupported = false;
+      torchEnabled = false;
+      emitTorchState();
+    }
     if (videoEl) {
       try {
         videoEl.pause?.();
@@ -602,6 +717,11 @@ export function createCameraQrScannerController({
       return false;
     }
 
+    const activeVideoTrack = getActiveVideoTrack();
+    torchSupported = detectTorchSupportSync(activeVideoTrack);
+    torchEnabled = false;
+    emitTorchState();
+
     if (videoEl) {
       videoEl.srcObject = activeStream;
       videoEl.setAttribute?.("playsinline", "true");
@@ -612,6 +732,9 @@ export function createCameraQrScannerController({
         // Some browsers resolve play asynchronously after metadata loads
       }
     }
+
+    // Re-check torch capabilities after playback starts (some mobile devices populate capabilities lazily)
+    await refreshTorchSupport();
 
     const detector =
       barcodeDetector ||
@@ -648,6 +771,7 @@ export function createCameraQrScannerController({
       if (!scanningFrame) {
         scanningFrame = true;
         try {
+          onScanAttempt();
           const decoded = await scanSingleFrame({ decoder, detector });
           if (decoded && running) {
             stop();
@@ -669,9 +793,62 @@ export function createCameraQrScannerController({
     return true;
   };
 
+  const setTorch = async (nextEnabled) => {
+    const desired = Boolean(nextEnabled);
+    const track = getActiveVideoTrack();
+    if (!running || !track || typeof track.applyConstraints !== "function") {
+      torchSupported = false;
+      torchEnabled = false;
+      emitTorchState();
+      return {
+        ok: false,
+        supported: false,
+        enabled: false,
+        reason: "Flashlight is only available while the camera is active."
+      };
+    }
+    try {
+      await track.applyConstraints({ advanced: [{ torch: desired }] });
+      torchSupported = true;
+      torchEnabled = desired;
+      emitTorchState();
+      return { ok: true, supported: true, enabled: torchEnabled };
+    } catch (err) {
+      try {
+        await track.applyConstraints({ torch: desired });
+        torchSupported = true;
+        torchEnabled = desired;
+        emitTorchState();
+        return { ok: true, supported: true, enabled: torchEnabled };
+      } catch (fallbackErr) {
+        torchEnabled = false;
+        if (typeof track.getCapabilities !== "function") {
+          torchSupported = false;
+        }
+        emitTorchState();
+        return {
+          ok: false,
+          supported: torchSupported,
+          enabled: false,
+          reason:
+            fallbackErr?.message ||
+            err?.message ||
+            "Flashlight / torch mode is not supported on this device or camera."
+        };
+      }
+    }
+  };
+
+  const toggleTorch = async () => setTorch(!torchEnabled);
+
   return {
     start,
     stop,
-    isRunning: () => running
+    isRunning: () => running,
+    isTorchSupported: () => torchSupported,
+    isTorchEnabled: () => torchEnabled,
+    refreshTorchSupport,
+    setTorch,
+    toggleTorch
   };
 }

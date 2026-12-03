@@ -11,6 +11,9 @@
 
 import { formatNetworkTimestamp } from "./pro-network.js";
 
+export const OFFICIAL_STUDIO_QR_ASSET_PATH =
+  "/assets/aistudio/AccountQRCodeBank_Of_Baroda_-_6000_LIGHT_THEME_ec087fa6.png";
+
 export const PAYMENT_STATUS_LIST = [
   "Payment Pending",
   "Submitted for Verification",
@@ -1225,6 +1228,7 @@ export function renderCustomerPaymentsPortalHtml({
   currentUserName = "",
   activePaymentForm = "model",
   scannedUpiPanelHtml = "",
+  recentUtrSuccess = null,
   lang = "en",
   t = (k) => k,
   escapeHtml = defaultEscapeHtml
@@ -1270,9 +1274,35 @@ export function renderCustomerPaymentsPortalHtml({
             ["Payment Verified", "Partially Paid", "Fully Paid"].includes(p.paymentStatus) &&
             Number(p.paidAmount || 0) > 0;
           const historyItems = Array.isArray(p.history) ? p.history : [];
+          const isJustSavedUtr = Boolean(
+            recentUtrSuccess &&
+              typeof recentUtrSuccess === "object" &&
+              String(recentUtrSuccess.paymentId || "").trim() &&
+              String(recentUtrSuccess.paymentId || "").trim() === String(p.id || "").trim()
+          );
+          const confirmedUtrCode = String(recentUtrSuccess?.utrNumber || p.utrNumber || "").trim();
 
           return `
-            <article class="payment-record-card" data-payment-id="${escapeHtml(p.id || "")}">
+            <article class="payment-record-card ${isJustSavedUtr ? "is-utr-just-saved" : ""}" data-payment-id="${escapeHtml(p.id || "")}" ${isJustSavedUtr ? 'data-utr-just-saved="true"' : ""}>
+              ${
+                isJustSavedUtr
+                  ? `
+                    <div class="utr-saved-confirm-banner" data-utr-saved-animation="true" role="status" aria-live="polite">
+                      <span class="utr-saved-check-icon" aria-hidden="true">
+                        <svg class="utr-success-svg" viewBox="0 0 52 52" focusable="false" aria-hidden="true">
+                          <circle class="utr-success-circle" cx="26" cy="26" r="22" fill="none" />
+                          <path class="utr-success-check" fill="none" d="M15 27.2l7.2 7.2L37.5 19" />
+                        </svg>
+                      </span>
+                      <div class="utr-saved-confirm-copy">
+                        <strong>${escapeHtml(t("payUtrSavedConfirmTitle"))}</strong>
+                        <span>${escapeHtml(t("payUtrSavedConfirmSub"))}</span>
+                      </div>
+                      ${confirmedUtrCode ? `<code class="utr-saved-confirm-code">${escapeHtml(confirmedUtrCode)}</code>` : ""}
+                    </div>
+                  `
+                  : ""
+              }
               <div class="payment-record-top">
                 <div>
                   <span class="payment-cat-tag">${escapeHtml(p.paymentCategory === "wedding_booking" ? t("payWeddingCategory") : t("payModelCategory"))}</span>
@@ -1357,7 +1387,10 @@ export function renderCustomerPaymentsPortalHtml({
               <div class="payment-card-actions">
                 ${
                   canSubmitUtr
-                    ? `<button type="button" class="btn-gold btn-sm" data-open-payment-confirm-modal="${escapeHtml(p.id || "")}">
+                    ? `<button type="button" class="btn-gold btn-sm" data-open-pay-now-modal="${escapeHtml(p.id || "")}">
+                        💳 ${escapeHtml(t("portalPayNowBtn"))}
+                      </button>
+                      <button type="button" class="btn-outline btn-sm" data-open-payment-confirm-modal="${escapeHtml(p.id || "")}">
                         📷 ${escapeHtml(t("payConfirmModalOpenBtn"))}
                       </button>`
                     : ""
@@ -1402,7 +1435,15 @@ export function renderCustomerPaymentsPortalHtml({
         <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
           <button
             type="button"
-            class="btn-gold btn-sm portal-scan-qr-btn"
+            class="btn-gold btn-sm"
+            data-open-pay-now-modal="true"
+          >
+            <span aria-hidden="true">💳</span>
+            <span>${escapeHtml(t("portalPayNowBtn"))}</span>
+          </button>
+          <button
+            type="button"
+            class="btn-outline btn-sm portal-scan-qr-btn"
             data-open-portal-qr-scanner="true"
           >
             <span aria-hidden="true">📷</span>
@@ -1835,6 +1876,7 @@ export function renderAdminPaymentDashboardHtml({
 }
 
 export const PAYMENT_HISTORY_STATUS_FILTERS = ["all", "verified", "pending", "rejected"];
+export const PAYMENT_HISTORY_DATE_PRESETS = ["all", "7d", "30d", "90d", "custom"];
 
 export function resolvePaymentHistoryTimestampMs(raw) {
   if (!raw) return 0;
@@ -1944,10 +1986,141 @@ export function normalizeUpiPaymentHistoryItems(payments = [], currentUserUid = 
     .sort((a, b) => b.sortTimestampMs - a.sortTimestampMs);
 }
 
+export function parseIsoDateBoundaryMs(dateStr = "", { endOfDay = false } = {}) {
+  const clean = String(dateStr || "").trim();
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(clean);
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const probe = new Date(Date.UTC(year, month - 1, day, 0, 0, 0, 0));
+  if (
+    Number.isNaN(probe.getTime()) ||
+    probe.getUTCFullYear() !== year ||
+    probe.getUTCMonth() !== month - 1 ||
+    probe.getUTCDate() !== day
+  ) {
+    return null;
+  }
+  return endOfDay
+    ? Date.UTC(year, month - 1, day, 23, 59, 59, 999)
+    : Date.UTC(year, month - 1, day, 0, 0, 0, 0);
+}
+
+export function resolvePaymentHistoryItemTimestampMs(item) {
+  if (!item) return 0;
+  const direct = Number(item.sortTimestampMs || 0);
+  if (Number.isFinite(direct) && direct > 0) return direct;
+  return resolvePaymentHistoryTimestampMs(item.dateValue || item.shootDate || "");
+}
+
+export function normalizePaymentHistoryDateRange({
+  datePreset = "all",
+  startDate = "",
+  endDate = "",
+  now = new Date()
+} = {}) {
+  const cleanStart = parseIsoDateBoundaryMs(startDate, { endOfDay: false }) !== null ? String(startDate).trim() : "";
+  const cleanEnd = parseIsoDateBoundaryMs(endDate, { endOfDay: true }) !== null ? String(endDate).trim() : "";
+
+  let preset = PAYMENT_HISTORY_DATE_PRESETS.includes(datePreset) ? datePreset : "all";
+  if (cleanStart || cleanEnd) {
+    preset = "custom";
+  } else if (preset === "custom") {
+    preset = "all";
+  }
+
+  if (preset === "7d" || preset === "30d" || preset === "90d") {
+    const days = Number.parseInt(preset, 10);
+    const refNow = now instanceof Date && !Number.isNaN(now.getTime()) ? now : new Date();
+    const endMs = Date.UTC(
+      refNow.getUTCFullYear(),
+      refNow.getUTCMonth(),
+      refNow.getUTCDate(),
+      23,
+      59,
+      59,
+      999
+    );
+    const startMs = endMs - days * 86400000 + 1;
+    return {
+      preset,
+      startDate: "",
+      endDate: "",
+      startMs,
+      endMs,
+      isInvalidRange: false,
+      isActive: true
+    };
+  }
+
+  if (preset === "custom") {
+    const startMs = cleanStart ? parseIsoDateBoundaryMs(cleanStart, { endOfDay: false }) : null;
+    const endMs = cleanEnd ? parseIsoDateBoundaryMs(cleanEnd, { endOfDay: true }) : null;
+    const isInvalidRange = startMs !== null && endMs !== null && startMs > endMs;
+    return {
+      preset: "custom",
+      startDate: cleanStart,
+      endDate: cleanEnd,
+      startMs,
+      endMs,
+      isInvalidRange,
+      isActive: Boolean(cleanStart || cleanEnd)
+    };
+  }
+
+  return {
+    preset: "all",
+    startDate: "",
+    endDate: "",
+    startMs: null,
+    endMs: null,
+    isInvalidRange: false,
+    isActive: false
+  };
+}
+
 export function filterPaymentHistoryByStatus(items = [], statusFilter = "all") {
   const safeFilter = PAYMENT_HISTORY_STATUS_FILTERS.includes(statusFilter) ? statusFilter : "all";
   if (safeFilter === "all") return items;
   return items.filter((item) => item.verificationBucket === safeFilter);
+}
+
+export function filterPaymentHistoryByDateRange(
+  items = [],
+  { datePreset = "all", startDate = "", endDate = "", now = new Date() } = {}
+) {
+  const range = normalizePaymentHistoryDateRange({ datePreset, startDate, endDate, now });
+  if (!range.isActive) return items;
+  if (range.isInvalidRange) return [];
+  return items.filter((item) => {
+    const ts = resolvePaymentHistoryItemTimestampMs(item);
+    if (!Number.isFinite(ts) || ts <= 0) return false;
+    if (range.startMs !== null && ts < range.startMs) return false;
+    if (range.endMs !== null && ts > range.endMs) return false;
+    return true;
+  });
+}
+
+export function filterPaymentHistoryItems(
+  items = [],
+  { statusFilter = "all", datePreset = "all", startDate = "", endDate = "", now = new Date() } = {}
+) {
+  const range = normalizePaymentHistoryDateRange({ datePreset, startDate, endDate, now });
+  const safeStatusFilter = PAYMENT_HISTORY_STATUS_FILTERS.includes(statusFilter) ? statusFilter : "all";
+  const dateFilteredItems = filterPaymentHistoryByDateRange(items, {
+    datePreset: range.preset,
+    startDate: range.startDate,
+    endDate: range.endDate,
+    now
+  });
+  const visibleItems = filterPaymentHistoryByStatus(dateFilteredItems, safeStatusFilter);
+  return {
+    range,
+    safeStatusFilter,
+    dateFilteredItems,
+    visibleItems
+  };
 }
 
 /**
@@ -2019,11 +2192,20 @@ export function buildPaymentHistoryCsv({
   payments = [],
   currentUserUid = "",
   statusFilter = "all",
+  datePreset = "all",
+  startDate = "",
+  endDate = "",
   lang = "en",
   now = new Date()
 } = {}) {
   const allItems = normalizeUpiPaymentHistoryItems(payments, currentUserUid);
-  const listedItems = filterPaymentHistoryByStatus(allItems, statusFilter);
+  const { range, safeStatusFilter, visibleItems: listedItems } = filterPaymentHistoryItems(allItems, {
+    statusFilter,
+    datePreset,
+    startDate,
+    endDate,
+    now
+  });
 
   const headers = [
     "Transaction ID",
@@ -2060,14 +2242,16 @@ export function buildPaymentHistoryCsv({
   const y = dateObj.getFullYear();
   const m = String(dateObj.getMonth() + 1).padStart(2, "0");
   const d = String(dateObj.getDate()).padStart(2, "0");
-  const safeFilterSuffix =
-    PAYMENT_HISTORY_STATUS_FILTERS.includes(statusFilter) && statusFilter !== "all"
-      ? `-${statusFilter}`
-      : "";
+  const safeFilterSuffix = safeStatusFilter !== "all" ? `-${safeStatusFilter}` : "";
+  const safeDateSuffix = !range.isActive
+    ? ""
+    : range.preset === "custom"
+    ? `-${range.startDate || "start"}_to_${range.endDate || "end"}`
+    : `-${range.preset}`;
 
   return {
     csv: `\uFEFF${lines.join("\r\n")}\r\n`,
-    filename: `star-artist-payment-history${safeFilterSuffix}-${y}-${m}-${d}.csv`,
+    filename: `star-artist-payment-history${safeFilterSuffix}${safeDateSuffix}-${y}-${m}-${d}.csv`,
     rowCount: listedItems.length
   };
 }
@@ -2081,6 +2265,10 @@ export function renderCustomerPaymentHistoryHtml({
   payments = [],
   currentUserUid = "",
   statusFilter = "all",
+  datePreset = "all",
+  startDate = "",
+  endDate = "",
+  now = new Date(),
   isLoading = false,
   errorMessage = "",
   lang = "en",
@@ -2092,33 +2280,113 @@ export function renderCustomerPaymentHistoryHtml({
   }
 
   const allItems = normalizeUpiPaymentHistoryItems(payments, currentUserUid);
-  const safeFilter = PAYMENT_HISTORY_STATUS_FILTERS.includes(statusFilter) ? statusFilter : "all";
-  const visibleItems = filterPaymentHistoryByStatus(allItems, safeFilter);
+  const {
+    range,
+    safeStatusFilter: safeFilter,
+    dateFilteredItems,
+    visibleItems
+  } = filterPaymentHistoryItems(allItems, {
+    statusFilter,
+    datePreset,
+    startDate,
+    endDate,
+    now
+  });
 
-  const verifiedItems = allItems.filter((i) => i.verificationBucket === "verified");
-  const pendingItems = allItems.filter((i) => i.verificationBucket === "pending");
-  const rejectedItems = allItems.filter((i) => i.verificationBucket === "rejected");
-  const totalVerifiedPaid = verifiedItems.reduce((sum, i) => sum + Number(i.verifiedAmount || i.paidAmount || i.amount || 0), 0);
+  const allVerifiedItems = allItems.filter((i) => i.verificationBucket === "verified");
+  const allPendingItems = allItems.filter((i) => i.verificationBucket === "pending");
+  const totalVerifiedPaid = allVerifiedItems.reduce(
+    (sum, i) => sum + Number(i.verifiedAmount || i.paidAmount || i.amount || 0),
+    0
+  );
+
+  // Status filter counts reflect the active date range so users see exact counts per bucket
+  const scopedVerifiedCount = dateFilteredItems.filter((i) => i.verificationBucket === "verified").length;
+  const scopedPendingCount = dateFilteredItems.filter((i) => i.verificationBucket === "pending").length;
+  const scopedRejectedCount = dateFilteredItems.filter((i) => i.verificationBucket === "rejected").length;
+  const hasActiveFilters = safeFilter !== "all" || range.isActive;
 
   const filterLabelMap = {
-    all: `${t("portalPayHistoryFilterAll")} (${allItems.length})`,
-    verified: `${t("portalPayHistoryFilterVerified")} (${verifiedItems.length})`,
-    pending: `${t("portalPayHistoryFilterPending")} (${pendingItems.length})`,
-    rejected: `${t("portalPayHistoryFilterRejected")} (${rejectedItems.length})`
+    all: `${t("portalPayHistoryFilterAll")} (${dateFilteredItems.length})`,
+    verified: `${t("portalPayHistoryFilterVerified")} (${scopedVerifiedCount})`,
+    pending: `${t("portalPayHistoryFilterPending")} (${scopedPendingCount})`,
+    rejected: `${t("portalPayHistoryFilterRejected")} (${scopedRejectedCount})`
   };
 
-  const filterChipsHtml = PAYMENT_HISTORY_STATUS_FILTERS.map(
-    (key) => `
+  const filterDotToneMap = {
+    verified: "green",
+    pending: "amber",
+    rejected: "red"
+  };
+
+  const filterChipsHtml = PAYMENT_HISTORY_STATUS_FILTERS.map((key) => {
+    const dotTone = filterDotToneMap[key] || "";
+    return `
       <button
         type="button"
-        class="chip-btn ${safeFilter === key ? "active" : ""}"
+        class="chip-btn payment-history-status-chip ${dotTone ? `is-filter-${dotTone}` : ""} ${safeFilter === key ? "active" : ""}"
         data-payment-history-filter="${escapeHtml(key)}"
         aria-pressed="${safeFilter === key ? "true" : "false"}"
       >
-        ${escapeHtml(filterLabelMap[key])}
+        ${dotTone ? `<span class="payment-history-filter-dot is-tone-${dotTone}" aria-hidden="true"></span>` : ""}
+        <span>${escapeHtml(filterLabelMap[key])}</span>
+      </button>
+    `;
+  }).join("");
+
+  const datePresetButtons = [
+    { key: "all", label: t("portalPayHistoryDateAll") },
+    { key: "7d", label: t("portalPayHistoryDate7d") },
+    { key: "30d", label: t("portalPayHistoryDate30d") },
+    { key: "90d", label: t("portalPayHistoryDate90d") }
+  ];
+
+  const datePresetChipsHtml = datePresetButtons
+    .map(
+      (preset) => `
+      <button
+        type="button"
+        class="chip-btn payment-history-date-chip ${range.preset === preset.key ? "active" : ""}"
+        data-payment-history-date-preset="${escapeHtml(preset.key)}"
+        aria-pressed="${range.preset === preset.key ? "true" : "false"}"
+      >
+        ${escapeHtml(preset.label)}
       </button>
     `
-  ).join("");
+    )
+    .join("");
+
+  const invalidDateRangeHtml = range.isInvalidRange
+    ? `<div id="portalPayHistoryDateRangeError" class="payment-utr-error" role="alert" aria-live="polite">⚠ ${escapeHtml(t("portalPayHistoryInvalidDateRange"))}</div>`
+    : "";
+
+  const activeFilterSummaryHtml = hasActiveFilters
+    ? `
+      <div
+        id="portalPayHistoryActiveFilterBar"
+        class="payment-history-active-filter-bar"
+        data-payment-history-active-filters="true"
+        role="status"
+        aria-live="polite"
+      >
+        <span class="payment-history-active-filter-count">
+          ${escapeHtml(t("portalPayHistoryShowingPrefix"))}
+          <strong>${visibleItems.length}</strong>
+          ${escapeHtml(t("portalPayHistoryOfWord"))}
+          <strong>${allItems.length}</strong>
+          ${escapeHtml(t("portalPayHistoryTransactionsWord"))}
+        </span>
+        <button
+          id="portalPayHistoryResetFiltersBtn"
+          type="button"
+          class="btn-outline btn-sm payment-history-reset-btn"
+          data-reset-payment-history-filters="true"
+        >
+          ✕ ${escapeHtml(t("portalPayHistoryResetFiltersBtn"))}
+        </button>
+      </div>
+    `
+    : "";
 
   const loadingHtml = isLoading
     ? `<div class="payment-history-loading-bar" role="status" aria-live="polite">⏳ ${escapeHtml(t("portalPayHistoryLoading"))}</div>`
@@ -2243,9 +2511,15 @@ export function renderCustomerPaymentHistoryHtml({
           ${escapeHtml(allItems.length ? t("portalPayHistoryNoFilterMatch") : t("portalPayHistoryEmpty"))}
         </p>
         <div class="payment-history-empty-actions">
-          <button type="button" class="btn-gold btn-sm" data-open-portal-qr-scanner="true">
-            📷 ${escapeHtml(t("portalScanQrToPayBtn"))}
-          </button>
+          ${
+            allItems.length && hasActiveFilters
+              ? `<button type="button" class="btn-gold btn-sm" data-reset-payment-history-filters="true">
+                   ✕ ${escapeHtml(t("portalPayHistoryResetFiltersBtn"))}
+                 </button>`
+              : `<button type="button" class="btn-gold btn-sm" data-open-portal-qr-scanner="true">
+                   📷 ${escapeHtml(t("portalScanQrToPayBtn"))}
+                 </button>`
+          }
           <button type="button" class="btn-outline btn-sm" data-portal-tab="my-payments">
             💳 ${escapeHtml(t("portalTabMyPayments"))}
           </button>
@@ -2293,28 +2567,69 @@ export function renderCustomerPaymentHistoryHtml({
         </div>
         <div class="payment-history-kpi-card is-pending">
           <span>${escapeHtml(t("portalPayHistoryKpiPending"))}</span>
-          <strong>${pendingItems.length}</strong>
+          <strong>${allPendingItems.length}</strong>
         </div>
       </div>
 
-      <div class="payment-history-controls-row">
-        <div class="payment-history-filters" role="group" aria-label="${escapeHtml(t("portalTabPaymentHistory"))}">
-          ${filterChipsHtml}
+      <div class="payment-history-filter-toolbar" data-payment-history-filter-toolbar="true">
+        <div class="payment-history-date-filter-row">
+          <div class="payment-history-date-presets-wrap">
+            <span class="payment-history-toolbar-label">📅 ${escapeHtml(t("portalPayHistoryDateRangeLabel"))}</span>
+            <div class="payment-history-date-presets" role="group" aria-label="${escapeHtml(t("portalPayHistoryDateRangeLabel"))}">
+              ${datePresetChipsHtml}
+            </div>
+          </div>
+          <div class="payment-history-date-inputs" aria-label="${escapeHtml(t("portalPayHistoryDateRangeLabel"))}">
+            <label class="payment-history-date-field" for="portalPayHistoryStartDate">
+              <span>${escapeHtml(t("portalPayHistoryFromDateLabel"))}</span>
+              <input
+                id="portalPayHistoryStartDate"
+                type="date"
+                class="input payment-history-date-input"
+                data-payment-history-start-date="true"
+                value="${escapeHtml(range.startDate)}"
+                ${range.endDate ? `max="${escapeHtml(range.endDate)}"` : ""}
+              />
+            </label>
+            <label class="payment-history-date-field" for="portalPayHistoryEndDate">
+              <span>${escapeHtml(t("portalPayHistoryToDateLabel"))}</span>
+              <input
+                id="portalPayHistoryEndDate"
+                type="date"
+                class="input payment-history-date-input"
+                data-payment-history-end-date="true"
+                value="${escapeHtml(range.endDate)}"
+                ${range.startDate ? `min="${escapeHtml(range.startDate)}"` : ""}
+              />
+            </label>
+          </div>
         </div>
-        <div class="payment-history-status-legend" aria-label="${escapeHtml(t("portalPayHistoryStatusCol"))}">
-          <span class="payment-history-status-badge payment-history-badge-verified" data-status-tone="green">
-            <span class="payment-history-status-dot" aria-hidden="true"></span>
-            <span>${escapeHtml(t("portalPayHistoryFilterVerified"))}</span>
-          </span>
-          <span class="payment-history-status-badge payment-history-badge-pending" data-status-tone="amber">
-            <span class="payment-history-status-dot" aria-hidden="true"></span>
-            <span>${escapeHtml(t("portalPayHistoryFilterPending"))}</span>
-          </span>
-          <span class="payment-history-status-badge payment-history-badge-rejected" data-status-tone="red">
-            <span class="payment-history-status-dot" aria-hidden="true"></span>
-            <span>${escapeHtml(t("portalPayHistoryFilterRejected"))}</span>
-          </span>
+
+        <div class="payment-history-controls-row">
+          <div class="payment-history-status-filter-wrap">
+            <span class="payment-history-toolbar-label">🏷 ${escapeHtml(t("portalPayHistoryStatusFilterLabel"))}</span>
+            <div class="payment-history-filters" role="group" aria-label="${escapeHtml(t("portalPayHistoryStatusCol"))}">
+              ${filterChipsHtml}
+            </div>
+          </div>
+          <div class="payment-history-status-legend" aria-label="${escapeHtml(t("portalPayHistoryStatusCol"))}">
+            <span class="payment-history-status-badge payment-history-badge-verified" data-status-tone="green">
+              <span class="payment-history-status-dot" aria-hidden="true"></span>
+              <span>${escapeHtml(t("portalPayHistoryFilterVerified"))}</span>
+            </span>
+            <span class="payment-history-status-badge payment-history-badge-pending" data-status-tone="amber">
+              <span class="payment-history-status-dot" aria-hidden="true"></span>
+              <span>${escapeHtml(t("portalPayHistoryFilterPending"))}</span>
+            </span>
+            <span class="payment-history-status-badge payment-history-badge-rejected" data-status-tone="red">
+              <span class="payment-history-status-dot" aria-hidden="true"></span>
+              <span>${escapeHtml(t("portalPayHistoryFilterRejected"))}</span>
+            </span>
+          </div>
         </div>
+
+        ${invalidDateRangeHtml}
+        ${activeFilterSummaryHtml}
       </div>
 
       ${loadingHtml}
@@ -2331,4 +2646,464 @@ export function renderCustomerPaymentHistoryHtml({
     </div>
   `;
 }
+
+/**
+ * Classifies a customer's own booking payment records for the Customer Portal 'Pay Now' modal.
+ * Enforces strict UID ownership and matches Firestore's payment submission rules.
+ */
+export function getEligiblePayNowBookings(payments = [], currentUserUid = "") {
+  const owned = filterCustomerPayments(payments, currentUserUid);
+  const payable = [];
+  const awaitingPricing = [];
+  const pendingOrClosed = [];
+
+  for (const p of owned) {
+    const id = String(p?.id || "").trim();
+    if (!id) continue;
+    const calc = calculateAdvanceAndBalance({
+      totalPrice: p.totalPrice,
+      mode: p.chargeMode || "percentage",
+      value: p.chargeValue || 0,
+      paidAmount: p.paidAmount
+    });
+    const requiredAdvance = Math.max(0, Math.round(Number(p.requiredAdvance || calc.requiredAdvance || 0)));
+    const remainingBalance = Math.max(0, Math.round(Number(p.remainingBalance ?? calc.remainingBalance ?? 0)));
+    const totalPrice = Math.max(0, Math.round(Number(p.totalPrice || 0)));
+    const paidAmount = Math.max(0, Math.round(Number(p.paidAmount || 0)));
+    const payableAmount =
+      calc.payableNow > 0
+        ? calc.payableNow
+        : requiredAdvance > 0
+        ? Math.min(remainingBalance || requiredAdvance, requiredAdvance)
+        : remainingBalance;
+    const title =
+      p.paymentCategory === "wedding_booking"
+        ? String(p.eventType || p.serviceType || "Wedding / Event Booking").trim()
+        : `${String(p.modelName || "Model").trim()} — ${String(p.serviceType || "Studio Shoot").trim()}`.replace(/\s+—\s*$/, "");
+    const shootDate = String(p.shootDate || "").trim();
+    const paymentStatus = String(p.paymentStatus || "Payment Pending").trim();
+    const bookingStatus = String(p.bookingStatus || "Payment Pending").trim();
+    const priceSetByAdmin = p.priceSetByAdmin === true;
+    const canPayNow =
+      priceSetByAdmin &&
+      totalPrice > 0 &&
+      requiredAdvance > 0 &&
+      remainingBalance > 0 &&
+      ["Payment Pending", "Payment Rejected", "Partially Paid"].includes(paymentStatus);
+
+    const entry = {
+      id,
+      title,
+      label: shootDate ? `${title} (${shootDate})` : title,
+      shootDate,
+      shootTime: String(p.shootTime || "").trim(),
+      eventLocation: String(p.eventLocation || "").trim(),
+      paymentCategory: String(p.paymentCategory || "model_advance"),
+      totalPrice,
+      requiredAdvance,
+      paidAmount,
+      remainingBalance,
+      payableAmount,
+      paymentStatus,
+      bookingStatus,
+      priceSetByAdmin,
+      canPayNow,
+      utrNumber: String(p.utrNumber || "").trim(),
+      rejectionReason: String(p.rejectionReason || "").trim()
+    };
+
+    if (canPayNow) {
+      payable.push(entry);
+    } else if (!priceSetByAdmin || totalPrice <= 0) {
+      awaitingPricing.push(entry);
+    } else {
+      pendingOrClosed.push(entry);
+    }
+  }
+
+  return {
+    payable,
+    awaitingPricing,
+    pendingOrClosed,
+    all: [...payable, ...awaitingPricing, ...pendingOrClosed]
+  };
+}
+
+/**
+ * Classifies a Pay Now modal submission error so the UI renders distinct visual feedback
+ * for duplicate UTRs, network/connectivity failures (with retry), and validation errors.
+ */
+export function classifyPayNowSubmissionError(err, { isOnline = true } = {}) {
+  if (isDuplicateUtrError(err)) {
+    return {
+      kind: "duplicate",
+      message: String(err?.message || DUPLICATE_UTR_ERROR_MESSAGE),
+      utrNumber: String(err?.utrNumber || "").trim()
+    };
+  }
+  const code = String(err?.code || "").toLowerCase();
+  const msg = String(err?.message || "").toLowerCase();
+  const isNetwork =
+    isOnline === false ||
+    code.includes("unavailable") ||
+    code.includes("network-request-failed") ||
+    code.includes("deadline-exceeded") ||
+    code.includes("aborted") ||
+    /network|offline|failed to fetch|load failed|timed? ?out|internet|disconnected|unavailable|fetch failed|client is offline/i.test(
+      msg
+    );
+  if (isNetwork) {
+    return {
+      kind: "network",
+      message: String(err?.message || "Network connection error. Please check your internet and retry.")
+    };
+  }
+  return {
+    kind: "validation",
+    message: String(err?.message || "Unable to submit payment transaction.")
+  };
+}
+
+/**
+ * Renders the Customer Portal 'Pay Now' modal body so authenticated customers can select
+ * one of their bookings, view official Studio UPI details, and submit a UTR payment
+ * transaction record for Pending Verification ('Submitted for Verification').
+ */
+export function renderPortalPayNowModalBodyHtml({
+  payments = [],
+  paymentConfig = DEFAULT_PAYMENT_CONFIG,
+  currentUserUid = "",
+  selectedPaymentId = "",
+  prefilledUtr = "",
+  errorMessage = "",
+  errorKind = "",
+  duplicateUtrError = null,
+  isSubmitting = false,
+  progressMessage = "",
+  successReceipt = null,
+  t = (k) => k,
+  escapeHtml = defaultEscapeHtml
+} = {}) {
+  if (!String(currentUserUid || "").trim()) {
+    return `<div class="portal-empty-card"><p>${escapeHtml(t("portalSignInRequired"))}</p></div>`;
+  }
+
+  // Dedicated visual confirmation view after a successful UTR submission
+  if (successReceipt && typeof successReceipt === "object") {
+    const receiptTitle = String(successReceipt.bookingTitle || "Studio Booking").trim();
+    const receiptUtr = String(successReceipt.utrNumber || "").trim();
+    const receiptAmount = Math.max(0, Math.round(Number(successReceipt.payableAmount || 0)));
+    const receiptStatus = String(successReceipt.paymentStatus || t("payNowPendingVerifyBadge")).trim();
+    return `
+      <div id="payNowSuccessState" class="pay-now-success-card" data-pay-now-success="true" data-utr-saved-animation="true" role="status" aria-live="polite">
+        <div class="pay-now-success-badge" aria-hidden="true">
+          <svg class="utr-success-svg" viewBox="0 0 52 52" focusable="false" aria-hidden="true">
+            <circle class="utr-success-circle" cx="26" cy="26" r="22" fill="none" />
+            <path class="utr-success-check" fill="none" d="M15 27.2l7.2 7.2L37.5 19" />
+          </svg>
+        </div>
+        <h4>${escapeHtml(t("payNowSuccessTitle"))}</h4>
+        <p class="pay-now-success-desc">${escapeHtml(t("payNowSuccessDesc"))}</p>
+        <div class="pay-now-success-details">
+          <div class="pay-now-success-row">
+            <span>${escapeHtml(t("payNowSuccessBookingLabel"))}</span>
+            <strong>${escapeHtml(receiptTitle)}</strong>
+          </div>
+          ${
+            receiptAmount > 0
+              ? `<div class="pay-now-success-row">
+                  <span>${escapeHtml(t("payNowSuccessAmountLabel"))}</span>
+                  <strong>${escapeHtml(formatInrAmount(receiptAmount))}</strong>
+                </div>`
+              : ""
+          }
+          <div class="pay-now-success-row">
+            <span>${escapeHtml(t("payNowSuccessUtrLabel"))}</span>
+            <code>${escapeHtml(receiptUtr)}</code>
+          </div>
+          <div class="pay-now-success-row">
+            <span>${escapeHtml(t("payNowSuccessStatusLabel"))}</span>
+            <span class="payment-status-pill is-pending-verify">${escapeHtml(receiptStatus)}</span>
+          </div>
+        </div>
+        <div class="pay-now-actions">
+          <button id="payNowViewPaymentsBtn" type="button" class="btn-gold" data-pay-now-view-payments="true">
+            ${escapeHtml(t("payNowSuccessViewPaymentsBtn"))}
+          </button>
+          <button id="payNowDoneBtn" type="button" class="btn-outline" data-close-pay-now-modal="true">
+            ${escapeHtml(t("payNowSuccessDoneBtn"))}
+          </button>
+        </div>
+      </div>
+    `;
+  }
+
+  const { payable, awaitingPricing, pendingOrClosed } = getEligiblePayNowBookings(payments, currentUserUid);
+  const cfg = { ...DEFAULT_PAYMENT_CONFIG, ...(paymentConfig || {}) };
+  const upiId = String(cfg.upiId || OFFICIAL_STUDIO_UPI_ID).trim() || OFFICIAL_STUDIO_UPI_ID;
+  const payeeName = String(cfg.payeeName || DEFAULT_PAYMENT_CONFIG.payeeName).trim() || "STAR ARTIST STUDIO";
+  const qrSrc = isUploadedQrImageDataUrl(cfg.qrImageDataUrl)
+    ? cfg.qrImageDataUrl
+    : OFFICIAL_STUDIO_QR_ASSET_PATH;
+
+  if (!payable.length) {
+    const awaitingListHtml = awaitingPricing.length
+      ? `<div class="pay-now-status-note">
+          <strong>⏳ ${escapeHtml(t("payNowAwaitingGroupLabel"))} (${awaitingPricing.length})</strong>
+          <ul>${awaitingPricing
+            .slice(0, 4)
+            .map((b) => `<li>${escapeHtml(b.label)} — <em>${escapeHtml(t("payAwaitingAdminPrice"))}</em></li>`)
+            .join("")}</ul>
+        </div>`
+      : "";
+    const pendingListHtml = pendingOrClosed.length
+      ? `<div class="pay-now-status-note">
+          <strong>🧾 ${escapeHtml(t("payNowPendingGroupLabel"))} (${pendingOrClosed.length})</strong>
+          <ul>${pendingOrClosed
+            .slice(0, 4)
+            .map((b) => `<li>${escapeHtml(b.label)} — <strong>${escapeHtml(b.paymentStatus)}</strong></li>`)
+            .join("")}</ul>
+        </div>`
+      : "";
+
+    return `
+      <div class="pay-now-empty-state" data-pay-now-empty="true">
+        <div class="pay-now-empty-icon" aria-hidden="true">💳</div>
+        <h4>${escapeHtml(t("payNowNoPayableTitle"))}</h4>
+        <p>${escapeHtml(t("payNowNoPayableDesc"))}</p>
+        ${awaitingListHtml}
+        ${pendingListHtml}
+        <div class="pay-now-actions">
+          <button id="payNowGoToRequestBtn" type="button" class="btn-gold" data-pay-now-go-request="true">
+            ${escapeHtml(t("payNowGoToRequestBtn"))}
+          </button>
+          <button id="cancelPortalPayNowBtn" type="button" class="btn-outline" data-close-pay-now-modal="true">
+            ${escapeHtml(t("payNowCancelBtn"))}
+          </button>
+        </div>
+      </div>
+    `;
+  }
+
+  const activeBooking =
+    payable.find((b) => b.id === String(selectedPaymentId || "").trim()) || payable[0];
+  const payableOptionsHtml = payable
+    .map(
+      (b) =>
+        `<option value="${escapeHtml(b.id)}" ${b.id === activeBooking.id ? "selected" : ""}>${escapeHtml(
+          `${b.label} — ${formatInrAmount(b.payableAmount)} (${b.paymentStatus})`
+        )}</option>`
+    )
+    .join("");
+  const awaitingOptionsHtml = awaitingPricing.length
+    ? `<optgroup label="${escapeHtml(t("payNowAwaitingGroupLabel"))}">${awaitingPricing
+        .map(
+          (b) =>
+            `<option value="${escapeHtml(b.id)}" disabled>${escapeHtml(
+              `${b.label} — ${t("payAwaitingAdminPrice")}`
+            )}</option>`
+        )
+        .join("")}</optgroup>`
+    : "";
+  const pendingOptionsHtml = pendingOrClosed.length
+    ? `<optgroup label="${escapeHtml(t("payNowPendingGroupLabel"))}">${pendingOrClosed
+        .map(
+          (b) =>
+            `<option value="${escapeHtml(b.id)}" disabled>${escapeHtml(
+              `${b.label} — ${b.paymentStatus}`
+            )}</option>`
+        )
+        .join("")}</optgroup>`
+    : "";
+
+  const upiParams = new URLSearchParams({
+    pa: upiId,
+    pn: payeeName,
+    cu: "INR"
+  });
+  if (activeBooking.payableAmount > 0) {
+    upiParams.set("am", String(activeBooking.payableAmount));
+  }
+  upiParams.set("tn", `Booking ${activeBooking.id}`.slice(0, 60));
+  const upiDeepLink = `upi://pay?${upiParams.toString()}`;
+
+  const dupHtml = duplicateUtrError
+    ? renderDuplicateUtrAlertHtml({
+        utrNumber: duplicateUtrError.utrNumber || prefilledUtr || "",
+        message: duplicateUtrError.message || DUPLICATE_UTR_ERROR_MESSAGE,
+        title: t("payDupUtrAlertTitle"),
+        hint: t("payDupUtrAlertHint"),
+        escapeHtml
+      })
+    : "";
+
+  const isNetworkError = errorKind === "network" && Boolean(errorMessage);
+  const isValidationError = !isNetworkError && Boolean(errorMessage);
+  const progressBannerHtml = isSubmitting
+    ? `
+      <div id="payNowProgressBanner" class="pay-now-progress-banner" role="status" aria-live="polite" aria-busy="true">
+        <div class="pay-now-progress-row">
+          <span class="pay-now-spinner" aria-hidden="true"></span>
+          <div class="pay-now-progress-copy">
+            <strong>${escapeHtml(t("payNowProgressTitle"))}</strong>
+            <span>${escapeHtml(progressMessage || t("payNowProgressSubmitting"))}</span>
+          </div>
+        </div>
+        <div class="pay-now-progress-track" aria-hidden="true">
+          <div class="pay-now-progress-bar"></div>
+        </div>
+      </div>
+    `
+    : "";
+
+  const networkErrorHtml = isNetworkError
+    ? `
+      <div id="payNowNetworkErrorBox" class="pay-now-network-error" data-pay-now-network-error="true" role="alert" aria-live="assertive">
+        <div class="pay-now-network-error-head">
+          <span class="pay-now-network-icon" aria-hidden="true">📡</span>
+          <div>
+            <strong>${escapeHtml(t("payNowNetworkErrorTitle"))}</strong>
+            <p>${escapeHtml(t("payNowNetworkErrorDesc"))}</p>
+            <small class="pay-now-network-detail">${escapeHtml(errorMessage)}</small>
+          </div>
+        </div>
+        <button id="payNowRetryBtn" type="button" class="btn-outline btn-sm pay-now-retry-btn" data-pay-now-retry="true">
+          ↻ ${escapeHtml(t("payNowRetryBtn"))}
+        </button>
+      </div>
+    `
+    : "";
+
+  return `
+    <form id="portalPayNowForm" class="pay-now-form ${isSubmitting ? "is-submitting" : ""}" data-pay-now-form="true" aria-busy="${isSubmitting ? "true" : "false"}" novalidate>
+      <div class="field">
+        <label for="payNowBookingSelect">${escapeHtml(t("payNowSelectBookingLabel"))}</label>
+        <select id="payNowBookingSelect" name="paymentId" class="input" required ${isSubmitting ? "disabled" : ""}>
+          <optgroup label="${escapeHtml(t("payNowPayableGroupLabel"))}">
+            ${payableOptionsHtml}
+          </optgroup>
+          ${awaitingOptionsHtml}
+          ${pendingOptionsHtml}
+        </select>
+      </div>
+
+      <div id="payNowBookingSummary" class="pay-now-booking-summary" data-selected-payment-id="${escapeHtml(activeBooking.id)}">
+        <div class="pay-now-summary-head">
+          <div>
+            <strong>${escapeHtml(activeBooking.title)}</strong>
+            <div class="pay-now-summary-meta">
+              ${activeBooking.shootDate ? `📅 ${escapeHtml(activeBooking.shootDate)}` : ""}
+              ${activeBooking.shootTime ? ` • ⏰ ${escapeHtml(activeBooking.shootTime)}` : ""}
+            </div>
+          </div>
+          <span class="payment-status-pill ${getPaymentStatusClass(activeBooking.paymentStatus)}">${escapeHtml(activeBooking.paymentStatus)}</span>
+        </div>
+        <div class="pay-now-money-grid">
+          <div class="pay-now-money-cell">
+            <span>${escapeHtml(t("payTotalPriceLabel"))}</span>
+            <strong>${escapeHtml(formatInrAmount(activeBooking.totalPrice))}</strong>
+          </div>
+          <div class="pay-now-money-cell">
+            <span>${escapeHtml(t("payRequiredAdvanceLabel"))}</span>
+            <strong>${escapeHtml(formatInrAmount(activeBooking.requiredAdvance))}</strong>
+          </div>
+          <div class="pay-now-money-cell">
+            <span>${escapeHtml(t("payAdvancePaidLabel"))}</span>
+            <strong>${escapeHtml(formatInrAmount(activeBooking.paidAmount))}</strong>
+          </div>
+          <div class="pay-now-money-cell is-highlight">
+            <span>${escapeHtml(t("payNowPayableNowLabel"))}</span>
+            <strong>${escapeHtml(formatInrAmount(activeBooking.payableAmount))}</strong>
+          </div>
+        </div>
+        ${
+          activeBooking.rejectionReason
+            ? `<div class="payment-reject-note" style="margin-top:8px;">⚠ ${escapeHtml(t("payRejectionReasonLabel"))}: ${escapeHtml(activeBooking.rejectionReason)}</div>`
+            : ""
+        }
+      </div>
+
+      <div class="pay-now-upi-card">
+        <div class="pay-now-upi-info">
+          <span class="eyebrow">${escapeHtml(t("payNowUpiPayBoxTitle"))}</span>
+          <strong class="pay-now-upi-payee">${escapeHtml(payeeName)}</strong>
+          <div class="pay-now-upi-id-row">
+            <code>${escapeHtml(upiId)}</code>
+            <button type="button" class="btn-outline btn-sm" data-copy-upi="${escapeHtml(upiId)}" ${isSubmitting ? "disabled" : ""}>
+              ${escapeHtml(t("payNowCopyUpiBtn"))}
+            </button>
+          </div>
+          <a
+            href="${escapeHtml(upiDeepLink)}"
+            class="btn-outline btn-sm pay-now-upi-link"
+          >
+            📲 ${escapeHtml(t("payNowOpenUpiAppBtn"))} (${escapeHtml(formatInrAmount(activeBooking.payableAmount))})
+          </a>
+        </div>
+        <img
+          src="${escapeHtml(qrSrc)}"
+          alt="${escapeHtml(t("payConfirmModalOfficialQrLabel"))}"
+          class="pay-now-qr-thumb"
+        />
+      </div>
+
+      <div class="field">
+        <label for="payNowUtrInput">${escapeHtml(t("payNowUtrFieldLabel"))}</label>
+        <input
+          id="payNowUtrInput"
+          name="utrNumber"
+          type="text"
+          class="input ${duplicateUtrError ? "is-duplicate-utr-input" : ""}"
+          required
+          minlength="6"
+          maxlength="60"
+          autocomplete="off"
+          placeholder="${escapeHtml(t("payUtrPlaceholder"))}"
+          value="${escapeHtml(prefilledUtr || "")}"
+          ${duplicateUtrError ? 'aria-invalid="true"' : ""}
+          ${isSubmitting ? "disabled" : ""}
+        />
+      </div>
+
+      <div class="field">
+        <label for="payNowScreenshotInput">${escapeHtml(t("payNowScreenshotFieldLabel"))}</label>
+        <input
+          id="payNowScreenshotInput"
+          name="screenshotFile"
+          type="file"
+          accept="image/png,image/jpeg,image/webp"
+          class="input payment-file-input"
+          ${isSubmitting ? "disabled" : ""}
+        />
+      </div>
+
+      ${progressBannerHtml}
+
+      <div id="payNowDupUtrAlert" class="payment-utr-duplicate-alert ${dupHtml ? "" : "hidden"}" role="alert" aria-live="assertive">
+        ${dupHtml}
+      </div>
+      ${networkErrorHtml}
+      <div id="payNowErrorBox" class="payment-utr-error ${isValidationError ? "" : "hidden"}" role="alert" aria-live="polite">
+        ${isValidationError ? `⚠ ${escapeHtml(errorMessage)}` : ""}
+      </div>
+
+      <div class="pay-now-actions">
+        <button id="payNowSubmitBtn" type="submit" class="btn-gold pay-now-submit-btn" ${isSubmitting ? "disabled" : ""}>
+          ${
+            isSubmitting
+              ? `<span class="pay-now-btn-spinner" aria-hidden="true"></span><span>${escapeHtml(t("payNowSubmittingBtn"))}</span>`
+              : `<span>${escapeHtml(t("payNowSubmitBtn"))}</span>`
+          }
+        </button>
+        <button id="cancelPortalPayNowBtn" type="button" class="btn-outline" data-close-pay-now-modal="true" ${isSubmitting ? "disabled" : ""}>
+          ${escapeHtml(t("payNowCancelBtn"))}
+        </button>
+      </div>
+
+      <p class="upi-security-note" style="margin:0;">${escapeHtml(t("payNowSecurityNote"))}</p>
+    </form>
+  `;
+}
+
+
 

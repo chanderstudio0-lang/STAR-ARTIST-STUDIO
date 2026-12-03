@@ -26,6 +26,7 @@ import {
 } from "./admin-guard.js";
 import {
   isAuthenticatedMember,
+  isPublicInfoRoute,
   extractAuthRouteFromUrl,
   resolveAuthenticatedAccess,
   validateRegistrationInput,
@@ -34,6 +35,10 @@ import {
   mapFirebaseAuthError,
   syncAuthGateDom
 } from "./auth-gate.js";
+import {
+  renderPrivacyPolicyHtml,
+  renderTermsConditionsHtml
+} from "./legal-pages.js";
 import {
   mountModelGrowthChart,
   unmountModelGrowthChart
@@ -325,12 +330,15 @@ import {
   OFFICIAL_STUDIO_UPI_ID,
   buildPaymentHistoryCsv,
   buildPrintablePaymentReceiptHtml,
+  classifyPayNowSubmissionError,
   formatInrAmount,
+  getEligiblePayNowBookings,
   isAllowedPaymentImageFileMeta,
   isDuplicateUtrError,
   isUploadedQrImageDataUrl,
   renderAdminPaymentDashboardHtml,
   renderDuplicateUtrAlertHtml,
+  renderPortalPayNowModalBodyHtml,
   verifyQrCode
 } from "./payment-system.js";
 import {
@@ -433,7 +441,23 @@ const state = {
     cameraActive: false,
     verifiedQr: null
   },
+  payNowModalState: {
+    open: false,
+    selectedPaymentId: "",
+    submitting: false,
+    progressMessage: "",
+    error: "",
+    errorKind: "",
+    duplicateError: null,
+    successReceipt: null,
+    lastSubmittedUtr: "",
+    lastScreenshotDataUrl: ""
+  },
+  recentUtrSuccess: null,
   portalPaymentHistoryFilter: "all",
+  portalPaymentHistoryDatePreset: "all",
+  portalPaymentHistoryStartDate: "",
+  portalPaymentHistoryEndDate: "",
   portalPaymentHistoryLoading: false,
   portalPaymentHistoryError: "",
   adminBookingPayments: [],
@@ -518,6 +542,17 @@ function t(key) {
   return TRANSLATIONS[state.lang]?.[key] || TRANSLATIONS.en[key] || key;
 }
 
+function renderLegalPages() {
+  const privacyBody = document.getElementById("privacyPolicyBody");
+  if (privacyBody) {
+    privacyBody.innerHTML = renderPrivacyPolicyHtml(state.lang, { escapeHtml });
+  }
+  const termsBody = document.getElementById("termsConditionsBody");
+  if (termsBody) {
+    termsBody.innerHTML = renderTermsConditionsHtml(state.lang, { escapeHtml });
+  }
+}
+
 function applyTranslations() {
   document.documentElement.lang = state.lang;
   document.querySelectorAll("[data-i18n]").forEach((el) => {
@@ -532,6 +567,13 @@ function applyTranslations() {
       el.placeholder = TRANSLATIONS[state.lang][key];
     }
   });
+  document.querySelectorAll("[data-about-lang], [data-public-lang]").forEach((btn) => {
+    const langAttr = btn.getAttribute("data-about-lang") || btn.getAttribute("data-public-lang");
+    const isCurrent = langAttr === state.lang;
+    btn.classList.toggle("active", isCurrent);
+    btn.setAttribute("aria-pressed", isCurrent ? "true" : "false");
+  });
+  renderLegalPages();
   const searchInput = document.getElementById("catalogSearchInput");
   if (searchInput) searchInput.placeholder = t("catalogSearchPlaceholder");
 
@@ -675,7 +717,7 @@ function navigateTo(route, { silentBlock = false } = {}) {
   if (route !== "portal") {
     closePortalQrScannerModal();
   }
-  const validRoutes = ["home", "portal", "catalog", "booking", "models", "companies", "network", "gallery", "admin"];
+  const validRoutes = ["home", "portal", "catalog", "booking", "models", "companies", "network", "gallery", "about", "privacy", "terms", "admin"];
   const authenticated = isAuthenticatedMember(state.user);
   const isAdminNow = hasVerifiedAdminSession();
   const access = resolveAuthenticatedAccess({
@@ -689,6 +731,31 @@ function navigateTo(route, { silentBlock = false } = {}) {
   });
 
   if (!access.authenticated) {
+    if (access.isPublicInfoRoute && isPublicInfoRoute(access.route)) {
+      state.route = access.route;
+      syncAuthGateDom(document, {
+        isAuthenticated: false,
+        authMode: state.authMode,
+        authResolved: state.authResolved,
+        publicInfoRoute: access.route
+      });
+
+      const publicHash = `#${access.route}`;
+      if (window.location.hash !== publicHash) {
+        history.replaceState(null, "", `/${publicHash}`);
+      }
+
+      document.querySelectorAll("[data-route]").forEach((btn) => {
+        btn.classList.toggle("active", btn.getAttribute("data-route") === access.route);
+      });
+
+      if (access.route === "privacy" || access.route === "terms") {
+        renderLegalPages();
+      }
+      window.scrollTo?.({ top: 0, behavior: "smooth" });
+      return;
+    }
+
     if (
       access.postAuthRoute &&
       access.postAuthRoute !== "login" &&
@@ -715,7 +782,8 @@ function navigateTo(route, { silentBlock = false } = {}) {
     syncAuthGateDom(document, {
       isAuthenticated: false,
       authMode: access.authMode,
-      authResolved: state.authResolved
+      authResolved: state.authResolved,
+      publicInfoRoute: ""
     });
 
     const adminGateHint = document.getElementById("authAdminGateHint");
@@ -744,7 +812,8 @@ function navigateTo(route, { silentBlock = false } = {}) {
   syncAuthGateDom(document, {
     isAuthenticated: true,
     authMode: state.authMode,
-    authResolved: state.authResolved
+    authResolved: state.authResolved,
+    publicInfoRoute: ""
   });
 
   if (access.blockedAdminAttempt) {
@@ -787,6 +856,12 @@ function navigateTo(route, { silentBlock = false } = {}) {
   }
   if (target === "network") {
     renderProNetworkView();
+  }
+  if (target === "about" || target === "privacy" || target === "terms") {
+    if (target === "privacy" || target === "terms") {
+      renderLegalPages();
+    }
+    window.scrollTo?.({ top: 0, behavior: "smooth" });
   }
   if (target === "admin" && isAdminNow) {
     loadAdminConsole();
@@ -2234,6 +2309,9 @@ async function refreshCloudData() {
       state.portalHighlightedBookingId = "";
       state.myBookingPayments = [];
       state.portalPaymentHistoryFilter = "all";
+      state.portalPaymentHistoryDatePreset = "all";
+      state.portalPaymentHistoryStartDate = "";
+      state.portalPaymentHistoryEndDate = "";
       state.portalPaymentHistoryLoading = false;
       state.portalPaymentHistoryError = "";
       state.editingModelId = null;
@@ -2558,11 +2636,35 @@ function setupPwaInstall() {
 
 function wireEvents() {
   document.getElementById("openMapsLink")?.setAttribute("href", STUDIO_CONTACT.mapsUrl);
+  document.getElementById("aboutMapsLink")?.setAttribute("href", STUDIO_CONTACT.mapsUrl);
   document.getElementById("socialInstagramLink")?.setAttribute("href", STUDIO_CONTACT.socialLinks.instagram);
   document.getElementById("socialFacebookLink")?.setAttribute("href", STUDIO_CONTACT.socialLinks.facebook);
   document.getElementById("socialLinkedinLink")?.setAttribute("href", STUDIO_CONTACT.socialLinks.linkedin);
 
   document.addEventListener("click", async (e) => {
+    const publicLangBtn = e.target.closest("[data-about-lang], [data-public-lang]");
+    if (publicLangBtn) {
+      const rawLang = publicLangBtn.getAttribute("data-about-lang") || publicLangBtn.getAttribute("data-public-lang");
+      const nextLang = rawLang === "hi" ? "hi" : "en";
+      if (state.lang !== nextLang) {
+        state.lang = nextLang;
+        localStorage.setItem(STORAGE_KEYS.lang, state.lang);
+        applyTranslations();
+      }
+      return;
+    }
+
+    const legalJumpBtn = e.target.closest("[data-legal-jump]");
+    if (legalJumpBtn) {
+      const targetId = legalJumpBtn.getAttribute("data-legal-jump");
+      document.querySelectorAll("[data-legal-jump]").forEach((btn) => {
+        btn.classList.toggle("active", btn === legalJumpBtn);
+      });
+      const sectionEl = targetId ? document.getElementById(targetId) : null;
+      sectionEl?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+      return;
+    }
+
     const routeBtn = e.target.closest("[data-route]");
     if (routeBtn) {
       e.preventDefault();
@@ -4304,6 +4406,14 @@ function wireEvents() {
 
   window.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
+      const payNowModal = document.getElementById("portalPayNowModal");
+      if (payNowModal && !payNowModal.classList.contains("hidden")) {
+        e.preventDefault();
+        if (!state.payNowModalState?.submitting) {
+          closePortalPayNowModal();
+        }
+        return;
+      }
       const payConfirmModal = document.getElementById("paymentConfirmationModal");
       if (payConfirmModal && !payConfirmModal.classList.contains("hidden")) {
         e.preventDefault();
@@ -6848,6 +6958,28 @@ function wireProNetworkEvents() {
       return;
     }
 
+    const payHistoryDatePresetBtn = e.target.closest("[data-payment-history-date-preset]");
+    if (payHistoryDatePresetBtn) {
+      const nextPreset = payHistoryDatePresetBtn.getAttribute("data-payment-history-date-preset") || "all";
+      state.portalPaymentHistoryDatePreset = nextPreset;
+      if (nextPreset !== "custom") {
+        state.portalPaymentHistoryStartDate = "";
+        state.portalPaymentHistoryEndDate = "";
+      }
+      renderCustomerPortalView();
+      return;
+    }
+
+    const resetPayHistoryFiltersBtn = e.target.closest("[data-reset-payment-history-filters]");
+    if (resetPayHistoryFiltersBtn) {
+      state.portalPaymentHistoryFilter = "all";
+      state.portalPaymentHistoryDatePreset = "all";
+      state.portalPaymentHistoryStartDate = "";
+      state.portalPaymentHistoryEndDate = "";
+      renderCustomerPortalView();
+      return;
+    }
+
     const refreshPayHistoryBtn = e.target.closest("[data-refresh-payment-history]");
     if (refreshPayHistoryBtn) {
       loadCustomerPaymentHistory({ showFeedback: true });
@@ -6864,6 +6996,9 @@ function wireProNetworkEvents() {
         payments: state.myBookingPayments,
         currentUserUid: state.user.uid,
         statusFilter: state.portalPaymentHistoryFilter || "all",
+        datePreset: state.portalPaymentHistoryDatePreset || "all",
+        startDate: state.portalPaymentHistoryStartDate || "",
+        endDate: state.portalPaymentHistoryEndDate || "",
         lang: state.lang
       });
       if (!rowCount) {
@@ -6967,8 +7102,26 @@ function wireProNetworkEvents() {
     }
   });
 
-  // Quick-pick customer autofill & slot status updates inside Admin Customer Portal tab
+  // Quick-pick customer autofill, payment history date inputs & slot status updates inside Portal
   document.addEventListener("change", async (e) => {
+    const payHistoryStartInput = e.target.closest("[data-payment-history-start-date]");
+    if (payHistoryStartInput) {
+      state.portalPaymentHistoryStartDate = String(payHistoryStartInput.value || "").trim();
+      state.portalPaymentHistoryDatePreset =
+        state.portalPaymentHistoryStartDate || state.portalPaymentHistoryEndDate ? "custom" : "all";
+      renderCustomerPortalView();
+      return;
+    }
+
+    const payHistoryEndInput = e.target.closest("[data-payment-history-end-date]");
+    if (payHistoryEndInput) {
+      state.portalPaymentHistoryEndDate = String(payHistoryEndInput.value || "").trim();
+      state.portalPaymentHistoryDatePreset =
+        state.portalPaymentHistoryStartDate || state.portalPaymentHistoryEndDate ? "custom" : "all";
+      renderCustomerPortalView();
+      return;
+    }
+
     const catPick = e.target.closest("#adminCatalogQuickPick");
     if (catPick && hasVerifiedAdminSession()) {
       const opt = catPick.selectedOptions?.[0];
@@ -7126,6 +7279,18 @@ function wireProNetworkEvents() {
       return;
     }
 
+    // Customer Portal 'Pay Now' Modal Transaction Form
+    const payNowForm = e.target.closest("#portalPayNowForm");
+    if (payNowForm) {
+      e.preventDefault();
+      if (!isAuthenticatedMember(state.user)) {
+        showToast(t("portalSignInRequired"));
+        return;
+      }
+      await handlePortalPayNowSubmit(payNowForm);
+      return;
+    }
+
     // Customer UTR Submission Form
     const utrForm = e.target.closest("[data-customer-utr-form]");
     if (utrForm) {
@@ -7194,8 +7359,13 @@ function wireProNetworkEvents() {
       }
       try {
         await submitCustomerPaymentUtr({ paymentId, utrNumber, screenshotDataUrl });
+        triggerUtrSavedVisualConfirmation(paymentId, utrNumber);
         showToast(state.lang === "hi" ? "UTR सत्यापन हेतु जमा कर दिया गया!" : "UTR submitted for Admin verification!");
         await refreshCloudData();
+        const savedCard = Array.from(document.querySelectorAll(".payment-record-card[data-payment-id]")).find(
+          (el) => el.getAttribute("data-payment-id") === String(paymentId || "")
+        );
+        savedCard?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
       } catch (err) {
         if (isDuplicateUtrError(err)) {
           showDuplicateUtrAlert(err);
@@ -7234,19 +7404,36 @@ function wireProNetworkEvents() {
       let qrImageDataUrl = String(state.paymentConfig?.qrImageDataUrl || "").trim();
       const qrFile = document.getElementById("adminUpiQrFile")?.files?.[0];
       let replacedQrInSubmit = false;
+      let submitScannedContent = null;
       if (qrFile) {
         const rawQrCheck = await verifyQrCode(qrFile);
+        submitScannedContent = rawQrCheck?.rawPayload || rawQrCheck?.decodedUpiId || null;
+        console.log("[adminPaymentSettingsForm] After source QR image verify:", {
+          stage: "source_qr_verify",
+          error: rawQrCheck.valid ? null : new Error(rawQrCheck.error || "QR verification failed"),
+          scannedContent: submitScannedContent
+        });
         if (!rawQrCheck.valid) {
           showQrFormError(rawQrCheck.error);
           return;
         }
         try {
           const compressed = await compressPaymentImageFile(qrFile);
+          console.log("[adminPaymentSettingsForm] After canvas extraction:", {
+            stage: "canvas_extraction",
+            error: null,
+            scannedContent: submitScannedContent
+          });
           if (compressed !== qrImageDataUrl) {
             qrImageDataUrl = compressed;
             replacedQrInSubmit = true;
           }
         } catch (imgErr) {
+          console.log("[adminPaymentSettingsForm] Canvas extraction failed:", {
+            stage: "canvas_extraction",
+            error: imgErr,
+            scannedContent: submitScannedContent
+          });
           showQrFormError(imgErr?.message || "Could not process QR image.");
           return;
         }
@@ -7262,6 +7449,12 @@ function wireProNetworkEvents() {
           return;
         }
         const savedQrCheck = await verifyQrCode(qrImageDataUrl);
+        submitScannedContent = savedQrCheck?.rawPayload || savedQrCheck?.decodedUpiId || submitScannedContent;
+        console.log("[adminPaymentSettingsForm] After post-canvas QR verify:", {
+          stage: "compressed_qr_verify",
+          error: savedQrCheck.valid ? null : new Error(savedQrCheck.error || "Compressed QR verification failed"),
+          scannedContent: submitScannedContent
+        });
         if (!savedQrCheck.valid) {
           showQrFormError(savedQrCheck.error);
           return;
@@ -7302,6 +7495,11 @@ function wireProNetworkEvents() {
           weddingChargeMode: document.getElementById("adminWedChargeMode")?.value || "percentage",
           weddingChargeValue: Number(document.getElementById("adminWedChargeValue")?.value || 0)
         });
+        console.log("[adminPaymentSettingsForm] adminSavePaymentSettings succeeded:", {
+          stage: "adminSavePaymentSettings",
+          error: null,
+          scannedContent: submitScannedContent
+        });
         const approxKb = hasValidSavedQr ? Math.max(1, Math.round((qrImageDataUrl.length * 0.75) / 1024)) : 0;
         state.paymentConfig = { ...DEFAULT_PAYMENT_CONFIG, ...savedConfig };
         state.adminQrUploadState = {
@@ -7315,7 +7513,19 @@ function wireProNetworkEvents() {
         renderAdminConsole();
         await loadAdminConsole();
       } catch (err) {
-        showQrFormError(err?.message || "Unable to save UPI configuration.");
+        console.log("[adminPaymentSettingsForm] adminSavePaymentSettings failed:", {
+          stage: "adminSavePaymentSettings",
+          error: err,
+          scannedContent: submitScannedContent
+        });
+        const friendlySaveError = getFriendlyQrProcessingErrorMessage(err, "adminSavePaymentSettings");
+        showQrFormError(friendlySaveError);
+        const qrModal = document.getElementById("portalQrScannerModal");
+        if (qrModal && !qrModal.classList.contains("hidden")) {
+          reportPortalQrScannerUiError(err, "adminSavePaymentSettings", {
+            scannedContent: submitScannedContent
+          });
+        }
       }
       return;
     }
@@ -7466,6 +7676,13 @@ function wireProNetworkEvents() {
     const openQrScanBtn = e.target.closest("[data-open-portal-qr-scanner]");
     if (openQrScanBtn) {
       if (!isAuthenticatedMember(state.user)) {
+        console.warn("[portalQrScannerModal] Blocked opening QR scanner modal: user is not authenticated:", {
+          stage: "auth_gate_blocked",
+          hasUser: Boolean(state.user),
+          uidPresent: Boolean(state.user?.uid),
+          emailVerified: Boolean(state.user?.emailVerified),
+          isAnonymous: Boolean(state.user?.isAnonymous)
+        });
         showToast(t("portalSignInRequired"));
         return;
       }
@@ -7484,8 +7701,56 @@ function wireProNetworkEvents() {
       return;
     }
 
+    const flashlightBtn = e.target.closest("#portalQrFlashlightBtn");
+    if (flashlightBtn) {
+      if (flashlightBtn.disabled || flashlightBtn.getAttribute("data-torch-busy") === "true") {
+        return;
+      }
+      if (!portalQrScannerController || typeof portalQrScannerController.toggleTorch !== "function") {
+        showToast(t("portalScanQrFlashlightUnsupportedToast"), "error");
+        return;
+      }
+      flashlightBtn.setAttribute("data-torch-busy", "true");
+      portalQrScannerController
+        .toggleTorch()
+        .then((res) => {
+          setPortalQrFlashlightButtonState({
+            supported: Boolean(res?.supported),
+            enabled: Boolean(res?.enabled)
+          });
+          if (!res?.ok) {
+            showToast(t("portalScanQrFlashlightUnsupportedToast"), "error");
+          }
+        })
+        .catch(() => {
+          setPortalQrFlashlightButtonState({ supported: false, enabled: false });
+          showToast(t("portalScanQrFlashlightUnsupportedToast"), "error");
+        })
+        .finally(() => {
+          flashlightBtn.setAttribute("data-torch-busy", "false");
+        });
+      return;
+    }
+
+    const scanAgainBtn = e.target.closest("#portalQrScanAgainBtn");
+    if (scanAgainBtn) {
+      clearPortalQrErrorCooldown();
+      setPortalQrSuccessStateView({ active: false });
+      openPortalQrScannerModal({ skipPermissionNotice: true });
+      return;
+    }
+
     const retryCamBtn = e.target.closest("#portalQrRetryCameraBtn");
     if (retryCamBtn) {
+      if (isPortalQrScannerInErrorCooldown()) {
+        const remainingMs = getPortalQrErrorCooldownRemainingMs();
+        console.info("[portalQrScannerModal] Debounced rapid camera retry during 2s error cooldown:", {
+          stage: "retry_debounced",
+          remainingMs
+        });
+        return;
+      }
+      console.info("[portalQrScannerModal] Retrying live camera QR scanner.");
       openPortalQrScannerModal({ skipPermissionNotice: true });
       return;
     }
@@ -7506,12 +7771,25 @@ function wireProNetworkEvents() {
     const confirmScannedPaymentBtn = e.target.closest("[data-confirm-scanned-payment], #portalQrConfirmPaymentBtn");
     if (confirmScannedPaymentBtn) {
       if (confirmScannedPaymentBtn.disabled || !state.portalPendingScannedQr) {
+        console.warn("[portalQrScannerModal] Confirm payment blocked: no verified pending QR:", {
+          stage: "confirm_payment_missing_qr",
+          buttonDisabled: Boolean(confirmScannedPaymentBtn.disabled),
+          hasPendingQr: Boolean(state.portalPendingScannedQr),
+          authenticated: isAuthenticatedMember(state.user)
+        });
         setPortalQrConfirmPaymentState({ enabled: false, verifiedQr: null });
         showPortalQrValidationError(t("portalScanQrInvalidError"));
         return;
       }
       const recheck = validateScannedOfficialStudioUpiQr(state.portalPendingScannedQr);
       if (!recheck.valid) {
+        console.warn("[portalQrScannerModal] Confirm payment re-validation failed:", {
+          stage: "confirm_payment_recheck_failed",
+          reason: recheck.reason || "invalid_qr",
+          scannedUpiId: recheck.scannedUpiId || "",
+          error: recheck.error || "",
+          authenticated: isAuthenticatedMember(state.user)
+        });
         setPortalQrConfirmPaymentState({ enabled: false, verifiedQr: null });
         showPortalQrValidationError(recheck.error);
         return;
@@ -7556,6 +7834,50 @@ function wireProNetworkEvents() {
     const stopPayConfirmCameraBtn = e.target.closest("#paymentConfirmStopCameraBtn");
     if (stopPayConfirmCameraBtn) {
       stopPaymentConfirmModalCameraScanner();
+      return;
+    }
+
+    const openPayNowBtn = e.target.closest("[data-open-pay-now-modal]");
+    if (openPayNowBtn) {
+      if (!isAuthenticatedMember(state.user)) {
+        showToast(t("portalSignInRequired"));
+        return;
+      }
+      const rawPayId = String(openPayNowBtn.getAttribute("data-open-pay-now-modal") || "").trim();
+      const targetPayId = rawPayId && rawPayId !== "true" ? rawPayId : "";
+      openPortalPayNowModal({ paymentId: targetPayId });
+      return;
+    }
+
+    const closePayNowBtn = e.target.closest("[data-close-pay-now-modal], #closePortalPayNowBtn, #cancelPortalPayNowBtn");
+    if (closePayNowBtn || e.target?.id === "portalPayNowModal") {
+      if (state.payNowModalState?.submitting) return;
+      closePortalPayNowModal();
+      return;
+    }
+
+    const payNowViewPaymentsBtn = e.target.closest("[data-pay-now-view-payments], #payNowViewPaymentsBtn");
+    if (payNowViewPaymentsBtn) {
+      closePortalPayNowModal();
+      state.portalTab = "my-payments";
+      renderCustomerPortalView();
+      return;
+    }
+
+    const payNowRetryBtn = e.target.closest("[data-pay-now-retry], #payNowRetryBtn");
+    if (payNowRetryBtn) {
+      const formEl = document.getElementById("portalPayNowForm");
+      if (formEl) {
+        handlePortalPayNowSubmit(formEl, { isRetry: true });
+      }
+      return;
+    }
+
+    const payNowGoRequestBtn = e.target.closest("[data-pay-now-go-request], #payNowGoToRequestBtn");
+    if (payNowGoRequestBtn) {
+      closePortalPayNowModal();
+      state.portalTab = "my-payments";
+      renderCustomerPortalView();
       return;
     }
 
@@ -7719,6 +8041,21 @@ function wireProNetworkEvents() {
       return;
     }
 
+    const payNowSelect = e.target.closest("#payNowBookingSelect");
+    if (payNowSelect) {
+      const nextPaymentId = String(payNowSelect.value || "").trim();
+      const preservedUtr = String(document.getElementById("payNowUtrInput")?.value || "");
+      state.payNowModalState = {
+        ...(state.payNowModalState || {}),
+        open: true,
+        selectedPaymentId: nextPaymentId,
+        error: "",
+        duplicateError: null
+      };
+      renderPortalPayNowModal({ prefilledUtr: preservedUtr });
+      return;
+    }
+
     const qrInput = e.target.closest("#adminUpiQrFile");
     if (!qrInput || !hasVerifiedAdminSession()) return;
     const pickedFile = qrInput.files?.[0];
@@ -7753,6 +8090,8 @@ function wireProNetworkEvents() {
       document.getElementById("adminUpiQrErrorBox")?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
     };
 
+    let adminQrStage = "source_qr_verify";
+    let adminScannedContent = null;
     try {
       if (errBox) {
         errBox.textContent = "";
@@ -7767,13 +8106,51 @@ function wireProNetworkEvents() {
 
       // Verify original uploaded QR Blob resolves to exact mandated official UPI ID (9812890081@ybl) before compressing/saving
       const sourceQrCheck = await verifyQrCode(pickedFile);
+      adminScannedContent = sourceQrCheck?.rawPayload || sourceQrCheck?.decodedUpiId || null;
+      console.log("[adminUpiQrUpload] After source QR verify:", {
+        stage: adminQrStage,
+        valid: Boolean(sourceQrCheck?.valid),
+        scannedContent: adminScannedContent,
+        error: sourceQrCheck?.valid ? null : sourceQrCheck?.error || null
+      });
       if (!sourceQrCheck.valid) {
         showQrUploadError(sourceQrCheck.error);
         return;
       }
 
-      const compressedDataUrl = await compressPaymentImageFile(pickedFile);
+      adminQrStage = "canvas_extraction";
+      let compressedDataUrl = "";
+      try {
+        compressedDataUrl = await compressPaymentImageFile(pickedFile);
+      } catch (canvasErr) {
+        console.log("[adminUpiQrUpload] Canvas QR extraction failed:", {
+          stage: canvasErr?.stage || adminQrStage,
+          scannedContent: adminScannedContent,
+          error: canvasErr
+        });
+        const friendlyCanvasError = getFriendlyQrProcessingErrorMessage(
+          canvasErr,
+          canvasErr?.stage || "canvas_extraction"
+        );
+        showQrUploadError(friendlyCanvasError);
+        const qrModal = document.getElementById("portalQrScannerModal");
+        if (qrModal && !qrModal.classList.contains("hidden")) {
+          reportPortalQrScannerUiError(canvasErr, canvasErr?.stage || "canvas_extraction", {
+            scannedContent: adminScannedContent
+          });
+        }
+        return;
+      }
+      adminQrStage = "compressed_qr_verify";
       const compressedQrCheck = await verifyQrCode(compressedDataUrl);
+      adminScannedContent = compressedQrCheck?.rawPayload || compressedQrCheck?.decodedUpiId || adminScannedContent;
+      console.log("[adminUpiQrUpload] After canvas extraction & QR decode:", {
+        stage: adminQrStage,
+        valid: Boolean(compressedQrCheck?.valid),
+        dataUrlLength: compressedDataUrl?.length || 0,
+        scannedContent: adminScannedContent,
+        error: compressedQrCheck?.valid ? null : compressedQrCheck?.error || null
+      });
       if (!compressedQrCheck.valid) {
         showQrUploadError(compressedQrCheck.error);
         return;
@@ -7803,27 +8180,51 @@ function wireProNetworkEvents() {
       }
 
       // Auto-save compressed QR image to Firestore (paymentConfig/paymentSettings) while keeping official UPI ID & existing settings intact
+      adminQrStage = "adminSavePaymentSettings";
       const currentCfg = state.paymentConfig || DEFAULT_PAYMENT_CONFIG;
       const preservedUpiId = OFFICIAL_STUDIO_UPI_ID;
-      const savedConfig = await adminSavePaymentSettings({
-        enabled: false,
-        upiId: preservedUpiId,
-        payeeName:
-          String(document.getElementById("adminUpiPayeeName")?.value || currentCfg.payeeName || "STAR ARTIST STUDIO").trim() ||
-          "STAR ARTIST STUDIO",
-        qrImageDataUrl: compressedDataUrl,
-        qrVerified: false,
-        instructions: String(document.getElementById("adminUpiInstructions")?.value ?? currentCfg.instructions ?? ""),
-        modelAdvanceMode:
-          document.getElementById("adminModelAdvMode")?.value || currentCfg.modelAdvanceMode || "percentage",
-        modelAdvanceValue: Number(
-          document.getElementById("adminModelAdvValue")?.value ?? currentCfg.modelAdvanceValue ?? 0
-        ),
-        weddingChargeMode:
-          document.getElementById("adminWedChargeMode")?.value || currentCfg.weddingChargeMode || "percentage",
-        weddingChargeValue: Number(
-          document.getElementById("adminWedChargeValue")?.value ?? currentCfg.weddingChargeValue ?? 0
-        )
+      let savedConfig;
+      try {
+        savedConfig = await adminSavePaymentSettings({
+          enabled: false,
+          upiId: preservedUpiId,
+          payeeName:
+            String(document.getElementById("adminUpiPayeeName")?.value || currentCfg.payeeName || "STAR ARTIST STUDIO").trim() ||
+            "STAR ARTIST STUDIO",
+          qrImageDataUrl: compressedDataUrl,
+          qrVerified: false,
+          instructions: String(document.getElementById("adminUpiInstructions")?.value ?? currentCfg.instructions ?? ""),
+          modelAdvanceMode:
+            document.getElementById("adminModelAdvMode")?.value || currentCfg.modelAdvanceMode || "percentage",
+          modelAdvanceValue: Number(
+            document.getElementById("adminModelAdvValue")?.value ?? currentCfg.modelAdvanceValue ?? 0
+          ),
+          weddingChargeMode:
+            document.getElementById("adminWedChargeMode")?.value || currentCfg.weddingChargeMode || "percentage",
+          weddingChargeValue: Number(
+            document.getElementById("adminWedChargeValue")?.value ?? currentCfg.weddingChargeValue ?? 0
+          )
+        });
+      } catch (saveErr) {
+        console.log("[adminUpiQrUpload] adminSavePaymentSettings failed:", {
+          stage: "adminSavePaymentSettings",
+          scannedContent: adminScannedContent,
+          error: saveErr
+        });
+        const friendlySaveError = getFriendlyQrProcessingErrorMessage(saveErr, "adminSavePaymentSettings");
+        showQrUploadError(friendlySaveError);
+        const qrModal = document.getElementById("portalQrScannerModal");
+        if (qrModal && !qrModal.classList.contains("hidden")) {
+          reportPortalQrScannerUiError(saveErr, "adminSavePaymentSettings", {
+            scannedContent: adminScannedContent
+          });
+        }
+        return;
+      }
+      console.log("[adminUpiQrUpload] adminSavePaymentSettings succeeded:", {
+        stage: adminQrStage,
+        scannedContent: adminScannedContent,
+        error: null
       });
 
       state.paymentConfig = { ...DEFAULT_PAYMENT_CONFIG, ...savedConfig };
@@ -7839,7 +8240,19 @@ function wireProNetworkEvents() {
       renderAdminConsole();
       showToast(t("adminPayQrUploadSuccessToast"));
     } catch (err) {
-      showQrUploadError(err?.message || "Could not upload selected QR image.");
+      console.log("[adminUpiQrUpload] QR upload/save failed:", {
+        stage: adminQrStage,
+        scannedContent: adminScannedContent,
+        error: err
+      });
+      const friendlyError = getFriendlyQrProcessingErrorMessage(err, adminQrStage);
+      showQrUploadError(friendlyError);
+      const qrModal = document.getElementById("portalQrScannerModal");
+      if (qrModal && !qrModal.classList.contains("hidden")) {
+        reportPortalQrScannerUiError(err, adminQrStage, {
+          scannedContent: adminScannedContent
+        });
+      }
     }
   });
 
@@ -7849,21 +8262,219 @@ function wireProNetworkEvents() {
     if (!fallbackInput) return;
     const pickedFile = fallbackInput.files?.[0];
     fallbackInput.value = "";
-    if (!pickedFile) return;
+    if (!pickedFile) {
+      console.warn("[portalQrScannerModal] Fallback file picker triggered with no file selected.");
+      return;
+    }
+
+    if (isPortalQrScannerInErrorCooldown()) {
+      const remainingMs = getPortalQrErrorCooldownRemainingMs();
+      console.info("[portalQrScannerModal] Ignoring rapid QR image upload during 2s error cooldown:", {
+        stage: "fallback_upload_debounced",
+        remainingMs
+      });
+      return;
+    }
+
+    const authSnapshot = {
+      authenticated: isAuthenticatedMember(state.user),
+      uidPresent: Boolean(state.user?.uid),
+      emailVerified: Boolean(state.user?.emailVerified),
+      isAdmin: hasVerifiedAdminSession()
+    };
+    const fileMeta = {
+      name: String(pickedFile.name || ""),
+      type: String(pickedFile.type || ""),
+      sizeBytes: Number(pickedFile.size || 0)
+    };
+    console.info("[portalQrScannerModal] Fallback QR image selected:", {
+      stage: "file_selected",
+      fileMeta,
+      auth: authSnapshot
+    });
 
     const statusEl = document.getElementById("portalQrScannerStatus");
     const errEl = document.getElementById("portalQrScannerError");
     setPortalQrConfirmPaymentState({ enabled: false, verifiedQr: null });
+    setPortalQrScannerStatusDisplay("processing");
     if (errEl) {
       errEl.textContent = "";
       errEl.classList.add("hidden");
     }
     if (statusEl) statusEl.textContent = t("portalScanQrDecodingImage");
 
-    const parsed = await decodeQrImageFileForPayment(pickedFile, {
-      expectedUpiId: OFFICIAL_STUDIO_UPI_ID,
-      requireOfficialUpi: true
+    // Diagnostic pre-flight for file format + Canvas 2D API pipeline with user-friendly UI error handling
+    let canvasExtractionError = null;
+    const metaCheck = isAllowedPaymentImageFileMeta(pickedFile);
+    if (!metaCheck.valid) {
+      canvasExtractionError = new Error(metaCheck.error);
+      console.error("[portalQrScannerModal] QR image failed format validation before Canvas API:", {
+        stage: "format_validation",
+        error: metaCheck.error,
+        fileMeta,
+        auth: authSnapshot
+      });
+      showPortalQrValidationError(metaCheck.error);
+      return;
+    } else {
+      let probeCanvas = null;
+      let probeCtx = null;
+      try {
+        probeCanvas = document.createElement("canvas");
+        probeCtx = probeCanvas?.getContext?.("2d", { willReadFrequently: true }) || null;
+        if (!probeCtx) {
+          const ctxErr = new Error("Canvas 2D context unavailable.");
+          ctxErr.stage = "canvas_context";
+          throw ctxErr;
+        }
+      } catch (canvasContextErr) {
+        canvasExtractionError = canvasContextErr;
+        reportPortalQrScannerUiError(canvasContextErr, "canvas_context", {
+          fileMeta,
+          auth: authSnapshot
+        });
+        return;
+      }
+
+      try {
+        await new Promise((resolve) => {
+          const reader = new FileReader();
+          reader.onerror = () => {
+            canvasExtractionError = reader.error || new Error("FileReader error");
+            console.error("[portalQrScannerModal] FileReader failed while loading QR image for Canvas API:", {
+              stage: "file_reader_error",
+              error: reader.error?.message || "FileReader error",
+              fileMeta,
+              auth: authSnapshot
+            });
+            resolve();
+          };
+          reader.onload = () => {
+            const dataUrl = String(reader.result || "");
+            const img = new Image();
+            img.onerror = () => {
+              canvasExtractionError = new Error("Image decode failed before Canvas drawImage.");
+              console.error("[portalQrScannerModal] Image decode failed before Canvas drawImage (corrupt or unsupported format):", {
+                stage: "image_decode_error",
+                dataUrlPrefix: dataUrl.slice(0, 40),
+                fileMeta,
+                auth: authSnapshot
+              });
+              resolve();
+            };
+            img.onload = () => {
+              const naturalWidth = Number(img.naturalWidth || img.width || 0);
+              const naturalHeight = Number(img.naturalHeight || img.height || 0);
+              try {
+                probeCanvas.width = Math.max(1, Math.min(naturalWidth || 1, 64));
+                probeCanvas.height = Math.max(1, Math.min(naturalHeight || 1, 64));
+                probeCtx.fillStyle = "#FFFFFF";
+                probeCtx.fillRect(0, 0, probeCanvas.width, probeCanvas.height);
+                probeCtx.drawImage(img, 0, 0, probeCanvas.width, probeCanvas.height);
+                const sampleData = probeCtx.getImageData(0, 0, probeCanvas.width, probeCanvas.height);
+                console.info("[portalQrScannerModal] Canvas API pre-flight succeeded:", {
+                  stage: "canvas_preflight_ok",
+                  naturalWidth,
+                  naturalHeight,
+                  sampleBytes: sampleData?.data?.length || 0,
+                  fileMeta
+                });
+              } catch (canvasErr) {
+                canvasExtractionError = canvasErr;
+                console.error("[portalQrScannerModal] Canvas drawImage/getImageData failed:", {
+                  stage: "canvas_draw_or_imagedata_error",
+                  errorName: canvasErr?.name || "Error",
+                  errorMessage: canvasErr?.message || String(canvasErr),
+                  naturalWidth,
+                  naturalHeight,
+                  fileMeta,
+                  auth: authSnapshot
+                });
+              }
+              resolve();
+            };
+            img.src = dataUrl;
+          };
+          reader.readAsDataURL(pickedFile);
+        });
+        if (canvasExtractionError) {
+          reportPortalQrScannerUiError(canvasExtractionError, "canvas_extraction", {
+            fileMeta,
+            auth: authSnapshot
+          });
+          return;
+        }
+      } catch (preflightErr) {
+        canvasExtractionError = preflightErr;
+        reportPortalQrScannerUiError(preflightErr, "canvas_extraction", {
+          fileMeta,
+          auth: authSnapshot
+        });
+        return;
+      }
+    }
+
+    let parsed;
+    let decodeErrorObj = null;
+    setPortalQrScannerStatusDisplay("analyzing");
+    try {
+      parsed = await decodeQrImageFileForPayment(pickedFile, {
+        expectedUpiId: OFFICIAL_STUDIO_UPI_ID,
+        requireOfficialUpi: true
+      });
+    } catch (decodeErr) {
+      decodeErrorObj = decodeErr;
+      console.error("[portalQrScannerModal] decodeQrImageFileForPayment threw an exception:", {
+        stage: "decode_qr_exception",
+        errorName: decodeErr?.name || "Error",
+        errorMessage: decodeErr?.message || String(decodeErr),
+        fileMeta,
+        auth: authSnapshot
+      });
+      parsed = {
+        valid: false,
+        error: decodeErr?.message || t("portalScanQrInvalidError")
+      };
+    }
+
+    const scannedContent = parsed?.rawPayload || parsed?.upiId || null;
+    const processingError =
+      canvasExtractionError ||
+      decodeErrorObj ||
+      (parsed?.valid ? null : new Error(parsed?.error || t("portalScanQrInvalidError")));
+    console.log("[portalQrScannerModal] QR image processing attempt result:", {
+      stage: canvasExtractionError
+        ? "canvas_extraction"
+        : decodeErrorObj
+          ? "qr_decode_exception"
+          : parsed?.valid
+            ? "qr_processed_ok"
+            : "qr_decode_failed",
+      error: processingError,
+      scannedContent,
+      parsedResult: parsed
     });
+
+    if (!parsed?.valid) {
+      console.error("[portalQrScannerModal] QR decode returned invalid result:", {
+        stage: "decode_qr_failed",
+        error: parsed?.error || "",
+        decodedUpiId: parsed?.upiId || "",
+        isOfficialStudioUpi: Boolean(parsed?.isOfficialStudioUpi),
+        fileMeta,
+        auth: authSnapshot
+      });
+      startPortalQrErrorCooldown();
+    } else {
+      clearPortalQrErrorCooldown();
+      console.info("[portalQrScannerModal] QR decode succeeded:", {
+        stage: "decode_qr_ok",
+        decodedUpiId: parsed.upiId || "",
+        isOfficialStudioUpi: Boolean(parsed.isOfficialStudioUpi),
+        hasAmount: Number(parsed.amount || 0) > 0
+      });
+    }
+
     handleScannedQrCodeInModal(parsed);
   });
 
@@ -7960,42 +8571,58 @@ function compressPaymentImageFile(file) {
       const img = new Image();
       img.onerror = () => reject(new Error("Invalid or corrupted image file. Please select a valid JPG, PNG, or WebP QR image."));
       img.onload = () => {
-        const srcW = Math.max(1, img.naturalWidth || img.width || 1);
-        const srcH = Math.max(1, img.naturalHeight || img.height || 1);
-        const attempts = [
-          { maxDim: 680, quality: 0.82 },
-          { maxDim: 680, quality: 0.72 },
-          { maxDim: 600, quality: 0.62 },
-          { maxDim: 520, quality: 0.56 },
-          { maxDim: 440, quality: 0.52 },
-          { maxDim: 360, quality: 0.48 }
-        ];
-        let bestDataUrl = "";
-        for (const step of attempts) {
-          const scale = Math.min(1, step.maxDim / Math.max(srcW, srcH));
-          const canvas = document.createElement("canvas");
-          canvas.width = Math.max(1, Math.round(srcW * scale));
-          canvas.height = Math.max(1, Math.round(srcH * scale));
-          const ctx2d = canvas.getContext("2d");
-          if (!ctx2d) {
-            reject(new Error("Browser canvas is unavailable to process this QR image."));
+        try {
+          const srcW = Math.max(1, img.naturalWidth || img.width || 1);
+          const srcH = Math.max(1, img.naturalHeight || img.height || 1);
+          const attempts = [
+            { maxDim: 680, quality: 0.82 },
+            { maxDim: 680, quality: 0.72 },
+            { maxDim: 600, quality: 0.62 },
+            { maxDim: 520, quality: 0.56 },
+            { maxDim: 440, quality: 0.52 },
+            { maxDim: 360, quality: 0.48 }
+          ];
+          let bestDataUrl = "";
+          for (const step of attempts) {
+            const scale = Math.min(1, step.maxDim / Math.max(srcW, srcH));
+            const canvas = document.createElement("canvas");
+            canvas.width = Math.max(1, Math.round(srcW * scale));
+            canvas.height = Math.max(1, Math.round(srcH * scale));
+            let ctx2d = null;
+            try {
+              ctx2d = canvas.getContext("2d");
+            } catch (ctxErr) {
+              ctxErr.stage = "canvas_context";
+              reject(ctxErr);
+              return;
+            }
+            if (!ctx2d) {
+              const unavailableErr = new Error("Browser canvas is unavailable to process this QR image.");
+              unavailableErr.stage = "canvas_context";
+              reject(unavailableErr);
+              return;
+            }
+            ctx2d.fillStyle = "#FFFFFF";
+            ctx2d.fillRect(0, 0, canvas.width, canvas.height);
+            ctx2d.drawImage(img, 0, 0, canvas.width, canvas.height);
+            const candidate = canvas.toDataURL("image/jpeg", step.quality);
+            bestDataUrl = candidate;
+            if (isUploadedQrImageDataUrl(candidate) && candidate.length <= 172000) {
+              resolve(candidate);
+              return;
+            }
+          }
+          if (isUploadedQrImageDataUrl(bestDataUrl)) {
+            resolve(bestDataUrl);
             return;
           }
-          ctx2d.fillStyle = "#FFFFFF";
-          ctx2d.fillRect(0, 0, canvas.width, canvas.height);
-          ctx2d.drawImage(img, 0, 0, canvas.width, canvas.height);
-          const candidate = canvas.toDataURL("image/jpeg", step.quality);
-          bestDataUrl = candidate;
-          if (isUploadedQrImageDataUrl(candidate) && candidate.length <= 172000) {
-            resolve(candidate);
-            return;
+          reject(new Error("QR image is too large even after compression (max 175 KB). Please crop closer to the QR square and retry."));
+        } catch (canvasErr) {
+          if (canvasErr && typeof canvasErr === "object" && !canvasErr.stage) {
+            canvasErr.stage = "canvas_extraction";
           }
+          reject(canvasErr);
         }
-        if (isUploadedQrImageDataUrl(bestDataUrl)) {
-          resolve(bestDataUrl);
-          return;
-        }
-        reject(new Error("QR image is too large even after compression (max 175 KB). Please crop closer to the QR square and retry."));
       };
       img.src = String(reader.result || "");
     };
@@ -8044,11 +8671,11 @@ function renderBookingSlotCalendar() {
 let portalQrScannerController = null;
 
 function closePortalQrScannerModal() {
-  if (portalQrScannerController) {
-    portalQrScannerController.stop();
-    portalQrScannerController = null;
-  }
+  stopPortalQrCameraFeed();
+  clearPortalQrErrorCooldown();
   setPortalQrConfirmPaymentState({ enabled: false, verifiedQr: null });
+  setPortalQrSuccessStateView({ active: false });
+  setPortalQrScannerStatusDisplay("idle");
   const modal = document.getElementById("portalQrScannerModal");
   if (modal) {
     modal.classList.add("hidden");
@@ -8209,12 +8836,247 @@ function isVerifiedOfficialScannedUpiPayment(paymentObj) {
   return true;
 }
 
+function getFriendlyQrProcessingErrorMessage(err, stage = "canvas_context") {
+  const translate = (key, fallback) => {
+    try {
+      const val = typeof t === "function" ? t(key) : "";
+      return val && val !== key ? val : fallback;
+    } catch {
+      return fallback;
+    }
+  };
+  const code = String(err?.code || "").toLowerCase();
+  const name = String(err?.name || "").toLowerCase();
+  const rawMessage = String(err?.message || "").trim();
+
+  if (
+    stage === "canvas_context" ||
+    /canvas.*context|2d context|browser canvas is unavailable/i.test(rawMessage)
+  ) {
+    return translate(
+      "portalScanQrCanvasUnavailableError",
+      "Your browser could not initialize the image canvas needed to process this QR code. Please refresh the page, check browser privacy or hardware-acceleration settings, or try another browser."
+    );
+  }
+
+  if (
+    stage === "canvas_extraction" ||
+    name === "securityerror" ||
+    name === "invalidstateerror" ||
+    /drawimage|getimagedata|todataurl|canvas/i.test(rawMessage)
+  ) {
+    return translate(
+      "portalScanQrCanvasProcessError",
+      "Unable to read the QR image through your browser canvas. Please choose a clear JPG, PNG, or WebP screenshot and try again."
+    );
+  }
+
+  if (stage === "adminSavePaymentSettings") {
+    if (
+      code.includes("permission-denied") ||
+      code.includes("unauthenticated") ||
+      code.includes("failed-precondition") ||
+      /permission|insufficient|authorized admin|app check|sign in/i.test(rawMessage)
+    ) {
+      return translate(
+        "portalScanQrPermissionSaveError",
+        "Could not save payment settings due to an authorization or security check. Please sign in again with the verified Admin account and retry."
+      );
+    }
+    if (
+      /official studio upi id|must remain|too large|invalid or corrupted|does not match/i.test(rawMessage)
+    ) {
+      return rawMessage;
+    }
+    return translate(
+      "portalScanQrSaveSettingsError",
+      "Unable to save payment QR settings right now. Please check your internet connection and try again."
+    );
+  }
+
+  return (
+    rawMessage ||
+    translate(
+      "portalScanQrInvalidError",
+      "Invalid QR code: Please scan an official STAR ARTIST STUDIO UPI payment QR code (9812890081@ybl) to continue."
+    )
+  );
+}
+
+const PORTAL_QR_ERROR_COOLDOWN_MS = 2000;
+
+function clearPortalQrErrorCooldown() {
+  if (state && state.portalQrErrorCooldownTimer) {
+    clearTimeout(state.portalQrErrorCooldownTimer);
+    state.portalQrErrorCooldownTimer = null;
+  }
+  if (state) {
+    state.portalQrErrorCooldownUntil = 0;
+  }
+}
+
+function isPortalQrScannerInErrorCooldown(now = Date.now()) {
+  const until = Number(state?.portalQrErrorCooldownUntil || 0);
+  return until > 0 && now < until;
+}
+
+function getPortalQrErrorCooldownRemainingMs(now = Date.now()) {
+  const until = Number(state?.portalQrErrorCooldownUntil || 0);
+  return Math.max(0, until - now);
+}
+
+function startPortalQrErrorCooldown(durationMs = PORTAL_QR_ERROR_COOLDOWN_MS) {
+  const ms = Math.max(0, Number(durationMs) || PORTAL_QR_ERROR_COOLDOWN_MS);
+  if (state && state.portalQrErrorCooldownTimer) {
+    clearTimeout(state.portalQrErrorCooldownTimer);
+    state.portalQrErrorCooldownTimer = null;
+  }
+  if (!state) return 0;
+  const until = Date.now() + ms;
+  state.portalQrErrorCooldownUntil = until;
+  const timer = setTimeout(() => {
+    if (state && Number(state.portalQrErrorCooldownUntil || 0) <= Date.now()) {
+      state.portalQrErrorCooldownUntil = 0;
+      state.portalQrErrorCooldownTimer = null;
+    }
+  }, ms);
+  timer?.unref?.();
+  state.portalQrErrorCooldownTimer = timer;
+  return until;
+}
+
+function reportPortalQrScannerUiError(err, stage = "canvas_context", contextMeta = {}) {
+  const friendlyMessage = getFriendlyQrProcessingErrorMessage(err, stage);
+  startPortalQrErrorCooldown(PORTAL_QR_ERROR_COOLDOWN_MS);
+  console.error("[portalQrScannerModal] Surfacing user-friendly UI error:", {
+    stage,
+    friendlyMessage,
+    cooldownMs: PORTAL_QR_ERROR_COOLDOWN_MS,
+    error: err,
+    ...contextMeta
+  });
+  showPortalQrValidationError(friendlyMessage);
+  document.getElementById("portalQrScannerError")?.scrollIntoView?.({
+    behavior: "smooth",
+    block: "nearest"
+  });
+  return friendlyMessage;
+}
+
+function setPortalQrFlashlightButtonState({ supported = false, enabled = false } = {}) {
+  const btn = document.getElementById("portalQrFlashlightBtn");
+  if (!btn) return;
+  const isSupported = Boolean(supported);
+  const isEnabled = isSupported && Boolean(enabled);
+  const torchState = !isSupported ? "unavailable" : isEnabled ? "on" : "off";
+  const translate = (key, fallback) => {
+    try {
+      const val = typeof t === "function" ? t(key) : "";
+      return val && val !== key ? val : fallback;
+    } catch {
+      return fallback;
+    }
+  };
+  btn.disabled = !isSupported;
+  btn.setAttribute?.("aria-disabled", isSupported ? "false" : "true");
+  btn.setAttribute?.("aria-pressed", isEnabled ? "true" : "false");
+  btn.setAttribute?.("data-torch-supported", isSupported ? "true" : "false");
+  btn.setAttribute?.("data-torch-enabled", isEnabled ? "true" : "false");
+  btn.setAttribute?.("data-torch-state", torchState);
+  btn.setAttribute?.("data-torch-busy", "false");
+  if (isSupported) {
+    btn.removeAttribute?.("title");
+  } else {
+    btn.setAttribute?.(
+      "title",
+      translate("portalScanQrFlashlightUnavailableTitle", "Flashlight is not available on this camera")
+    );
+  }
+  btn.classList?.toggle?.("is-active", isEnabled);
+  btn.classList?.toggle?.("is-unavailable", !isSupported);
+  const labelEl = btn.querySelector?.(".portal-qr-flashlight-label");
+  const labelKey = isEnabled ? "portalScanQrFlashlightOnBtn" : "portalScanQrFlashlightOffBtn";
+  const labelText = isEnabled
+    ? translate("portalScanQrFlashlightOnBtn", "Flashlight: On")
+    : translate("portalScanQrFlashlightOffBtn", "Flashlight");
+  btn.setAttribute?.("aria-label", labelText);
+  if (labelEl) {
+    labelEl.setAttribute?.("data-i18n", labelKey);
+    labelEl.textContent = labelText;
+  }
+}
+
+function setPortalQrScannerStatusDisplay(statusState = "idle", customMessage = "") {
+  const displayEl = document.getElementById("portalQrScannerStatusDisplay");
+  if (!displayEl) return "";
+  const normalized = ["idle", "analyzing", "processing", "found", "error"].includes(statusState)
+    ? statusState
+    : "idle";
+  const translate = (key, fallback) => {
+    try {
+      const val = typeof t === "function" ? t(key) : "";
+      return val && val !== key ? val : fallback;
+    } catch {
+      return fallback;
+    }
+  };
+  const labelMap = {
+    idle: translate("portalScanQrStatusReady", "Ready to scan"),
+    analyzing: translate("portalScanQrStatusAnalyzing", "Analyzing..."),
+    processing: translate("portalScanQrStatusProcessing", "Processing..."),
+    found: translate("portalScanQrStatusFound", "QR Found"),
+    error: translate("portalScanQrStatusError", "Scan Failed")
+  };
+  const label = String(customMessage || labelMap[normalized] || labelMap.idle).trim();
+  const stateClasses = ["is-idle", "is-analyzing", "is-processing", "is-found", "is-error"];
+  for (const cls of stateClasses) {
+    displayEl.classList?.remove?.(cls);
+  }
+  displayEl.classList?.add?.(`is-${normalized}`);
+  displayEl.setAttribute?.("data-status-state", normalized);
+  const textNode = displayEl.querySelector?.(".portal-qr-status-display-text");
+  if (textNode) {
+    textNode.textContent = label;
+  } else {
+    displayEl.textContent = label;
+  }
+  const isAnalyzing = normalized === "analyzing";
+  const reticleEl = document.getElementById("portalQrScannerReticle");
+  if (reticleEl?.classList) {
+    if (isAnalyzing) {
+      reticleEl.classList.add("is-analyzing");
+    } else {
+      reticleEl.classList.remove("is-analyzing");
+    }
+  }
+  const analyzingIndicatorEl = document.getElementById("portalQrAnalyzingIndicator");
+  if (analyzingIndicatorEl) {
+    if (isAnalyzing) {
+      const indicatorTextEl = analyzingIndicatorEl.querySelector?.(".portal-qr-analyzing-text");
+      const analyzingLabel = labelMap.analyzing;
+      if (indicatorTextEl) {
+        indicatorTextEl.textContent = analyzingLabel;
+      } else {
+        analyzingIndicatorEl.textContent = analyzingLabel;
+      }
+      analyzingIndicatorEl.classList?.remove?.("hidden");
+    } else {
+      analyzingIndicatorEl.classList?.add?.("hidden");
+    }
+  }
+  const modalEl = document.getElementById("portalQrScannerModal");
+  modalEl?.setAttribute?.("data-scanner-state", normalized);
+  return label;
+}
+
 function showPortalQrValidationError(errorMessage) {
   const cleanError = String(errorMessage || t("portalScanQrInvalidError")).trim();
   const statusEl = document.getElementById("portalQrScannerStatus");
   const errEl = document.getElementById("portalQrScannerError");
   state.portalScannedUpiPayment = null;
   setPortalQrConfirmPaymentState({ enabled: false, verifiedQr: null });
+  setPortalQrSuccessStateView({ active: false });
+  setPortalQrScannerStatusDisplay("error");
   if (errEl) {
     errEl.textContent = cleanError;
     errEl.classList.remove("hidden");
@@ -8223,6 +9085,94 @@ function showPortalQrValidationError(errorMessage) {
     statusEl.textContent = t("portalScanQrTryAgainHint");
   }
   showToast(cleanError);
+}
+
+function stopPortalQrCameraFeed() {
+  if (typeof portalQrScannerController !== "undefined" && portalQrScannerController) {
+    try {
+      portalQrScannerController.stop?.();
+    } catch {
+      // Ignore controller stop errors
+    }
+    portalQrScannerController = null;
+  }
+  const videoEl = document.getElementById("portalQrScannerVideo");
+  if (videoEl) {
+    const stream = videoEl.srcObject;
+    if (stream && typeof stream.getTracks === "function") {
+      for (const track of stream.getTracks()) {
+        try {
+          track.stop?.();
+        } catch {
+          // Ignore track stop errors
+        }
+      }
+    }
+    try {
+      videoEl.pause?.();
+      videoEl.srcObject = null;
+    } catch {
+      // Ignore video element cleanup errors
+    }
+  }
+  if (typeof setPortalQrFlashlightButtonState === "function") {
+    setPortalQrFlashlightButtonState({ supported: false, enabled: false });
+  }
+}
+
+function setPortalQrSuccessStateView({ active = false, verifiedQr = null } = {}) {
+  const modalEl = document.getElementById("portalQrScannerModal");
+  const livePaneEl = document.getElementById("portalQrLiveScannerPane");
+  const successEl = document.getElementById("portalQrSuccessState");
+  const metaEl = document.getElementById("portalQrSuccessMeta");
+  const isSuccess = Boolean(active && verifiedQr);
+
+  if (modalEl?.classList) {
+    if (isSuccess) {
+      modalEl.classList.add("is-success-state");
+    } else {
+      modalEl.classList.remove("is-success-state");
+    }
+  }
+
+  if (isSuccess) {
+    livePaneEl?.classList?.add?.("hidden");
+    if (metaEl) {
+      const safeEsc =
+        typeof escapeHtml === "function"
+          ? escapeHtml
+          : (v) =>
+              String(v ?? "")
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;");
+      const amt = Number(verifiedQr.amount || 0);
+      const upiId = String(verifiedQr.upiId || OFFICIAL_STUDIO_UPI_ID || "9812890081@ybl").trim();
+      const payeeName = String(verifiedQr.payeeName || "STAR ARTIST STUDIO").trim();
+      const amountPill =
+        amt > 0
+          ? `<span class="portal-qr-success-chip is-amount">₹${safeEsc(amt.toLocaleString("en-IN"))}</span>`
+          : "";
+      metaEl.innerHTML = `
+        <span class="portal-qr-success-chip is-upi">${safeEsc(upiId)}</span>
+        <span class="portal-qr-success-chip">${safeEsc(payeeName)}</span>
+        ${amountPill}
+      `.trim();
+    }
+    if (successEl) {
+      successEl.setAttribute?.("data-success-active", "true");
+      successEl.classList?.remove?.("hidden");
+    }
+  } else {
+    if (metaEl) {
+      metaEl.innerHTML = "";
+    }
+    if (successEl) {
+      successEl.setAttribute?.("data-success-active", "false");
+      successEl.classList?.add?.("hidden");
+    }
+  }
 }
 
 function setPortalQrConfirmPaymentState({ enabled = false, verifiedQr = null } = {}) {
@@ -8256,11 +9206,36 @@ function setPortalQrConfirmPaymentState({ enabled = false, verifiedQr = null } =
 }
 
 function handleScannedQrCodeInModal(scannedInput) {
+  const isAuthed =
+    typeof isAuthenticatedMember === "function"
+      ? isAuthenticatedMember(state.user)
+      : Boolean(state?.user?.uid);
   const validation = validateScannedOfficialStudioUpiQr(scannedInput);
   if (!validation.valid) {
+    console.warn("[portalQrScannerModal] QR validation rejected scanned input:", {
+      stage: "validate_scanned_qr",
+      reason: validation.reason || "invalid_qr",
+      scannedUpiId: validation.scannedUpiId || "",
+      expectedUpiId: validation.expectedUpiId || OFFICIAL_STUDIO_UPI_ID,
+      error: validation.error || "",
+      authenticated: isAuthed,
+      emailVerified: Boolean(state?.user?.emailVerified)
+    });
     setPortalQrConfirmPaymentState({ enabled: false, verifiedQr: null });
     showPortalQrValidationError(validation.error);
     return validation;
+  }
+
+  console.info("[portalQrScannerModal] QR validation passed; stopping camera and switching to success UI:", {
+    stage: "validate_scanned_qr_ok",
+    scannedUpiId: validation.scannedUpiId,
+    authenticated: isAuthed
+  });
+
+  // Automatically stop live camera feed and release media/torch tracks to conserve resources
+  stopPortalQrCameraFeed();
+  if (typeof clearPortalQrErrorCooldown === "function") {
+    clearPortalQrErrorCooldown();
   }
 
   const errEl = document.getElementById("portalQrScannerError");
@@ -8272,9 +9247,14 @@ function handleScannedQrCodeInModal(scannedInput) {
   if (statusEl) {
     statusEl.textContent = t("portalScanQrVerifiedReadyMsg");
   }
+  setPortalQrScannerStatusDisplay("found");
 
   setPortalQrConfirmPaymentState({
     enabled: true,
+    verifiedQr: validation.parsed
+  });
+  setPortalQrSuccessStateView({
+    active: true,
     verifiedQr: validation.parsed
   });
 
@@ -8283,8 +9263,18 @@ function handleScannedQrCodeInModal(scannedInput) {
 }
 
 function applyScannedUpiPaymentDetails(parsedQr) {
+  const isAuthed =
+    typeof isAuthenticatedMember === "function"
+      ? isAuthenticatedMember(state.user)
+      : Boolean(state?.user?.uid);
   const validation = validateScannedOfficialStudioUpiQr(parsedQr);
   if (!validation.valid) {
+    console.warn("[portalQrScannerModal] applyScannedUpiPaymentDetails blocked by validation:", {
+      stage: "apply_scanned_upi_validation_failed",
+      reason: validation.reason,
+      error: validation.error,
+      authenticated: isAuthed
+    });
     showPortalQrValidationError(validation.error);
     return false;
   }
@@ -8294,6 +9284,12 @@ function applyScannedUpiPaymentDetails(parsedQr) {
     fallbackConfig: state.paymentConfig || DEFAULT_PAYMENT_CONFIG
   });
   if (!prefilled || !isVerifiedOfficialScannedUpiPayment(prefilled)) {
+    console.error("[portalQrScannerModal] Prefilled UPI payment object failed official UPI check:", {
+      stage: "apply_scanned_upi_prefill_failed",
+      upiId: prefilled?.upiId || "",
+      isOfficialStudioUpi: Boolean(prefilled?.isOfficialStudioUpi),
+      authenticated: isAuthed
+    });
     showPortalQrValidationError(
       t("portalScanQrMismatchError").replace("{scanned}", String(prefilled?.upiId || "unknown"))
     );
@@ -8327,6 +9323,9 @@ function startPortalQrLiveCamera() {
   const errEl = document.getElementById("portalQrScannerError");
 
   setPortalQrConfirmPaymentState({ enabled: false, verifiedQr: null });
+  setPortalQrSuccessStateView({ active: false });
+  setPortalQrFlashlightButtonState({ supported: false, enabled: false });
+  setPortalQrScannerStatusDisplay("processing");
 
   if (permissionEl) {
     permissionEl.classList.add("hidden");
@@ -8348,40 +9347,153 @@ function startPortalQrLiveCamera() {
     portalQrScannerController = null;
   }
 
-  portalQrScannerController = createCameraQrScannerController({
-    videoEl,
-    canvasEl,
-    onStatus: (msg) => {
-      if (statusEl) statusEl.textContent = String(msg || "");
-    },
-    onError: (msg) => {
-      const cleanMsg = String(msg || "Unable to access camera.");
-      if (errEl) {
-        errEl.textContent = cleanMsg;
-        errEl.classList.remove("hidden");
-      }
-      if (statusEl) statusEl.textContent = t("portalScanQrTryAgainHint");
-    },
-    onDetected: (rawPayload) => {
-      handleScannedQrCodeInModal(rawPayload);
+  // Dedicated error-handling block for Canvas 2D context acquisition inside portalQrScannerModal
+  let canvasCtx = null;
+  try {
+    canvasCtx = canvasEl?.getContext?.("2d", { willReadFrequently: true }) || null;
+    if (!canvasCtx) {
+      const ctxErr = new Error("Canvas 2D context unavailable for QR scanner.");
+      ctxErr.stage = "canvas_context";
+      throw ctxErr;
     }
+  } catch (canvasErr) {
+    reportPortalQrScannerUiError(canvasErr, "canvas_context", {
+      hasCanvasEl: Boolean(canvasEl),
+      authenticated: isAuthenticatedMember(state.user)
+    });
+    return;
+  }
+
+  const canvas2dSupported = Boolean(canvasCtx);
+  console.info("[portalQrScannerModal] Starting live camera QR scanner:", {
+    stage: "camera_start",
+    hasVideoEl: Boolean(videoEl),
+    hasCanvasEl: Boolean(canvasEl),
+    canvas2dSupported,
+    hasMediaDevices: Boolean(navigator?.mediaDevices?.getUserMedia),
+    hasBarcodeDetector: typeof globalThis !== "undefined" && typeof globalThis.BarcodeDetector === "function",
+    authenticated: isAuthenticatedMember(state.user),
+    emailVerified: Boolean(state.user?.emailVerified)
   });
 
-  portalQrScannerController.start();
+  try {
+    portalQrScannerController = createCameraQrScannerController({
+      videoEl,
+      canvasEl,
+      onTorchChange: ({ supported, enabled }) => {
+        setPortalQrFlashlightButtonState({ supported, enabled });
+      },
+      onScanAttempt: () => {
+        if (isPortalQrScannerInErrorCooldown()) return;
+        setPortalQrScannerStatusDisplay("analyzing");
+      },
+      onStatus: (msg) => {
+        if (isPortalQrScannerInErrorCooldown()) return;
+        const cleanStatus = String(msg || "");
+        if (statusEl) statusEl.textContent = cleanStatus;
+        if (/starting|initializing|requesting/i.test(cleanStatus)) {
+          setPortalQrScannerStatusDisplay("processing");
+        } else if (cleanStatus) {
+          setPortalQrScannerStatusDisplay("analyzing");
+        }
+      },
+      onError: (msg) => {
+        if (isPortalQrScannerInErrorCooldown()) {
+          console.info("[portalQrScannerModal] Debounced repetitive scanner error during 2s cooldown:", {
+            stage: "camera_error_debounced",
+            remainingMs: getPortalQrErrorCooldownRemainingMs()
+          });
+          return;
+        }
+        startPortalQrErrorCooldown(PORTAL_QR_ERROR_COOLDOWN_MS);
+        const cleanMsg = String(msg || "Unable to access camera.");
+        const cameraErrorObj = msg instanceof Error ? msg : new Error(cleanMsg);
+        console.log("[portalQrScannerModal] Live camera QR processing result:", {
+          stage: "camera_canvas_extraction",
+          error: cameraErrorObj,
+          scannedContent: null,
+          cooldownMs: PORTAL_QR_ERROR_COOLDOWN_MS
+        });
+        console.error("[portalQrScannerModal] Live camera / Canvas scanner error:", {
+          stage: "camera_or_canvas_error",
+          message: cleanMsg,
+          canvas2dSupported,
+          authenticated: isAuthenticatedMember(state.user)
+        });
+        setPortalQrScannerStatusDisplay("error");
+        if (errEl) {
+          errEl.textContent = cleanMsg;
+          errEl.classList.remove("hidden");
+        }
+        if (statusEl) statusEl.textContent = t("portalScanQrTryAgainHint");
+      },
+      onDetected: (rawPayload) => {
+        if (isPortalQrScannerInErrorCooldown()) {
+          console.info("[portalQrScannerModal] Ignoring repetitive QR detection during 2s error cooldown:", {
+            stage: "camera_detect_debounced",
+            remainingMs: getPortalQrErrorCooldownRemainingMs()
+          });
+          return;
+        }
+        setPortalQrScannerStatusDisplay("found");
+        console.log("[portalQrScannerModal] Live camera QR processing result:", {
+          stage: "camera_canvas_extraction",
+          error: null,
+          scannedContent: rawPayload
+        });
+        console.info("[portalQrScannerModal] Live camera detected QR payload:", {
+          stage: "camera_qr_detected",
+          payloadLength: String(rawPayload || "").length,
+          startsWithUpiPay: /^upi:\/\/pay/i.test(String(rawPayload || "").trim())
+        });
+        try {
+          const validationResult = handleScannedQrCodeInModal(rawPayload);
+          if (validationResult && !validationResult.valid) {
+            startPortalQrErrorCooldown(PORTAL_QR_ERROR_COOLDOWN_MS);
+          } else {
+            clearPortalQrErrorCooldown();
+          }
+        } catch (detectErr) {
+          reportPortalQrScannerUiError(detectErr, "canvas_extraction", {
+            scannedContent: rawPayload
+          });
+        }
+      }
+    });
+
+    portalQrScannerController.start();
+  } catch (scannerInitErr) {
+    reportPortalQrScannerUiError(scannerInitErr, "canvas_extraction", {
+      hasVideoEl: Boolean(videoEl),
+      hasCanvasEl: Boolean(canvasEl)
+    });
+  }
 }
 
 function openPortalQrScannerModal({ skipPermissionNotice = false } = {}) {
   const modal = document.getElementById("portalQrScannerModal");
   const permissionEl = document.getElementById("portalQrPermissionNotice");
   const livePaneEl = document.getElementById("portalQrLiveScannerPane");
-  if (!modal) return;
-
-  if (portalQrScannerController) {
-    portalQrScannerController.stop();
-    portalQrScannerController = null;
+  console.info("[portalQrScannerModal] Opening QR scanner modal:", {
+    stage: "modal_open",
+    hasModal: Boolean(modal),
+    skipPermissionNotice: Boolean(skipPermissionNotice),
+    authenticated: isAuthenticatedMember(state.user),
+    uidPresent: Boolean(state.user?.uid),
+    emailVerified: Boolean(state.user?.emailVerified),
+    isAdmin: hasVerifiedAdminSession(),
+    paymentConfigEnabled: Boolean(state.paymentConfig?.enabled)
+  });
+  if (!modal) {
+    console.error("[portalQrScannerModal] Missing #portalQrScannerModal DOM element.");
+    return;
   }
 
+  stopPortalQrCameraFeed();
+
   setPortalQrConfirmPaymentState({ enabled: false, verifiedQr: null });
+  setPortalQrSuccessStateView({ active: false });
+  setPortalQrScannerStatusDisplay("idle");
 
   const errorEl = document.getElementById("portalQrScannerError");
   if (errorEl) {
@@ -8392,6 +9504,7 @@ function openPortalQrScannerModal({ skipPermissionNotice = false } = {}) {
   modal.classList.remove("hidden");
 
   if (!skipPermissionNotice && !hasAcknowledgedQrCameraPermission() && permissionEl) {
+    console.info("[portalQrScannerModal] Waiting for camera permission notice acknowledgement.");
     permissionEl.innerHTML = renderCameraPermissionNoticeHtml({ t, escapeHtml });
     permissionEl.classList.remove("hidden");
     livePaneEl?.classList.add("hidden");
@@ -8682,6 +9795,288 @@ function openPaymentConfirmationModal({ paymentId = "", bookingLabel = "", payab
   document.getElementById("paymentConfirmScanCameraBtn")?.focus?.();
 }
 
+function renderPortalPayNowModal({ prefilledUtr = "" } = {}) {
+  const modal = document.getElementById("portalPayNowModal");
+  const body = document.getElementById("portalPayNowModalBody");
+  if (!modal || !body) return;
+  const uid = String(state.user?.uid || "").trim();
+  const modalState = state.payNowModalState || {};
+
+  body.innerHTML = renderPortalPayNowModalBodyHtml({
+    payments: state.myBookingPayments || [],
+    paymentConfig: state.paymentConfig || DEFAULT_PAYMENT_CONFIG,
+    currentUserUid: uid,
+    selectedPaymentId: modalState.selectedPaymentId || "",
+    prefilledUtr: prefilledUtr || modalState.lastSubmittedUtr || "",
+    errorMessage: modalState.error || "",
+    errorKind: modalState.errorKind || "",
+    duplicateUtrError: modalState.duplicateError || null,
+    isSubmitting: Boolean(modalState.submitting),
+    progressMessage: modalState.progressMessage || "",
+    successReceipt: modalState.successReceipt || null,
+    t,
+    escapeHtml
+  });
+}
+
+function openPortalPayNowModal({ paymentId = "" } = {}) {
+  const modal = document.getElementById("portalPayNowModal");
+  if (!modal) return;
+  const uid = String(state.user?.uid || "").trim();
+  const eligible = getEligiblePayNowBookings(state.myBookingPayments || [], uid);
+  const requestedId = String(paymentId || "").trim();
+  const matched = eligible.payable.find((b) => b.id === requestedId);
+  const selectedPaymentId = matched ? matched.id : eligible.payable[0]?.id || "";
+
+  state.payNowModalState = {
+    open: true,
+    selectedPaymentId,
+    submitting: false,
+    progressMessage: "",
+    error: "",
+    errorKind: "",
+    duplicateError: null,
+    successReceipt: null,
+    lastSubmittedUtr: "",
+    lastScreenshotDataUrl: ""
+  };
+
+  renderPortalPayNowModal();
+  modal.classList.remove("hidden");
+  document.getElementById("payNowBookingSelect")?.focus?.();
+}
+
+function closePortalPayNowModal() {
+  const modal = document.getElementById("portalPayNowModal");
+  if (modal) {
+    modal.classList.add("hidden");
+  }
+  state.payNowModalState = {
+    open: false,
+    selectedPaymentId: "",
+    submitting: false,
+    progressMessage: "",
+    error: "",
+    errorKind: "",
+    duplicateError: null,
+    successReceipt: null,
+    lastSubmittedUtr: "",
+    lastScreenshotDataUrl: ""
+  };
+}
+
+async function handlePortalPayNowSubmit(formEl, { isRetry = false } = {}) {
+  if (!formEl || state.payNowModalState?.submitting) return;
+  const uid = String(state.user?.uid || "").trim();
+  const selectEl = formEl.querySelector("#payNowBookingSelect, select[name='paymentId']");
+  const utrInput = formEl.querySelector("#payNowUtrInput, input[name='utrNumber']");
+  const fileInput = formEl.querySelector("#payNowScreenshotInput, input[name='screenshotFile']");
+  const paymentId = String(selectEl?.value || state.payNowModalState?.selectedPaymentId || "").trim();
+  const utrNumber = String(utrInput?.value || (isRetry ? state.payNowModalState?.lastSubmittedUtr : "") || "").trim();
+
+  const eligible = getEligiblePayNowBookings(state.myBookingPayments || [], uid);
+  const selectedBooking = eligible.payable.find((b) => b.id === paymentId);
+  if (!selectedBooking) {
+    const errMsg = t("payNowSelectBookingRequiredError");
+    state.payNowModalState = {
+      ...(state.payNowModalState || {}),
+      open: true,
+      selectedPaymentId: paymentId,
+      submitting: false,
+      progressMessage: "",
+      error: errMsg,
+      errorKind: "validation",
+      duplicateError: null,
+      successReceipt: null,
+      lastSubmittedUtr: utrNumber
+    };
+    renderPortalPayNowModal({ prefilledUtr: utrNumber });
+    showToast(errMsg);
+    return;
+  }
+
+  let screenshotDataUrl = isRetry ? String(state.payNowModalState?.lastScreenshotDataUrl || "") : "";
+  if (fileInput?.files?.[0]) {
+    state.payNowModalState = {
+      ...(state.payNowModalState || {}),
+      open: true,
+      selectedPaymentId: paymentId,
+      submitting: true,
+      progressMessage: t("payNowProgressCompressing"),
+      error: "",
+      errorKind: "",
+      duplicateError: null,
+      successReceipt: null,
+      lastSubmittedUtr: utrNumber
+    };
+    renderPortalPayNowModal({ prefilledUtr: utrNumber });
+    try {
+      screenshotDataUrl = await compressPaymentImageFile(fileInput.files[0]);
+    } catch (imgErr) {
+      const errMsg = imgErr?.message || "Could not process payment screenshot.";
+      state.payNowModalState = {
+        ...(state.payNowModalState || {}),
+        open: true,
+        selectedPaymentId: paymentId,
+        submitting: false,
+        progressMessage: "",
+        error: errMsg,
+        errorKind: "validation",
+        duplicateError: null,
+        successReceipt: null,
+        lastSubmittedUtr: utrNumber
+      };
+      renderPortalPayNowModal({ prefilledUtr: utrNumber });
+      showToast(errMsg);
+      return;
+    }
+  }
+
+  state.payNowModalState = {
+    ...(state.payNowModalState || {}),
+    open: true,
+    selectedPaymentId: paymentId,
+    submitting: true,
+    progressMessage: t("payNowProgressSubmitting"),
+    error: "",
+    errorKind: "",
+    duplicateError: null,
+    successReceipt: null,
+    lastSubmittedUtr: utrNumber,
+    lastScreenshotDataUrl: screenshotDataUrl
+  };
+  renderPortalPayNowModal({ prefilledUtr: utrNumber });
+
+  try {
+    await submitCustomerPaymentUtr({ paymentId, utrNumber, screenshotDataUrl });
+    state.payNowModalState = {
+      ...(state.payNowModalState || {}),
+      open: true,
+      selectedPaymentId: paymentId,
+      submitting: true,
+      progressMessage: t("payNowProgressSyncing"),
+      error: "",
+      errorKind: "",
+      duplicateError: null,
+      successReceipt: null,
+      lastSubmittedUtr: utrNumber,
+      lastScreenshotDataUrl: ""
+    };
+    renderPortalPayNowModal({ prefilledUtr: utrNumber });
+    triggerUtrSavedVisualConfirmation(paymentId, utrNumber);
+    state.portalTab = "my-payments";
+    try {
+      await refreshCloudData();
+    } catch {
+      // Non-fatal: UTR already persisted atomically in Firestore
+    }
+    state.payNowModalState = {
+      open: true,
+      selectedPaymentId: paymentId,
+      submitting: false,
+      progressMessage: "",
+      error: "",
+      errorKind: "",
+      duplicateError: null,
+      successReceipt: {
+        paymentId,
+        bookingTitle: selectedBooking.title,
+        payableAmount: selectedBooking.payableAmount,
+        utrNumber,
+        paymentStatus: t("payNowPendingVerifyBadge")
+      },
+      lastSubmittedUtr: "",
+      lastScreenshotDataUrl: ""
+    };
+    renderPortalPayNowModal();
+    showToast(t("payNowSuccessToast"));
+    document.getElementById("payNowViewPaymentsBtn")?.focus?.();
+  } catch (err) {
+    const isOnline = typeof navigator !== "undefined" && typeof navigator.onLine === "boolean" ? navigator.onLine : true;
+    const classified = classifyPayNowSubmissionError(err, { isOnline });
+    if (classified.kind === "duplicate") {
+      state.payNowModalState = {
+        ...(state.payNowModalState || {}),
+        open: true,
+        selectedPaymentId: paymentId,
+        submitting: false,
+        progressMessage: "",
+        error: "",
+        errorKind: "duplicate",
+        duplicateError: {
+          utrNumber: classified.utrNumber || utrNumber,
+          message: classified.message
+        },
+        successReceipt: null,
+        lastSubmittedUtr: utrNumber,
+        lastScreenshotDataUrl: screenshotDataUrl
+      };
+      renderPortalPayNowModal({ prefilledUtr: utrNumber });
+      document.getElementById("payNowUtrInput")?.focus?.();
+      showToast(`${t("payDupUtrAlertTitle")}: ${classified.message}`);
+    } else if (classified.kind === "network") {
+      state.payNowModalState = {
+        ...(state.payNowModalState || {}),
+        open: true,
+        selectedPaymentId: paymentId,
+        submitting: false,
+        progressMessage: "",
+        error: classified.message,
+        errorKind: "network",
+        duplicateError: null,
+        successReceipt: null,
+        lastSubmittedUtr: utrNumber,
+        lastScreenshotDataUrl: screenshotDataUrl
+      };
+      renderPortalPayNowModal({ prefilledUtr: utrNumber });
+      document.getElementById("payNowRetryBtn")?.focus?.();
+      showToast(t("payNowNetworkErrorTitle"));
+    } else {
+      state.payNowModalState = {
+        ...(state.payNowModalState || {}),
+        open: true,
+        selectedPaymentId: paymentId,
+        submitting: false,
+        progressMessage: "",
+        error: classified.message,
+        errorKind: "validation",
+        duplicateError: null,
+        successReceipt: null,
+        lastSubmittedUtr: utrNumber,
+        lastScreenshotDataUrl: screenshotDataUrl
+      };
+      renderPortalPayNowModal({ prefilledUtr: utrNumber });
+      showToast(classified.message);
+    }
+  }
+}
+
+let recentUtrSuccessTimer = null;
+
+function triggerUtrSavedVisualConfirmation(paymentId, utrNumber) {
+  const cleanPaymentId = String(paymentId || "").trim();
+  const cleanUtr = String(utrNumber || "").trim();
+  if (!cleanPaymentId) return;
+  if (recentUtrSuccessTimer) {
+    clearTimeout(recentUtrSuccessTimer);
+    recentUtrSuccessTimer = null;
+  }
+  state.recentUtrSuccess = {
+    paymentId: cleanPaymentId,
+    utrNumber: cleanUtr,
+    savedAt: Date.now()
+  };
+  recentUtrSuccessTimer = setTimeout(() => {
+    recentUtrSuccessTimer = null;
+    if (state.recentUtrSuccess?.paymentId === cleanPaymentId) {
+      state.recentUtrSuccess = null;
+      if (state.route === "portal" && state.portalTab === "my-payments") {
+        renderCustomerPortalView();
+      }
+    }
+  }, 8500);
+}
+
 function renderCustomerPortalView({ checkUrlDeepLink = false } = {}) {
   const host = document.getElementById("customerPortalBody");
   if (!host) return;
@@ -8764,7 +10159,11 @@ function renderCustomerPortalView({ checkUrlDeepLink = false } = {}) {
     scannedUpiPayment: isVerifiedOfficialScannedUpiPayment(state.portalScannedUpiPayment)
       ? state.portalScannedUpiPayment
       : null,
+    recentUtrSuccess: state.recentUtrSuccess,
     paymentHistoryFilter: state.portalPaymentHistoryFilter || "all",
+    paymentHistoryDatePreset: state.portalPaymentHistoryDatePreset || "all",
+    paymentHistoryStartDate: state.portalPaymentHistoryStartDate || "",
+    paymentHistoryEndDate: state.portalPaymentHistoryEndDate || "",
     isPaymentHistoryLoading: Boolean(state.portalPaymentHistoryLoading),
     paymentHistoryError: state.portalPaymentHistoryError || "",
     activeTab: state.portalTab,
@@ -8837,6 +10236,11 @@ async function connectFirebaseCloud() {
       if (!authenticated) {
         state.portalScannedUpiPayment = null;
         state.portalPendingScannedQr = null;
+        state.recentUtrSuccess = null;
+        if (recentUtrSuccessTimer) {
+          clearTimeout(recentUtrSuccessTimer);
+          recentUtrSuccessTimer = null;
+        }
         closePortalQrScannerModal();
         closePaymentConfirmationModal();
         clearProtectedStudioViews();
@@ -8858,6 +10262,10 @@ async function connectFirebaseCloud() {
       }
 
       if (!authenticated) {
+        if (isPublicInfoRoute(state.route)) {
+          navigateTo(state.route, { silentBlock: true });
+          return;
+        }
         const targetAuthMode =
           state.authMode === "signup" ? "signup" : state.authMode === "reset" ? "reset" : "login";
         navigateTo(targetAuthMode, { silentBlock: true });
@@ -8899,7 +10307,8 @@ async function connectFirebaseCloud() {
     syncAuthGateDom(document, {
       isAuthenticated: isAuthenticatedMember(state.user),
       authMode: state.authMode,
-      authResolved: true
+      authResolved: true,
+      publicInfoRoute: isPublicInfoRoute(state.route) ? state.route : ""
     });
     if (state.pendingAdminRoute) {
       state.pendingAdminRoute = false;

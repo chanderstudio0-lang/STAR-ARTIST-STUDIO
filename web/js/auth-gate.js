@@ -1,6 +1,7 @@
 import { isAuthorizedAdminUser, resolveSafeRoute, extractRequestedRoute, isAdminUrlAttempt } from "./admin-guard.js";
 
 export const AUTH_ROUTES = ["login", "signup", "reset"];
+export const PUBLIC_INFO_ROUTES = ["about", "privacy", "terms"];
 export const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /**
@@ -17,6 +18,11 @@ export function isAuthenticatedMember(user) {
 export function isAuthRoute(route) {
   const clean = String(route || "").trim().toLowerCase();
   return AUTH_ROUTES.includes(clean);
+}
+
+export function isPublicInfoRoute(route) {
+  const clean = String(route || "").trim().toLowerCase();
+  return PUBLIC_INFO_ROUTES.includes(clean);
 }
 
 /**
@@ -108,8 +114,22 @@ export function resolveAuthenticatedAccess({
     const adminRequested =
       intendedService === "admin" || isAdminUrlAttempt({ pathname, hash, search });
 
+    if (!explicitAuthRoute && isPublicInfoRoute(intendedService)) {
+      return {
+        authenticated: false,
+        isPublicInfoRoute: true,
+        route: intendedService,
+        authMode: "login",
+        redirectedToAuth: false,
+        blockedAdminAttempt: false,
+        shouldNormalizeUrl: false,
+        postAuthRoute: postAuthRoute || "home"
+      };
+    }
+
     return {
       authenticated: false,
+      isPublicInfoRoute: false,
       route: authTarget,
       authMode: authTarget,
       redirectedToAuth: true,
@@ -255,30 +275,54 @@ export function mapFirebaseAuthError(err, { mode = "login", t = (k) => k } = {})
  */
 export function syncAuthGateDom(
   doc,
-  { isAuthenticated = false, authMode = "login", authResolved = true } = {}
+  { isAuthenticated = false, authMode = "login", authResolved = true, publicInfoRoute = "" } = {}
 ) {
   if (!doc || typeof doc.getElementById !== "function") return;
   const normalizedMode = authMode === "signup" ? "signup" : authMode === "reset" ? "reset" : "login";
+  const activePublicInfo = !isAuthenticated && isPublicInfoRoute(publicInfoRoute)
+    ? String(publicInfoRoute).trim().toLowerCase()
+    : "";
 
   if (doc.body && doc.body.classList) {
     doc.body.classList.toggle("auth-gate-active", !isAuthenticated);
     doc.body.classList.toggle("auth-checking", !isAuthenticated && !authResolved);
+    doc.body.classList.toggle("public-info-view-active", Boolean(activePublicInfo));
   }
 
   const authView = doc.getElementById("view-auth");
   if (authView) {
-    authView.classList.toggle("hidden", isAuthenticated);
-    authView.hidden = isAuthenticated;
-    authView.setAttribute("aria-hidden", isAuthenticated ? "true" : "false");
+    const hideAuthView = isAuthenticated || Boolean(activePublicInfo);
+    authView.classList.toggle("hidden", hideAuthView);
+    authView.hidden = hideAuthView;
+    authView.setAttribute("aria-hidden", hideAuthView ? "true" : "false");
   }
 
   if (!isAuthenticated) {
-    for (const viewId of ["view-home", "view-portal", "view-catalog", "view-booking", "view-models", "view-companies", "view-network", "view-gallery", "view-admin"]) {
+    for (const viewId of [
+      "view-home",
+      "view-portal",
+      "view-catalog",
+      "view-booking",
+      "view-models",
+      "view-companies",
+      "view-network",
+      "view-gallery",
+      "view-admin"
+    ]) {
       const sec = doc.getElementById(viewId);
       if (!sec) continue;
       sec.classList?.toggle("hidden", true);
       sec.hidden = true;
       sec.setAttribute?.("aria-hidden", "true");
+    }
+
+    for (const infoRoute of PUBLIC_INFO_ROUTES) {
+      const sec = doc.getElementById(`view-${infoRoute}`);
+      if (!sec) continue;
+      const showInfo = activePublicInfo === infoRoute;
+      sec.classList?.toggle("hidden", !showInfo);
+      sec.hidden = !showInfo;
+      sec.setAttribute?.("aria-hidden", showInfo ? "false" : "true");
     }
   }
 

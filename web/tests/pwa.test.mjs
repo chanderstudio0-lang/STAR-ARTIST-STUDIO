@@ -6855,7 +6855,7 @@ test("Gallery upload flow integrates HTML Canvas image cropping and brightness a
   assert.ok(css.includes(".gallery-editor-result-canvas"));
 
   const swJs = fs.readFileSync(path.join(webDir, "sw.js"), "utf8");
-  assert.ok(swJs.includes("star-artist-pwa-v70"));
+  assert.match(swJs, /star-artist-pwa-v(7[0-9]|[89]\d|\d{3,})/);
   assert.ok(swJs.includes('"/js/image-editor.js"'));
 });
 
@@ -8962,6 +8962,1938 @@ test("Payment Confirmation Modal in app.js provides camera QR trigger button and
   assert.equal(fakeState.paymentConfirmModalState.verifiedQr, null);
   assert.equal(els.paymentConfirmationModal.classList.contains("hidden"), true);
 });
+
+test("GitHub Actions deploy workflow preserves Firebase Hosting deploy and securely deploys Firestore Rules to named database", () => {
+  const workflowPath = path.join(rootDir, ".github", "workflows", "deploy-firebase-hosting.yml");
+  const workflow = fs.readFileSync(workflowPath, "utf8");
+  const firebaseJson = JSON.parse(fs.readFileSync(path.join(rootDir, "firebase.json"), "utf8"));
+  const firebaserc = JSON.parse(fs.readFileSync(path.join(rootDir, ".firebaserc"), "utf8"));
+  const rules = fs.readFileSync(path.join(rootDir, "firestore.rules"), "utf8");
+
+  // 1. Project & named database alignment across .firebaserc, firebase.json, web/firebase-config.json, and workflow
+  const expectedProjectId = "gen-lang-client-0548683163";
+  const expectedDatabaseId = "ai-studio-android-stararti-4ffde0d6-02fd-4194-8e31-3359a6b9588b";
+  assert.equal(firebaserc?.projects?.default, expectedProjectId);
+  assert.ok(Array.isArray(firebaseJson.firestore), "firebase.json must declare firestore named-database array");
+  assert.ok(
+    firebaseJson.firestore.some((e) => e.database === expectedDatabaseId && e.rules === "firestore.rules"),
+    "firebase.json must map firestore.rules to the named production Firestore database"
+  );
+
+  // 2. Existing Firebase Hosting live deployment step remains intact
+  assert.ok(workflow.includes("uses: FirebaseExtended/action-hosting-deploy@v0"));
+  assert.ok(workflow.includes("channelId: live"));
+  assert.ok(workflow.includes(`projectId: ${expectedProjectId}`));
+
+  // 3. Dedicated Firestore Security Rules deployment step configured securely
+  assert.ok(workflow.includes("- name: Deploy Firestore Security Rules"));
+  assert.ok(workflow.includes(`FIREBASE_PROJECT_ID: ${expectedProjectId}`));
+  assert.ok(workflow.includes(`FIRESTORE_DATABASE_ID: ${expectedDatabaseId}`));
+  assert.ok(workflow.includes("FIREBASE_SERVICE_ACCOUNT_GEN_LANG_CLIENT_0548683163"));
+  assert.ok(workflow.includes("export GOOGLE_APPLICATION_CREDENTIALS=\"$SA_FILE\""));
+  assert.ok(workflow.includes("trap 'rm -f \"$SA_FILE\"' EXIT"));
+  assert.ok(workflow.includes("umask 077"));
+  assert.ok(workflow.includes("npx --yes firebase-tools@13 deploy"));
+  assert.ok(workflow.includes("--only firestore:rules"));
+  assert.ok(workflow.includes("--project \"$FIREBASE_PROJECT_ID\""));
+  assert.ok(workflow.includes("--non-interactive"));
+
+  // 4. Never echoes/leaks secret contents and rules remain strictly hardened
+  assert.ok(!/echo\s+["']?\$FIREBASE_SERVICE_ACCOUNT/i.test(workflow));
+  assert.ok(!/allow\s+read\s*,\s*write\s*:\s*if\s+true\s*;/i.test(rules));
+  assert.ok(rules.includes("match /paymentConfig/{configId}"));
+  assert.ok(rules.includes("isAdmin() && isValidPaymentSettingsConfig(incoming(), configId)"));
+});
+
+test("Customer Portal 'Pay Now' modal lets customers select an eligible booking and submit a UTR transaction for pending verification", async () => {
+  const payMod = await import(pathToFileURL(path.join(webDir, "js", "payment-system.js")).href);
+  const portalMod = await import(pathToFileURL(path.join(webDir, "js", "customer-portal.js")).href);
+  const i18nMod = await import(pathToFileURL(path.join(webDir, "js", "i18n.js")).href);
+  const indexHtml = fs.readFileSync(path.join(webDir, "index.html"), "utf8");
+  const appJs = fs.readFileSync(path.join(webDir, "js", "app.js"), "utf8");
+
+  // 1. HTML modal shell & bilingual i18n strings exist
+  assert.ok(indexHtml.includes('id="portalPayNowModal"'));
+  assert.ok(indexHtml.includes('id="portalPayNowModalBody"'));
+  assert.ok(i18nMod.TRANSLATIONS.en.portalPayNowBtn);
+  assert.ok(i18nMod.TRANSLATIONS.hi.portalPayNowBtn);
+  assert.ok(i18nMod.TRANSLATIONS.en.payNowSubmitBtn);
+  assert.ok(i18nMod.TRANSLATIONS.hi.payNowSubmitBtn);
+
+  // 2. Customer Portal & Payments tab expose Pay Now trigger buttons
+  const samplePayments = [
+    {
+      id: "pay_wed_101",
+      customerUid: "cust_uid_1",
+      paymentCategory: "wedding_booking",
+      eventType: "Royal Wedding Shoot",
+      serviceType: "Wedding Photography",
+      shootDate: "2026-12-20",
+      shootTime: "10:00 AM",
+      totalPrice: 40000,
+      chargeMode: "percentage",
+      chargeValue: 25,
+      requiredAdvance: 10000,
+      paidAmount: 0,
+      remainingBalance: 40000,
+      priceSetByAdmin: true,
+      paymentStatus: "Payment Pending",
+      bookingStatus: "Payment Pending"
+    },
+    {
+      id: "pay_model_102",
+      customerUid: "cust_uid_1",
+      paymentCategory: "model_advance",
+      modelName: "Aanya Sharma",
+      serviceType: "Fashion Portfolio",
+      shootDate: "2026-12-24",
+      totalPrice: 12000,
+      chargeMode: "fixed",
+      chargeValue: 3000,
+      requiredAdvance: 3000,
+      paidAmount: 0,
+      remainingBalance: 12000,
+      priceSetByAdmin: true,
+      paymentStatus: "Payment Rejected",
+      rejectionReason: "Previous UTR unreadable",
+      bookingStatus: "Payment Pending"
+    },
+    {
+      id: "pay_awaiting_103",
+      customerUid: "cust_uid_1",
+      paymentCategory: "wedding_booking",
+      eventType: "Engagement Shoot",
+      shootDate: "2027-01-05",
+      totalPrice: 0,
+      requiredAdvance: 0,
+      paidAmount: 0,
+      remainingBalance: 0,
+      priceSetByAdmin: false,
+      paymentStatus: "Payment Pending",
+      bookingStatus: "Pending Admin Pricing"
+    },
+    {
+      id: "pay_other_user_999",
+      customerUid: "other_uid_999",
+      paymentCategory: "wedding_booking",
+      eventType: "Other Customer Secret Booking",
+      totalPrice: 50000,
+      requiredAdvance: 15000,
+      paidAmount: 0,
+      remainingBalance: 50000,
+      priceSetByAdmin: true,
+      paymentStatus: "Payment Pending",
+      bookingStatus: "Payment Pending"
+    }
+  ];
+
+  const classified = payMod.getEligiblePayNowBookings(samplePayments, "cust_uid_1");
+  assert.equal(classified.payable.length, 2);
+  assert.equal(classified.awaitingPricing.length, 1);
+  assert.ok(!classified.all.some((b) => b.id === "pay_other_user_999"), "Must strictly isolate customer UID");
+  assert.equal(classified.payable[0].payableAmount, 10000);
+  assert.equal(classified.payable[1].payableAmount, 3000);
+
+  const portalHtml = portalMod.renderCustomerPortalHtml({
+    user: { uid: "cust_uid_1", email: "client@example.com", displayName: "Client One" },
+    payments: samplePayments,
+    activeTab: "my-payments",
+    t: (k) => i18nMod.TRANSLATIONS.en[k] || k
+  });
+  assert.ok(portalHtml.includes('id="portalPayNowBtn"'));
+  assert.ok(portalHtml.includes('data-open-pay-now-modal="true"'));
+
+  // 3. Modal body renders booking selector, selected booking amounts, UPI details, UTR input, and Submit button
+  const modalBodyHtml = payMod.renderPortalPayNowModalBodyHtml({
+    payments: samplePayments,
+    currentUserUid: "cust_uid_1",
+    selectedPaymentId: "pay_model_102",
+    t: (k) => i18nMod.TRANSLATIONS.en[k] || k
+  });
+  assert.ok(modalBodyHtml.includes('id="portalPayNowForm"'));
+  assert.ok(modalBodyHtml.includes('id="payNowBookingSelect"'));
+  assert.ok(modalBodyHtml.includes('value="pay_wed_101"'));
+  assert.ok(modalBodyHtml.includes('value="pay_model_102" selected'));
+  assert.ok(modalBodyHtml.includes("Aanya Sharma — Fashion Portfolio"));
+  assert.ok(modalBodyHtml.includes("9812890081@ybl"));
+  assert.ok(modalBodyHtml.includes('data-copy-upi="9812890081@ybl"'));
+  assert.ok(modalBodyHtml.includes('id="payNowUtrInput"'));
+  assert.ok(modalBodyHtml.includes('id="payNowSubmitBtn"'));
+  assert.ok(!modalBodyHtml.includes("Other Customer Secret Booking"));
+
+  // Empty state renders cleanly when user has no payable bookings
+  const emptyBodyHtml = payMod.renderPortalPayNowModalBodyHtml({
+    payments: [samplePayments[2]],
+    currentUserUid: "cust_uid_1",
+    t: (k) => i18nMod.TRANSLATIONS.en[k] || k
+  });
+  assert.ok(emptyBodyHtml.includes('data-pay-now-empty="true"'));
+  assert.ok(emptyBodyHtml.includes('id="payNowGoToRequestBtn"'));
+
+  // 4. End-to-end runtime verification of app.js openPortalPayNowModal & handlePortalPayNowSubmit
+  const startIdx = appJs.indexOf("function renderPortalPayNowModal(");
+  const endIdx = appJs.indexOf("function renderCustomerPortalView(");
+  assert.ok(startIdx > 0 && endIdx > startIdx, "Pay Now modal functions must exist in app.js");
+  const modalFnsSrc = appJs.slice(startIdx, endIdx);
+
+  const makeEl = (id) => {
+    const classes = new Set(["hidden"]);
+    return {
+      id,
+      innerHTML: "",
+      value: "",
+      files: [],
+      focused: false,
+      focus() {
+        this.focused = true;
+      },
+      classList: {
+        add: (...c) => c.forEach((x) => classes.add(x)),
+        remove: (...c) => c.forEach((x) => classes.delete(x)),
+        contains: (c) => classes.has(c)
+      }
+    };
+  };
+
+  const els = {
+    portalPayNowModal: makeEl("portalPayNowModal"),
+    portalPayNowModalBody: makeEl("portalPayNowModalBody"),
+    payNowBookingSelect: makeEl("payNowBookingSelect"),
+    payNowUtrInput: makeEl("payNowUtrInput")
+  };
+  const fakeDoc = { getElementById: (id) => els[id] || null };
+  const fakeState = {
+    user: { uid: "cust_uid_1" },
+    myBookingPayments: samplePayments,
+    paymentConfig: { ...payMod.DEFAULT_PAYMENT_CONFIG },
+    portalTab: "my-catalog",
+    payNowModalState: { open: false, selectedPaymentId: "", submitting: false, error: "", duplicateError: null }
+  };
+  const submittedCalls = [];
+  const toasts = [];
+  let refreshedCount = 0;
+
+  const { openPortalPayNowModal, closePortalPayNowModal, handlePortalPayNowSubmit } = new Function(
+    "state",
+    "document",
+    "DEFAULT_PAYMENT_CONFIG",
+    "getEligiblePayNowBookings",
+    "renderPortalPayNowModalBodyHtml",
+    "classifyPayNowSubmissionError",
+    "compressPaymentImageFile",
+    "submitCustomerPaymentUtr",
+    "isDuplicateUtrError",
+    "refreshCloudData",
+    "showToast",
+    "t",
+    "escapeHtml",
+    `${modalFnsSrc}\nreturn { openPortalPayNowModal, closePortalPayNowModal, handlePortalPayNowSubmit };`
+  )(
+    fakeState,
+    fakeDoc,
+    payMod.DEFAULT_PAYMENT_CONFIG,
+    payMod.getEligiblePayNowBookings,
+    payMod.renderPortalPayNowModalBodyHtml,
+    payMod.classifyPayNowSubmissionError,
+    async () => "",
+    async (args) => {
+      if (args.utrNumber === "DUP123456789") {
+        const dupErr = new Error(payMod.DUPLICATE_UTR_ERROR_MESSAGE);
+        dupErr.isDuplicateUtr = true;
+        dupErr.utrNumber = args.utrNumber;
+        throw dupErr;
+      }
+      submittedCalls.push(args);
+    },
+    payMod.isDuplicateUtrError,
+    async () => {
+      refreshedCount += 1;
+    },
+    (msg) => toasts.push(msg),
+    (k) => i18nMod.TRANSLATIONS.en[k] || k,
+    (s) => String(s ?? "")
+  );
+
+  // Open modal targeting specific booking -> shows modal & renders selected booking
+  openPortalPayNowModal({ paymentId: "pay_model_102" });
+  assert.equal(fakeState.payNowModalState.open, true);
+  assert.equal(fakeState.payNowModalState.selectedPaymentId, "pay_model_102");
+  assert.equal(els.portalPayNowModal.classList.contains("hidden"), false);
+  assert.ok(els.portalPayNowModalBody.innerHTML.includes("pay_model_102"));
+
+  // Duplicate UTR -> stays open, displays duplicate alert, does not call refresh
+  await handlePortalPayNowSubmit({
+    querySelector: (sel) => {
+      if (sel.includes("Select")) return { value: "pay_model_102" };
+      if (sel.includes("Utr")) return { value: "DUP123456789" };
+      return { files: [] };
+    }
+  });
+  assert.equal(fakeState.payNowModalState.open, true);
+  assert.equal(fakeState.payNowModalState.duplicateError?.utrNumber, "DUP123456789");
+  assert.equal(submittedCalls.length, 0);
+
+  // Valid booking + UTR -> submits transaction for pending verification, renders success confirmation card, switches to payments tab, refreshes cloud data
+  await handlePortalPayNowSubmit({
+    querySelector: (sel) => {
+      if (sel.includes("Select")) return { value: "pay_wed_101" };
+      if (sel.includes("Utr")) return { value: "429871234567" };
+      return { files: [] };
+    }
+  });
+  assert.equal(submittedCalls.length, 1);
+  assert.deepEqual(submittedCalls[0], {
+    paymentId: "pay_wed_101",
+    utrNumber: "429871234567",
+    screenshotDataUrl: ""
+  });
+  assert.equal(fakeState.payNowModalState.open, true);
+  assert.equal(fakeState.payNowModalState.submitting, false);
+  assert.equal(fakeState.payNowModalState.successReceipt?.utrNumber, "429871234567");
+  assert.ok(els.portalPayNowModalBody.innerHTML.includes('id="payNowSuccessState"'));
+  assert.ok(els.portalPayNowModalBody.innerHTML.includes("429871234567"));
+  assert.equal(fakeState.portalTab, "my-payments");
+  assert.equal(refreshedCount, 1);
+
+  // Clean close helper resets success state & hides modal
+  closePortalPayNowModal();
+  assert.equal(fakeState.payNowModalState.open, false);
+  assert.equal(fakeState.payNowModalState.successReceipt, null);
+  assert.equal(els.portalPayNowModal.classList.contains("hidden"), true);
+});
+
+test("Pay Now modal displays live progress indicator during UTR submission, distinct network error card with Retry, and emerald success confirmation", async () => {
+  const payMod = await import(pathToFileURL(path.join(webDir, "js", "payment-system.js")).href);
+  const i18nMod = await import(pathToFileURL(path.join(webDir, "js", "i18n.js")).href);
+  const appJs = fs.readFileSync(path.join(webDir, "js", "app.js"), "utf8");
+  const stylesCss = fs.readFileSync(path.join(webDir, "styles.css"), "utf8");
+  const t = (k) => i18nMod.TRANSLATIONS.en[k] || k;
+
+  // 1. Error classifier cleanly separates network, duplicate, and validation errors
+  const netErr = Object.assign(new Error("Failed to fetch: client is offline"), { code: "unavailable" });
+  assert.equal(payMod.classifyPayNowSubmissionError(netErr).kind, "network");
+  assert.equal(payMod.classifyPayNowSubmissionError(new Error("Any error"), { isOnline: false }).kind, "network");
+  const dupErr = Object.assign(new Error(payMod.DUPLICATE_UTR_ERROR_MESSAGE), { isDuplicateUtr: true, utrNumber: "UTR99887766" });
+  assert.equal(payMod.classifyPayNowSubmissionError(dupErr).kind, "duplicate");
+  assert.equal(payMod.classifyPayNowSubmissionError(new Error("Invalid UTR format")).kind, "validation");
+
+  const samplePayment = {
+    id: "pay_prog_1",
+    customerUid: "cust_prog_1",
+    paymentCategory: "wedding_booking",
+    eventType: "Destination Wedding",
+    serviceType: "Wedding Film",
+    shootDate: "2026-12-28",
+    totalPrice: 50000,
+    chargeMode: "percentage",
+    chargeValue: 20,
+    requiredAdvance: 10000,
+    paidAmount: 0,
+    remainingBalance: 50000,
+    priceSetByAdmin: true,
+    paymentStatus: "Payment Pending",
+    bookingStatus: "Payment Pending"
+  };
+
+  // 2. Progress indicator renders spinner, animated progress bar, live step text, and disables form inputs
+  const submittingHtml = payMod.renderPortalPayNowModalBodyHtml({
+    payments: [samplePayment],
+    currentUserUid: "cust_prog_1",
+    selectedPaymentId: "pay_prog_1",
+    prefilledUtr: "554433221100",
+    isSubmitting: true,
+    progressMessage: t("payNowProgressSubmitting"),
+    t
+  });
+  assert.ok(submittingHtml.includes('id="payNowProgressBanner"'));
+  assert.ok(submittingHtml.includes("pay-now-spinner"));
+  assert.ok(submittingHtml.includes("pay-now-progress-bar"));
+  assert.ok(submittingHtml.includes("pay-now-btn-spinner"));
+  assert.ok(submittingHtml.includes('aria-busy="true"'));
+  assert.ok(submittingHtml.includes(t("payNowProgressSubmitting")));
+
+  // 3. Network error renders dedicated amber/red card with Retry button (distinct from generic validation box)
+  const networkHtml = payMod.renderPortalPayNowModalBodyHtml({
+    payments: [samplePayment],
+    currentUserUid: "cust_prog_1",
+    selectedPaymentId: "pay_prog_1",
+    prefilledUtr: "554433221100",
+    errorMessage: "Failed to reach Firestore: unavailable",
+    errorKind: "network",
+    t
+  });
+  assert.ok(networkHtml.includes('id="payNowNetworkErrorBox"'));
+  assert.ok(networkHtml.includes('id="payNowRetryBtn"'));
+  assert.ok(networkHtml.includes('data-pay-now-retry="true"'));
+  assert.ok(networkHtml.includes(t("payNowNetworkErrorTitle")));
+
+  // 4. Success state renders dedicated emerald confirmation card with booking, amount, UTR, and Pending Verification pill
+  const successHtml = payMod.renderPortalPayNowModalBodyHtml({
+    payments: [samplePayment],
+    currentUserUid: "cust_prog_1",
+    successReceipt: {
+      paymentId: "pay_prog_1",
+      bookingTitle: "Destination Wedding",
+      payableAmount: 10000,
+      utrNumber: "554433221100",
+      paymentStatus: t("payNowPendingVerifyBadge")
+    },
+    t
+  });
+  assert.ok(successHtml.includes('id="payNowSuccessState"'));
+  assert.ok(successHtml.includes('data-pay-now-success="true"'));
+  assert.ok(successHtml.includes("Destination Wedding"));
+  assert.ok(successHtml.includes("554433221100"));
+  assert.ok(successHtml.includes('id="payNowViewPaymentsBtn"'));
+  assert.ok(successHtml.includes('id="payNowDoneBtn"'));
+
+  // 5. CSS defines progress animations, success card, and network error card
+  assert.ok(stylesCss.includes("@keyframes payNowSpin"));
+  assert.ok(stylesCss.includes("@keyframes payNowIndeterminate"));
+  assert.ok(stylesCss.includes(".pay-now-success-card"));
+  assert.ok(stylesCss.includes(".pay-now-network-error"));
+
+  // 6. Runtime flow: shows progress -> handles network failure -> succeeds cleanly on Retry
+  const startIdx = appJs.indexOf("function renderPortalPayNowModal(");
+  const endIdx = appJs.indexOf("function renderCustomerPortalView(");
+  const modalFnsSrc = appJs.slice(startIdx, endIdx);
+
+  const makeEl = (id) => {
+    const classes = new Set(["hidden"]);
+    return {
+      id,
+      innerHTML: "",
+      focus() {},
+      classList: {
+        add: (...c) => c.forEach((x) => classes.add(x)),
+        remove: (...c) => c.forEach((x) => classes.delete(x)),
+        contains: (c) => classes.has(c)
+      }
+    };
+  };
+  const els = {
+    portalPayNowModal: makeEl("portalPayNowModal"),
+    portalPayNowModalBody: makeEl("portalPayNowModalBody"),
+    payNowBookingSelect: makeEl("payNowBookingSelect"),
+    payNowRetryBtn: makeEl("payNowRetryBtn"),
+    payNowViewPaymentsBtn: makeEl("payNowViewPaymentsBtn")
+  };
+  const fakeState = {
+    user: { uid: "cust_prog_1" },
+    myBookingPayments: [samplePayment],
+    paymentConfig: { ...payMod.DEFAULT_PAYMENT_CONFIG },
+    portalTab: "my-catalog",
+    payNowModalState: {}
+  };
+  let attemptCount = 0;
+  let sawProgressDuringFlight = false;
+
+  const { openPortalPayNowModal, handlePortalPayNowSubmit } = new Function(
+    "state",
+    "document",
+    "DEFAULT_PAYMENT_CONFIG",
+    "getEligiblePayNowBookings",
+    "renderPortalPayNowModalBodyHtml",
+    "classifyPayNowSubmissionError",
+    "compressPaymentImageFile",
+    "submitCustomerPaymentUtr",
+    "isDuplicateUtrError",
+    "refreshCloudData",
+    "showToast",
+    "t",
+    "escapeHtml",
+    `${modalFnsSrc}\nreturn { openPortalPayNowModal, handlePortalPayNowSubmit };`
+  )(
+    fakeState,
+    { getElementById: (id) => els[id] || null },
+    payMod.DEFAULT_PAYMENT_CONFIG,
+    payMod.getEligiblePayNowBookings,
+    payMod.renderPortalPayNowModalBodyHtml,
+    payMod.classifyPayNowSubmissionError,
+    async () => "",
+    async () => {
+      attemptCount += 1;
+      if (fakeState.payNowModalState.submitting && els.portalPayNowModalBody.innerHTML.includes("payNowProgressBanner")) {
+        sawProgressDuringFlight = true;
+      }
+      if (attemptCount === 1) {
+        throw Object.assign(new Error("Network request failed (offline)"), { code: "unavailable" });
+      }
+    },
+    payMod.isDuplicateUtrError,
+    async () => {},
+    () => {},
+    t,
+    (s) => String(s ?? "")
+  );
+
+  openPortalPayNowModal({ paymentId: "pay_prog_1" });
+  const mockForm = {
+    querySelector: (sel) => {
+      if (sel.includes("Select")) return { value: "pay_prog_1" };
+      if (sel.includes("Utr")) return { value: "554433221100" };
+      return { files: [] };
+    }
+  };
+
+  // Attempt 1 -> shows progress indicator, then catches network error and renders retry card
+  await handlePortalPayNowSubmit(mockForm);
+  assert.equal(sawProgressDuringFlight, true, "Progress indicator must be visible during in-flight Firestore submit");
+  assert.equal(fakeState.payNowModalState.errorKind, "network");
+  assert.ok(els.portalPayNowModalBody.innerHTML.includes('id="payNowNetworkErrorBox"'));
+  assert.ok(els.portalPayNowModalBody.innerHTML.includes('id="payNowRetryBtn"'));
+
+  // Attempt 2 (Retry) -> succeeds and transitions to emerald confirmation state
+  await handlePortalPayNowSubmit(mockForm, { isRetry: true });
+  assert.equal(attemptCount, 2);
+  assert.equal(fakeState.payNowModalState.errorKind, "");
+  assert.equal(fakeState.payNowModalState.successReceipt?.utrNumber, "554433221100");
+  assert.ok(els.portalPayNowModalBody.innerHTML.includes('id="payNowSuccessState"'));
+});
+
+test("Customer Portal Payment History supports date range filtering (presets & custom From/To) and status filtering (Verified, Pending, Rejected) with filter-aware CSV export", async () => {
+  const payMod = await import(pathToFileURL(path.join(webDir, "js/payment-system.js")).href);
+  const portalMod = await import(pathToFileURL(path.join(webDir, "js/customer-portal.js")).href);
+  const i18nMod = await import(pathToFileURL(path.join(webDir, "js/i18n.js")).href);
+  const appJs = fs.readFileSync(path.join(webDir, "js/app.js"), "utf8");
+  const css = fs.readFileSync(path.join(webDir, "styles.css"), "utf8");
+  const tEn = (k) => i18nMod.TRANSLATIONS.en[k] || k;
+  const refNow = new Date("2026-11-29T12:00:00Z");
+
+  // 1. ISO date boundary parser validates real calendar dates and rejects invalid ones
+  assert.equal(payMod.parseIsoDateBoundaryMs("2026-11-01"), Date.UTC(2026, 10, 1, 0, 0, 0, 0));
+  assert.equal(
+    payMod.parseIsoDateBoundaryMs("2026-11-01", { endOfDay: true }),
+    Date.UTC(2026, 10, 1, 23, 59, 59, 999)
+  );
+  assert.equal(payMod.parseIsoDateBoundaryMs("2026-02-30"), null);
+  assert.equal(payMod.parseIsoDateBoundaryMs("not-a-date"), null);
+
+  const samplePayments = [
+    {
+      id: "pay_recent_verified",
+      customerUid: "cust_filter_1",
+      paymentCategory: "wedding_booking",
+      eventType: "Sangeet Night",
+      verifiedAmount: 18000,
+      paidAmount: 18000,
+      utrNumber: "UTR202611270001",
+      paymentStatus: "Payment Verified",
+      submittedAt: "2026-11-27T10:00:00Z"
+    },
+    {
+      id: "pay_recent_pending",
+      customerUid: "cust_filter_1",
+      paymentCategory: "model_booking",
+      modelName: "Kiara Sen",
+      serviceType: "Runway Shoot",
+      transactionAmount: 7500,
+      utrNumber: "UTR202611240002",
+      paymentStatus: "Submitted for Verification",
+      submittedAt: "2026-11-24T14:30:00Z"
+    },
+    {
+      id: "pay_mid_rejected",
+      customerUid: "cust_filter_1",
+      paymentCategory: "wedding_booking",
+      eventType: "Haldi Coverage",
+      requiredAdvance: 5000,
+      utrNumber: "UTR202611100003",
+      paymentStatus: "Payment Rejected",
+      rejectionReason: "Incorrect UTR digits",
+      submittedAt: "2026-11-10T09:15:00Z"
+    },
+    {
+      id: "pay_old_verified",
+      customerUid: "cust_filter_1",
+      paymentCategory: "wedding_booking",
+      eventType: "Engagement Film",
+      verifiedAmount: 12000,
+      paidAmount: 12000,
+      utrNumber: "UTR202609150004",
+      paymentStatus: "Fully Paid",
+      submittedAt: "2026-09-15T11:00:00Z"
+    },
+    {
+      id: "pay_other_user",
+      customerUid: "cust_other_555",
+      paymentCategory: "wedding_booking",
+      eventType: "PRIVATE_OTHER_USER_TX",
+      verifiedAmount: 99999,
+      utrNumber: "UTR_OTHER_LEAK",
+      paymentStatus: "Payment Verified",
+      submittedAt: "2026-11-28T10:00:00Z"
+    }
+  ];
+
+  const items = payMod.normalizeUpiPaymentHistoryItems(samplePayments, "cust_filter_1");
+  assert.equal(items.length, 4);
+
+  // 2. Date range presets (7d, 30d, 90d) filter accurately relative to reference date
+  const last7d = payMod.filterPaymentHistoryByDateRange(items, { datePreset: "7d", now: refNow });
+  assert.deepEqual(
+    last7d.map((i) => i.id),
+    ["pay_recent_verified", "pay_recent_pending"]
+  );
+
+  const last30d = payMod.filterPaymentHistoryByDateRange(items, { datePreset: "30d", now: refNow });
+  assert.deepEqual(
+    last30d.map((i) => i.id),
+    ["pay_recent_verified", "pay_recent_pending", "pay_mid_rejected"]
+  );
+
+  const last90d = payMod.filterPaymentHistoryByDateRange(items, { datePreset: "90d", now: refNow });
+  assert.equal(last90d.length, 4);
+
+  // 3. Custom inclusive From/To date filtering + open-ended ranges + inverted range detection
+  const customRange = payMod.filterPaymentHistoryByDateRange(items, {
+    startDate: "2026-11-10",
+    endDate: "2026-11-24"
+  });
+  assert.deepEqual(
+    customRange.map((i) => i.id),
+    ["pay_recent_pending", "pay_mid_rejected"]
+  );
+
+  const startOnly = payMod.filterPaymentHistoryByDateRange(items, { startDate: "2026-11-25" });
+  assert.deepEqual(startOnly.map((i) => i.id), ["pay_recent_verified"]);
+
+  const endOnly = payMod.filterPaymentHistoryByDateRange(items, { endDate: "2026-10-01" });
+  assert.deepEqual(endOnly.map((i) => i.id), ["pay_old_verified"]);
+
+  const invertedNorm = payMod.normalizePaymentHistoryDateRange({
+    startDate: "2026-11-28",
+    endDate: "2026-11-01"
+  });
+  assert.equal(invertedNorm.isInvalidRange, true);
+  assert.equal(
+    payMod.filterPaymentHistoryByDateRange(items, { startDate: "2026-11-28", endDate: "2026-11-01" }).length,
+    0
+  );
+
+  // 4. Combined date range + status filtering (Verified, Pending, Rejected)
+  const combinedVerified = payMod.filterPaymentHistoryItems(items, {
+    statusFilter: "verified",
+    datePreset: "30d",
+    now: refNow
+  });
+  assert.equal(combinedVerified.dateFilteredItems.length, 3);
+  assert.deepEqual(combinedVerified.visibleItems.map((i) => i.id), ["pay_recent_verified"]);
+
+  const combinedPending = payMod.filterPaymentHistoryItems(items, {
+    statusFilter: "pending",
+    startDate: "2026-11-01",
+    endDate: "2026-11-29"
+  });
+  assert.deepEqual(combinedPending.visibleItems.map((i) => i.id), ["pay_recent_pending"]);
+
+  const combinedRejected = payMod.filterPaymentHistoryItems(items, {
+    statusFilter: "rejected",
+    startDate: "2026-11-01",
+    endDate: "2026-11-20"
+  });
+  assert.deepEqual(combinedRejected.visibleItems.map((i) => i.id), ["pay_mid_rejected"]);
+
+  // 5. CSV export respects both status and date range filters and keeps strict UID isolation
+  const filteredCsv = payMod.buildPaymentHistoryCsv({
+    payments: samplePayments,
+    currentUserUid: "cust_filter_1",
+    statusFilter: "rejected",
+    startDate: "2026-11-01",
+    endDate: "2026-11-20",
+    now: refNow
+  });
+  assert.equal(filteredCsv.rowCount, 1);
+  assert.equal(
+    filteredCsv.filename,
+    "star-artist-payment-history-rejected-2026-11-01_to_2026-11-20-2026-11-29.csv"
+  );
+  assert.ok(filteredCsv.csv.includes("UTR202611100003"));
+  assert.equal(filteredCsv.csv.includes("UTR202611270001"), false);
+  assert.equal(filteredCsv.csv.includes("UTR_OTHER_LEAK"), false);
+
+  // 6. Rendered Customer Portal HTML includes date presets, From/To inputs, status chips with scoped counts, active bar & reset
+  const filteredHtml = portalMod.renderCustomerPortalHtml({
+    user: { uid: "cust_filter_1", email: "client@example.com", displayName: "Aarav" },
+    payments: samplePayments,
+    activeTab: "payment-history",
+    paymentHistoryFilter: "verified",
+    paymentHistoryDatePreset: "30d",
+    paymentHistoryNow: refNow,
+    t: tEn
+  });
+
+  assert.ok(filteredHtml.includes('data-payment-history-filter-toolbar="true"'));
+  assert.ok(filteredHtml.includes('data-payment-history-date-preset="all"'));
+  assert.ok(filteredHtml.includes('data-payment-history-date-preset="7d"'));
+  assert.ok(filteredHtml.includes('data-payment-history-date-preset="30d"'));
+  assert.ok(filteredHtml.includes('data-payment-history-date-preset="90d"'));
+  assert.ok(filteredHtml.includes('id="portalPayHistoryStartDate"'));
+  assert.ok(filteredHtml.includes('id="portalPayHistoryEndDate"'));
+  assert.ok(filteredHtml.includes('data-payment-history-start-date="true"'));
+  assert.ok(filteredHtml.includes('data-payment-history-end-date="true"'));
+  assert.ok(filteredHtml.includes('data-payment-history-filter="verified"'));
+  assert.ok(filteredHtml.includes('data-payment-history-filter="pending"'));
+  assert.ok(filteredHtml.includes('data-payment-history-filter="rejected"'));
+  assert.ok(filteredHtml.includes("All (3)"), "Status counts must reflect the active 30-day date window");
+  assert.ok(filteredHtml.includes("Verified (1)"));
+  assert.ok(filteredHtml.includes("Pending (1)"));
+  assert.ok(filteredHtml.includes("Rejected (1)"));
+  assert.ok(filteredHtml.includes('id="portalPayHistoryActiveFilterBar"'));
+  assert.ok(filteredHtml.includes('id="portalPayHistoryResetFiltersBtn"'));
+  assert.ok(filteredHtml.includes('data-payment-history-id="pay_recent_verified"'));
+  assert.equal(filteredHtml.includes('data-payment-history-id="pay_old_verified"'), false);
+  assert.equal(filteredHtml.includes("PRIVATE_OTHER_USER_TX"), false);
+
+  // Invalid date range displays alert banner and Reset Filters CTA in empty card
+  const invalidHtml = payMod.renderCustomerPaymentHistoryHtml({
+    payments: samplePayments,
+    currentUserUid: "cust_filter_1",
+    startDate: "2026-11-28",
+    endDate: "2026-11-05",
+    t: tEn
+  });
+  assert.ok(invalidHtml.includes('id="portalPayHistoryDateRangeError"'));
+  assert.ok(invalidHtml.includes('data-reset-payment-history-filters="true"'));
+
+  // 7. app.js event wiring, bilingual EN/HI i18n keys, and CSS rules exist
+  for (const token of [
+    "portalPaymentHistoryDatePreset",
+    "portalPaymentHistoryStartDate",
+    "portalPaymentHistoryEndDate",
+    "[data-payment-history-date-preset]",
+    "[data-payment-history-start-date]",
+    "[data-payment-history-end-date]",
+    "[data-reset-payment-history-filters]"
+  ]) {
+    assert.ok(appJs.includes(token), `app.js missing Payment History filter wiring: ${token}`);
+  }
+
+  for (const key of [
+    "portalPayHistoryDateRangeLabel",
+    "portalPayHistoryDateAll",
+    "portalPayHistoryDate7d",
+    "portalPayHistoryDate30d",
+    "portalPayHistoryDate90d",
+    "portalPayHistoryFromDateLabel",
+    "portalPayHistoryToDateLabel",
+    "portalPayHistoryStatusFilterLabel",
+    "portalPayHistoryResetFiltersBtn",
+    "portalPayHistoryInvalidDateRange"
+  ]) {
+    assert.ok(i18nMod.TRANSLATIONS.en[key], `Missing EN key: ${key}`);
+    assert.ok(i18nMod.TRANSLATIONS.hi[key], `Missing HI key: ${key}`);
+  }
+
+  for (const selector of [
+    ".payment-history-filter-toolbar",
+    ".payment-history-date-filter-row",
+    ".payment-history-date-input",
+    ".payment-history-status-chip",
+    ".payment-history-active-filter-bar"
+  ]) {
+    assert.ok(css.includes(selector), `styles.css missing Payment History filter rule: ${selector}`);
+  }
+});
+
+test("About Us section provides bilingual English/Hindi mission, services, address, and contact details accessible from footer", async () => {
+  const adminGuard = await import(pathToFileURL(path.join(webDir, "js/admin-guard.js")).href);
+  const authGate = await import(pathToFileURL(path.join(webDir, "js/auth-gate.js")).href);
+  const i18nMod = await import(pathToFileURL(path.join(webDir, "js/i18n.js")).href);
+  const html = fs.readFileSync(path.join(webDir, "index.html"), "utf8");
+  const appJs = fs.readFileSync(path.join(webDir, "js/app.js"), "utf8");
+  const css = fs.readFileSync(path.join(webDir, "styles.css"), "utf8");
+
+  // 1. Public route registration & route guard resolution
+  assert.ok(adminGuard.PUBLIC_ROUTES.includes("about"), "PUBLIC_ROUTES must include 'about'");
+  assert.equal(adminGuard.extractRequestedRoute({ hash: "#about" }), "about");
+  assert.equal(adminGuard.resolveSafeRoute({ requestedRoute: "about", isAdmin: false }).route, "about");
+  assert.equal(adminGuard.resolveSafeRoute({ hash: "#about", isAdmin: false }).route, "about");
+
+  // 2. Auth gate hides view-about when unauthenticated
+  const hiddenViews = [];
+  const fakeViewEl = (id) => ({
+    id,
+    attrs: {},
+    hidden: false,
+    classList: {
+      toggle(cls, force) {
+        if (cls === "hidden" && force) hiddenViews.push(id);
+      }
+    },
+    setAttribute(k, v) {
+      this.attrs[k] = v;
+    }
+  });
+  const fakeViews = Object.fromEntries(
+    ["view-home", "view-portal", "view-catalog", "view-booking", "view-models", "view-companies", "view-network", "view-gallery", "view-about", "view-admin"].map(
+      (id) => [id, fakeViewEl(id)]
+    )
+  );
+  const fakeDoc = {
+    body: { classList: { toggle() {} }, dataset: {} },
+    getElementById: (id) => fakeViews[id] || null
+  };
+  authGate.syncAuthGateDom(fakeDoc, { isAuthenticated: false, authResolved: true });
+  assert.ok(hiddenViews.includes("view-about"), "syncAuthGateDom must hide view-about while locked");
+  assert.equal(fakeViews["view-about"].hidden, true);
+  assert.equal(fakeViews["view-about"].attrs["aria-hidden"], "true");
+
+  // 3. Footer link & fail-closed About Us section markup in index.html
+  assert.ok(
+    html.includes('<a id="footerAboutUsLink" href="#about" data-route="about" data-i18n="navAbout">About Us</a>'),
+    "Footer must expose an accessible About Us link targeting #about"
+  );
+  assert.ok(
+    html.includes('<section id="view-about" class="view-section public-info-view hidden" hidden aria-hidden="true" aria-labelledby="aboutUsHeading">'),
+    "view-about must ship fail-closed hidden with public-info-view in index.html"
+  );
+  for (const marker of [
+    'id="aboutUsHeading"',
+    'id="aboutLangEnBtn"',
+    'id="aboutLangHiBtn"',
+    'data-about-lang="en"',
+    'data-about-lang="hi"',
+    'id="aboutMissionCard"',
+    'id="aboutServicesGrid"',
+    'id="aboutAddressCard"',
+    'id="aboutContactCard"',
+    'id="aboutMapsLink"',
+    'href="tel:+919812890081"',
+    'href="https://wa.me/919541024098"',
+    'href="mailto:chanderstudio0@gmail.com"',
+    "Talwara Khurd, Tehsil Ellenabad, District Sirsa, Haryana, India - 125102."
+  ]) {
+    assert.ok(html.includes(marker), `index.html missing About Us element/detail: ${marker}`);
+  }
+
+  // 4. Complete bilingual English & Hindi content (mission, services, address, contact)
+  const aboutKeys = [
+    "navAbout",
+    "aboutEyebrow",
+    "aboutHeading",
+    "aboutSubheading",
+    "aboutLangSwitchLabel",
+    "aboutMissionBadge",
+    "aboutMissionTitle",
+    "aboutMissionBody",
+    "aboutMissionSecondary",
+    "aboutHighlightCinema",
+    "aboutHighlightTalent",
+    "aboutHighlightBooking",
+    "aboutHighlightHours",
+    "aboutServicesEyebrow",
+    "aboutServicesHeading",
+    "aboutSvcPhotoTitle",
+    "aboutSvcPhotoDesc",
+    "aboutSvcCinemaTitle",
+    "aboutSvcCinemaDesc",
+    "aboutSvcModelTitle",
+    "aboutSvcModelDesc",
+    "aboutSvcBrandTitle",
+    "aboutSvcBrandDesc",
+    "aboutVisitTitle",
+    "aboutAddressLabel",
+    "aboutAddressFull",
+    "aboutHoursLabel",
+    "aboutHoursValue",
+    "aboutOpenMapsBtn",
+    "aboutContactTitle",
+    "aboutContactSub",
+    "aboutPhoneLabel",
+    "aboutWhatsappLabel",
+    "aboutEmailLabel",
+    "aboutCallNowBtn",
+    "aboutWhatsappBtn",
+    "aboutBookCtaBtn",
+    "aboutCatalogCtaBtn"
+  ];
+  for (const key of aboutKeys) {
+    assert.ok(i18nMod.TRANSLATIONS.en[key], `Missing EN translation for ${key}`);
+    assert.ok(i18nMod.TRANSLATIONS.hi[key], `Missing HI translation for ${key}`);
+  }
+  assert.ok(i18nMod.TRANSLATIONS.en.aboutHeading.includes("STAR ARTIST STUDIO"));
+  assert.ok(i18nMod.TRANSLATIONS.hi.aboutHeading.includes("स्टार आर्टिस्ट स्टूडियो"));
+  assert.ok(i18nMod.TRANSLATIONS.en.aboutAddressFull.includes("125102"));
+  assert.ok(i18nMod.TRANSLATIONS.hi.aboutAddressFull.includes("125102"));
+
+  // 5. app.js routing, Maps link, and inline language toggle wiring
+  for (const token of [
+    '"about"',
+    "aboutMapsLink",
+    "[data-about-lang]"
+  ]) {
+    assert.ok(appJs.includes(token), `app.js missing About Us wiring: ${token}`);
+  }
+
+  // 6. Responsive mobile-friendly CSS rules
+  for (const selector of [
+    ".about-header",
+    ".about-lang-switcher",
+    ".about-mission-card",
+    ".about-services-grid",
+    ".about-contact-grid",
+    ".about-contact-list",
+    ".about-cta-row"
+  ]) {
+    assert.ok(css.includes(selector), `styles.css missing About Us style rule: ${selector}`);
+  }
+});
+
+test("Privacy Policy & Terms & Conditions (with separate Wedding Data Storage Policy & Cancellation/Refund Policy) work pre-login in Hindi/English from footer while keeping protected views locked", async () => {
+  const adminGuard = await import(pathToFileURL(path.join(webDir, "js/admin-guard.js")).href);
+  const authGate = await import(pathToFileURL(path.join(webDir, "js/auth-gate.js")).href);
+  const legalPages = await import(pathToFileURL(path.join(webDir, "js/legal-pages.js")).href);
+  const i18nMod = await import(pathToFileURL(path.join(webDir, "js/i18n.js")).href);
+  const html = fs.readFileSync(path.join(webDir, "index.html"), "utf8");
+  const appJs = fs.readFileSync(path.join(webDir, "js/app.js"), "utf8");
+  const css = fs.readFileSync(path.join(webDir, "styles.css"), "utf8");
+  const swJs = fs.readFileSync(path.join(webDir, "sw.js"), "utf8");
+
+  // 1. Public route registration & pre-sign-in allowlist
+  for (const r of ["about", "privacy", "terms"]) {
+    assert.ok(adminGuard.PUBLIC_ROUTES.includes(r), `PUBLIC_ROUTES must include '${r}'`);
+    assert.equal(authGate.isPublicInfoRoute(r), true, `isPublicInfoRoute('${r}') must be true`);
+    const access = authGate.resolveAuthenticatedAccess({
+      requestedRoute: r,
+      hash: `#${r}`,
+      user: null,
+      isAdmin: false
+    });
+    assert.equal(access.authenticated, false);
+    assert.equal(access.isPublicInfoRoute, true, `Signed-out visitors must be allowed to view '${r}'`);
+    assert.equal(access.route, r);
+    assert.equal(access.redirectedToAuth, false);
+  }
+
+  // Protected studio routes remain strictly blocked before sign-in
+  for (const locked of ["home", "portal", "booking", "admin"]) {
+    const access = authGate.resolveAuthenticatedAccess({
+      requestedRoute: locked,
+      hash: `#${locked}`,
+      user: null,
+      isAdmin: false
+    });
+    assert.equal(access.isPublicInfoRoute, false, `Protected route '${locked}' must NEVER bypass auth gate`);
+    assert.equal(access.redirectedToAuth, true);
+  }
+
+  // 2. syncAuthGateDom reveals ONLY the requested public info view while keeping all 9 protected views hidden
+  const makeEl = (id) => {
+    const cls = new Set();
+    const attrs = {};
+    return {
+      id,
+      hidden: false,
+      classList: {
+        toggle: (c, force) => (force ? cls.add(c) : cls.delete(c)),
+        has: (c) => cls.has(c)
+      },
+      setAttribute: (k, v) => {
+        attrs[k] = v;
+      },
+      attrs
+    };
+  };
+  const allIds = [
+    "view-auth",
+    "view-home",
+    "view-portal",
+    "view-catalog",
+    "view-booking",
+    "view-models",
+    "view-companies",
+    "view-network",
+    "view-gallery",
+    "view-admin",
+    "view-about",
+    "view-privacy",
+    "view-terms"
+  ];
+  const els = Object.fromEntries(allIds.map((id) => [id, makeEl(id)]));
+  const bodyClasses = new Set();
+  const fakeDoc = {
+    body: {
+      classList: {
+        toggle: (c, force) => (force ? bodyClasses.add(c) : bodyClasses.delete(c)),
+        has: (c) => bodyClasses.has(c)
+      }
+    },
+    getElementById: (id) => els[id] || null
+  };
+
+  authGate.syncAuthGateDom(fakeDoc, {
+    isAuthenticated: false,
+    authResolved: true,
+    publicInfoRoute: "terms"
+  });
+  assert.equal(bodyClasses.has("auth-gate-active"), true);
+  assert.equal(bodyClasses.has("public-info-view-active"), true);
+  assert.equal(els["view-auth"].hidden, true);
+  assert.equal(els["view-terms"].hidden, false);
+  assert.equal(els["view-privacy"].hidden, true);
+  assert.equal(els["view-about"].hidden, true);
+  for (const protectedId of [
+    "view-home",
+    "view-portal",
+    "view-catalog",
+    "view-booking",
+    "view-models",
+    "view-companies",
+    "view-network",
+    "view-gallery",
+    "view-admin"
+  ]) {
+    assert.equal(els[protectedId].hidden, true, `${protectedId} must remain strictly hidden while viewing #terms signed out`);
+  }
+
+  // 3. Bilingual EN & HI HTML rendering for Privacy Policy and Terms & Conditions
+  const privacyEn = legalPages.renderPrivacyPolicyHtml("en");
+  const privacyHi = legalPages.renderPrivacyPolicyHtml("hi");
+  assert.ok(privacyEn.includes("9812890081@ybl"));
+  assert.ok(privacyEn.includes("chanderstudio0@gmail.com"));
+  assert.ok(privacyHi.includes("गोपनीयता"));
+  assert.ok(privacyHi.includes("9812890081@ybl"));
+
+  const termsEn = legalPages.renderTermsConditionsHtml("en");
+  const termsHi = legalPages.renderTermsConditionsHtml("hi");
+  for (const sectionId of [
+    'id="termsSectionGeneral"',
+    'id="termsSectionWeddingStorage"',
+    'id="termsSectionCancellationRefund"'
+  ]) {
+    assert.ok(termsEn.includes(sectionId), `EN Terms HTML missing section ${sectionId}`);
+    assert.ok(termsHi.includes(sectionId), `HI Terms HTML missing section ${sectionId}`);
+  }
+  assert.ok(termsEn.includes("Wedding Data Storage Policy"));
+  assert.ok(termsEn.includes("Cancellation &amp; Refund Policy"));
+  assert.ok(termsHi.includes("वेडिंग डेटा स्टोरेज नीति"));
+  assert.ok(termsHi.includes("रद्दीकरण और रिफंड नीति"));
+
+  // 4. Footer links, fail-closed views, jump pills, and Back-to-Sign-In buttons in index.html
+  for (const marker of [
+    '<a id="footerAboutUsLink" href="#about" data-route="about" data-i18n="navAbout">About Us</a>',
+    '<a id="footerPrivacyLink" href="#privacy" data-route="privacy" data-i18n="navPrivacy">Privacy Policy</a>',
+    '<a id="footerTermsLink" href="#terms" data-route="terms" data-i18n="navTerms">Terms &amp; Conditions</a>',
+    '<section id="view-privacy" class="view-section public-info-view hidden" hidden aria-hidden="true" aria-labelledby="privacyPolicyHeading">',
+    '<section id="view-terms" class="view-section public-info-view hidden" hidden aria-hidden="true" aria-labelledby="termsConditionsHeading">',
+    'id="aboutBackToSignInBtn"',
+    'id="privacyBackToSignInBtn"',
+    'id="termsBackToSignInBtn"',
+    'id="privacyPolicyBody"',
+    'id="termsConditionsBody"',
+    'data-legal-jump="termsSectionGeneral"',
+    'data-legal-jump="termsSectionWeddingStorage"',
+    'data-legal-jump="termsSectionCancellationRefund"'
+  ]) {
+    assert.ok(html.includes(marker), `index.html missing legal page marker: ${marker}`);
+  }
+
+  // 5. Bilingual i18n keys, app.js wiring, SW precache, and Black & Gold CSS rules
+  for (const key of [
+    "navPrivacy",
+    "navTerms",
+    "publicInfoBackToSignIn",
+    "privacyHeading",
+    "termsHeading",
+    "termsJumpGeneral",
+    "termsJumpWeddingStorage",
+    "termsJumpCancellationRefund"
+  ]) {
+    assert.ok(i18nMod.TRANSLATIONS.en[key], `Missing EN key: ${key}`);
+    assert.ok(i18nMod.TRANSLATIONS.hi[key], `Missing HI key: ${key}`);
+  }
+
+  for (const token of [
+    "renderPrivacyPolicyHtml",
+    "renderTermsConditionsHtml",
+    "isPublicInfoRoute",
+    "[data-public-lang]",
+    "[data-legal-jump]"
+  ]) {
+    assert.ok(appJs.includes(token), `app.js missing legal page wiring: ${token}`);
+  }
+
+  assert.ok(swJs.includes('"/js/legal-pages.js"'), "sw.js must precache /js/legal-pages.js");
+  assert.ok(css.includes("body.auth-gate-active .view-section:not(#view-auth)"), "Existing fail-closed auth-gate CSS must remain intact");
+  for (const selector of [
+    "body.auth-gate-active.public-info-view-active .view-section.public-info-view:not(.hidden)",
+    ".legal-jump-nav",
+    ".legal-doc-stack",
+    ".legal-section-banner-accent",
+    ".legal-clause-card",
+    ".public-info-cross-nav"
+  ]) {
+    assert.ok(css.includes(selector), `styles.css missing legal page selector: ${selector}`);
+  }
+});
+
+test("Payment portal displays subtle animated SVG success confirmation when a UTR transaction reference is saved (both inline card and Pay Now modal)", async () => {
+  const payMod = await import(pathToFileURL(path.join(webDir, "js/payment-system.js")).href);
+  const portalMod = await import(pathToFileURL(path.join(webDir, "js/customer-portal.js")).href);
+  const i18nMod = await import(pathToFileURL(path.join(webDir, "js/i18n.js")).href);
+  const appJs = fs.readFileSync(path.join(webDir, "js/app.js"), "utf8");
+  const css = fs.readFileSync(path.join(webDir, "styles.css"), "utf8");
+
+  const tEn = (k) => i18nMod.TRANSLATIONS.en[k] || k;
+  const tHi = (k) => i18nMod.TRANSLATIONS.hi[k] || k;
+
+  // 1. Bilingual confirmation strings exist in EN & HI
+  assert.ok(i18nMod.TRANSLATIONS.en.payUtrSavedConfirmTitle, "Missing EN payUtrSavedConfirmTitle");
+  assert.ok(i18nMod.TRANSLATIONS.hi.payUtrSavedConfirmTitle, "Missing HI payUtrSavedConfirmTitle");
+
+  // 2. Pay Now modal success confirmation renders animated SVG checkmark
+  const modalSuccessHtml = payMod.renderPortalPayNowModalBodyHtml({
+    payments: [],
+    currentUserUid: "cust_1",
+    successReceipt: {
+      paymentId: "pay_101",
+      bookingTitle: "Editorial Fashion Shoot",
+      payableAmount: 4500,
+      utrNumber: "412345678901",
+      paymentStatus: "Submitted for Verification"
+    },
+    t: tEn
+  });
+  assert.ok(modalSuccessHtml.includes('id="payNowSuccessState"'));
+  assert.ok(modalSuccessHtml.includes('data-utr-saved-animation="true"'));
+  assert.ok(modalSuccessHtml.includes('class="utr-success-svg"'));
+  assert.ok(modalSuccessHtml.includes('class="utr-success-circle"'));
+  assert.ok(modalSuccessHtml.includes('class="utr-success-check"'));
+
+  // 3. Inline Customer Portal payment card renders animated confirmation banner for matching paymentId only
+  const samplePayments = [
+    {
+      id: "pay_101",
+      customerUid: "cust_1",
+      paymentCategory: "model_advance",
+      modelName: "Aarav",
+      serviceType: "Fashion Editorial Shoot",
+      shootDate: "2026-12-15",
+      totalPrice: 15000,
+      requiredAdvance: 4500,
+      paidAmount: 0,
+      remainingBalance: 15000,
+      priceSetByAdmin: true,
+      paymentStatus: "Submitted for Verification",
+      bookingStatus: "Pending Verification",
+      utrNumber: "412345678901"
+    },
+    {
+      id: "pay_102",
+      customerUid: "cust_1",
+      paymentCategory: "wedding_booking",
+      eventType: "Wedding Photography",
+      shootDate: "2026-12-20",
+      totalPrice: 50000,
+      requiredAdvance: 12500,
+      paidAmount: 0,
+      remainingBalance: 50000,
+      priceSetByAdmin: true,
+      paymentStatus: "Payment Pending",
+      bookingStatus: "Payment Pending"
+    }
+  ];
+
+  const portalHtmlEn = portalMod.renderCustomerPortalHtml({
+    user: { uid: "cust_1", displayName: "Riya", email: "riya@example.com", emailVerified: true },
+    payments: samplePayments,
+    activeTab: "my-payments",
+    recentUtrSuccess: { paymentId: "pay_101", utrNumber: "412345678901" },
+    lang: "en",
+    t: tEn
+  });
+  assert.ok(portalHtmlEn.includes('data-payment-id="pay_101" data-utr-just-saved="true"'));
+  assert.ok(portalHtmlEn.includes('class="utr-saved-confirm-banner"'));
+  assert.ok(portalHtmlEn.includes(i18nMod.TRANSLATIONS.en.payUtrSavedConfirmTitle));
+  assert.ok(portalHtmlEn.includes("412345678901"));
+  assert.ok(!portalHtmlEn.includes('data-payment-id="pay_102" data-utr-just-saved="true"'));
+
+  const portalHtmlHi = portalMod.renderCustomerPortalHtml({
+    user: { uid: "cust_1", displayName: "Riya", email: "riya@example.com", emailVerified: true },
+    payments: samplePayments,
+    activeTab: "my-payments",
+    recentUtrSuccess: { paymentId: "pay_101", utrNumber: "412345678901" },
+    lang: "hi",
+    t: tHi
+  });
+  assert.ok(portalHtmlHi.includes(i18nMod.TRANSLATIONS.hi.payUtrSavedConfirmTitle));
+
+  // 4. app.js triggers visual confirmation in both inline UTR form and Pay Now modal
+  assert.ok(appJs.includes("function triggerUtrSavedVisualConfirmation("));
+  assert.ok(appJs.includes("recentUtrSuccess: state.recentUtrSuccess"));
+
+  // 5. CSS defines subtle keyframes and reduced-motion accessibility fallback
+  for (const cssToken of [
+    "@keyframes utrSuccessCardReveal",
+    "@keyframes utrSuccessBadgePop",
+    "@keyframes utrSuccessRingHalo",
+    "@keyframes utrSuccessCircleDraw",
+    "@keyframes utrSuccessCheckDraw",
+    "@keyframes utrCardBorderGlow",
+    ".utr-saved-confirm-banner",
+    ".payment-record-card.is-utr-just-saved",
+    "@media (prefers-reduced-motion: reduce)"
+  ]) {
+    assert.ok(css.includes(cssToken), `styles.css missing UTR success animation rule: ${cssToken}`);
+  }
+});
+
+test("portalQrScannerModal catches canvas context acquisition and adminSavePaymentSettings exceptions with user-friendly UI error messages", async () => {
+  const i18nMod = await import(pathToFileURL(path.join(webDir, "js/i18n.js")).href);
+  const appJs = fs.readFileSync(path.join(webDir, "js/app.js"), "utf8");
+
+  // 1. Bilingual EN & HI friendly error keys exist
+  const errKeys = [
+    "portalScanQrCanvasUnavailableError",
+    "portalScanQrCanvasProcessError",
+    "portalScanQrSaveSettingsError",
+    "portalScanQrPermissionSaveError"
+  ];
+  for (const key of errKeys) {
+    assert.ok(i18nMod.TRANSLATIONS.en[key], `Missing EN translation for ${key}`);
+    assert.ok(i18nMod.TRANSLATIONS.hi[key], `Missing HI translation for ${key}`);
+  }
+
+  // 2. Extract and run getFriendlyQrProcessingErrorMessage + reportPortalQrScannerUiError + startPortalQrLiveCamera
+  const helperStart = appJs.indexOf("function getFriendlyQrProcessingErrorMessage(");
+  const helperEnd = appJs.indexOf("function setPortalQrConfirmPaymentState(");
+  assert.ok(helperStart > 0 && helperEnd > helperStart, "Missing QR error helper functions in app.js");
+  const helperCode = appJs.slice(helperStart, helperEnd);
+
+  const camStart = appJs.indexOf("function startPortalQrLiveCamera()");
+  const camEnd = appJs.indexOf("function openPortalQrScannerModal(");
+  assert.ok(camStart > 0 && camEnd > camStart, "Missing startPortalQrLiveCamera in app.js");
+  const camCode = appJs.slice(camStart, camEnd);
+
+  const makeEl = (hidden = true) => {
+    const cls = new Set(hidden ? ["hidden"] : []);
+    return {
+      textContent: "",
+      innerHTML: "",
+      disabled: false,
+      scrollIntoView: () => {},
+      setAttribute: () => {},
+      classList: {
+        add: (c) => cls.add(c),
+        remove: (c) => cls.delete(c),
+        contains: (c) => cls.has(c)
+      }
+    };
+  };
+
+  let throwingCanvasMode = true;
+  const els = {
+    portalQrPermissionNotice: makeEl(true),
+    portalQrLiveScannerPane: makeEl(false),
+    portalQrScannerVideo: makeEl(false),
+    portalQrScannerCanvas: {
+      getContext: () => {
+        if (throwingCanvasMode) {
+          throw new Error("Hardware canvas 2D context blocked");
+        }
+        return null;
+      }
+    },
+    portalQrScannerStatus: makeEl(false),
+    portalQrScannerError: makeEl(true)
+  };
+  const toasts = [];
+  let controllerCreated = false;
+  const mockDocument = { getElementById: (id) => els[id] || null };
+  const t = (k) => i18nMod.TRANSLATIONS.en[k] || k;
+  const state = { user: { uid: "u1", emailVerified: true }, portalScannedUpiPayment: null };
+  let portalQrScannerController = null;
+  const isAuthenticatedMember = () => true;
+  const setPortalQrConfirmPaymentState = () => {};
+  const showToast = (msg) => toasts.push(msg);
+  const createCameraQrScannerController = () => {
+    controllerCreated = true;
+    return { start: () => {}, stop: () => {} };
+  };
+  const handleScannedQrCodeInModal = () => {};
+
+  const harness = new Function(
+    "document",
+    "t",
+    "state",
+    "portalQrScannerController",
+    "isAuthenticatedMember",
+    "setPortalQrConfirmPaymentState",
+    "showToast",
+    "createCameraQrScannerController",
+    "handleScannedQrCodeInModal",
+    `${helperCode}\n${camCode}\nreturn { getFriendlyQrProcessingErrorMessage, reportPortalQrScannerUiError, startPortalQrLiveCamera };`
+  );
+
+  const {
+    getFriendlyQrProcessingErrorMessage,
+    reportPortalQrScannerUiError,
+    startPortalQrLiveCamera
+  } = harness(
+    mockDocument,
+    t,
+    state,
+    portalQrScannerController,
+    isAuthenticatedMember,
+    setPortalQrConfirmPaymentState,
+    showToast,
+    createCameraQrScannerController,
+    handleScannedQrCodeInModal
+  );
+
+  // 2a. Canvas getContext throwing an exception surfaces user-friendly UI error in #portalQrScannerError
+  throwingCanvasMode = true;
+  startPortalQrLiveCamera();
+  assert.equal(controllerCreated, false, "Should not start camera controller if canvas context acquisition throws");
+  assert.equal(els.portalQrScannerError.classList.contains("hidden"), false, "UI error box must be revealed");
+  assert.equal(
+    els.portalQrScannerError.textContent,
+    i18nMod.TRANSLATIONS.en.portalScanQrCanvasUnavailableError
+  );
+  assert.equal(toasts[toasts.length - 1], i18nMod.TRANSLATIONS.en.portalScanQrCanvasUnavailableError);
+
+  // 2b. Canvas getContext returning null also surfaces user-friendly UI error
+  throwingCanvasMode = false;
+  els.portalQrScannerError.textContent = "";
+  els.portalQrScannerError.classList.add("hidden");
+  startPortalQrLiveCamera();
+  assert.equal(els.portalQrScannerError.classList.contains("hidden"), false);
+  assert.equal(
+    els.portalQrScannerError.textContent,
+    i18nMod.TRANSLATIONS.en.portalScanQrCanvasUnavailableError
+  );
+
+  // 2c. adminSavePaymentSettings errors map cleanly to user-friendly UI messages
+  const permErr = Object.assign(new Error("Missing or insufficient permissions."), {
+    code: "permission-denied"
+  });
+  const permMsg = reportPortalQrScannerUiError(permErr, "adminSavePaymentSettings");
+  assert.equal(permMsg, i18nMod.TRANSLATIONS.en.portalScanQrPermissionSaveError);
+  assert.equal(els.portalQrScannerError.textContent, i18nMod.TRANSLATIONS.en.portalScanQrPermissionSaveError);
+
+  const genericSaveMsg = getFriendlyQrProcessingErrorMessage(
+    new Error("Firestore unavailable"),
+    "adminSavePaymentSettings"
+  );
+  assert.equal(genericSaveMsg, i18nMod.TRANSLATIONS.en.portalScanQrSaveSettingsError);
+
+  // 3. Verify dedicated try/catch blocks exist in #portalQrFallbackFile, #adminUpiQrFile, and #adminPaymentSettingsForm
+  assert.ok(appJs.includes('reportPortalQrScannerUiError(canvasContextErr, "canvas_context"'));
+  assert.ok(appJs.includes('reportPortalQrScannerUiError(saveErr, "adminSavePaymentSettings"'));
+  assert.ok(appJs.includes('getFriendlyQrProcessingErrorMessage(saveErr, "adminSavePaymentSettings")'));
+  assert.ok(appJs.includes('getFriendlyQrProcessingErrorMessage(err, "adminSavePaymentSettings")'));
+});
+
+test("portalQrScannerModal displays visual status banner #portalQrScannerStatusDisplay above camera preview across Processing, Analyzing, QR Found, and Error states", async () => {
+  const i18nMod = await import(pathToFileURL(path.join(webDir, "js/i18n.js")).href);
+  const html = fs.readFileSync(path.join(webDir, "index.html"), "utf8");
+  const css = fs.readFileSync(path.join(webDir, "styles.css"), "utf8");
+  const appJs = fs.readFileSync(path.join(webDir, "js/app.js"), "utf8");
+
+  // 1. HTML stacks #portalQrScannerStatusDisplay above #portalQrViewfinder inside #portalQrLiveScannerPane (non-overlapping flex-column)
+  const modalIdx = html.indexOf('id="portalQrScannerModal"');
+  const livePaneIdx = html.indexOf('id="portalQrLiveScannerPane"');
+  const statusDisplayIdx = html.indexOf('id="portalQrScannerStatusDisplay"');
+  const viewfinderIdx = html.indexOf('id="portalQrViewfinder"');
+  const overlayIdx = html.indexOf('class="portal-qr-viewfinder-overlay"');
+  const reticleIdx = html.indexOf('id="portalQrScannerReticle"');
+  const analyzingBelowIdx = html.indexOf('id="portalQrAnalyzingIndicator"');
+  assert.ok(modalIdx > 0, "Missing #portalQrScannerModal");
+  assert.ok(livePaneIdx > modalIdx, "Missing #portalQrLiveScannerPane inside modal");
+  assert.ok(
+    statusDisplayIdx > livePaneIdx && statusDisplayIdx < viewfinderIdx,
+    "#portalQrScannerStatusDisplay must stack cleanly above #portalQrViewfinder inside #portalQrLiveScannerPane"
+  );
+  assert.ok(
+    overlayIdx > viewfinderIdx && reticleIdx > overlayIdx && reticleIdx < analyzingBelowIdx,
+    "#portalQrScannerReticle must sit centered inside #portalQrViewfinder (.portal-qr-viewfinder-overlay)"
+  );
+
+  // 2. Bilingual EN & HI status strings exist
+  for (const key of [
+    "portalScanQrStatusReady",
+    "portalScanQrStatusAnalyzing",
+    "portalScanQrStatusProcessing",
+    "portalScanQrStatusFound",
+    "portalScanQrStatusError"
+  ]) {
+    assert.ok(i18nMod.TRANSLATIONS.en[key], `Missing EN key ${key}`);
+    assert.ok(i18nMod.TRANSLATIONS.hi[key], `Missing HI key ${key}`);
+  }
+
+  // 3. Execute setPortalQrScannerStatusDisplay and verify DOM transitions
+  const fnStart = appJs.indexOf("function setPortalQrScannerStatusDisplay(");
+  const fnEnd = appJs.indexOf("function showPortalQrValidationError(");
+  assert.ok(fnStart > 0 && fnEnd > fnStart, "Missing setPortalQrScannerStatusDisplay in app.js");
+  const fnSrc = appJs.slice(fnStart, fnEnd);
+
+  const classes = new Set(["portal-qr-status-display", "is-idle"]);
+  const reticleClasses = new Set(["portal-qr-reticle"]);
+  const attrs = {};
+  const modalAttrs = {};
+  const textSpan = { textContent: "Ready to scan" };
+  const displayEl = {
+    classList: {
+      add: (c) => classes.add(c),
+      remove: (c) => classes.delete(c),
+      contains: (c) => classes.has(c)
+    },
+    setAttribute: (k, v) => {
+      attrs[k] = v;
+    },
+    querySelector: (sel) => (sel === ".portal-qr-status-display-text" ? textSpan : null)
+  };
+  const reticleEl = {
+    classList: {
+      add: (c) => reticleClasses.add(c),
+      remove: (c) => reticleClasses.delete(c),
+      contains: (c) => reticleClasses.has(c)
+    }
+  };
+  const modalEl = {
+    setAttribute: (k, v) => {
+      modalAttrs[k] = v;
+    }
+  };
+  const mockDoc = {
+    getElementById: (id) =>
+      id === "portalQrScannerStatusDisplay"
+        ? displayEl
+        : id === "portalQrScannerReticle"
+          ? reticleEl
+          : id === "portalQrScannerModal"
+            ? modalEl
+            : null
+  };
+  const tEn = (k) => i18nMod.TRANSLATIONS.en[k] || k;
+  const setStatus = new Function("document", "t", `${fnSrc}\nreturn setPortalQrScannerStatusDisplay;`)(
+    mockDoc,
+    tEn
+  );
+
+  setStatus("processing");
+  assert.equal(textSpan.textContent, "Processing...");
+  assert.equal(attrs["data-status-state"], "processing");
+  assert.equal(classes.has("is-processing"), true);
+  assert.equal(classes.has("is-idle"), false);
+  assert.equal(reticleClasses.has("is-analyzing"), false, "Reticle must not pulse in processing state");
+
+  setStatus("analyzing");
+  assert.equal(textSpan.textContent, "Analyzing...");
+  assert.equal(attrs["data-status-state"], "analyzing");
+  assert.equal(modalAttrs["data-scanner-state"], "analyzing");
+  assert.equal(classes.has("is-analyzing"), true);
+  assert.equal(classes.has("is-processing"), false);
+  assert.equal(reticleClasses.has("is-analyzing"), true, "Reticle must enable pulsing border in analyzing state");
+
+  setStatus("found");
+  assert.equal(textSpan.textContent, "QR Found");
+  assert.equal(attrs["data-status-state"], "found");
+  assert.equal(classes.has("is-found"), true);
+  assert.equal(reticleClasses.has("is-analyzing"), false, "Reticle must stop pulsing once QR is found");
+
+  setStatus("error");
+  assert.equal(textSpan.textContent, "Scan Failed");
+  assert.equal(attrs["data-status-state"], "error");
+  assert.equal(classes.has("is-error"), true);
+  assert.equal(reticleClasses.has("is-analyzing"), false, "Reticle must stop pulsing in error state");
+
+  // 4. CSS styles for centered viewfinder overlay, status bar above reticle, and analyzing reticle border pulse exist
+  assert.ok(html.includes('class="portal-qr-status-bar"'), "HTML missing centered .portal-qr-status-bar wrapper");
+  assert.ok(html.includes('id="portalQrScannerReticle"'), "HTML missing #portalQrScannerReticle");
+  for (const selector of [
+    "#portalQrScannerModal .portal-qr-live-pane",
+    "#portalQrScannerModal .portal-qr-viewfinder",
+    "#portalQrScannerModal .portal-qr-viewfinder-overlay",
+    "#portalQrScannerModal .portal-qr-status-bar",
+    "#portalQrScannerModal .portal-qr-status-display",
+    "#portalQrScannerModal .portal-qr-status-display-text",
+    "#portalQrScannerModal .portal-qr-reticle.is-analyzing",
+    "@keyframes portalQrReticleBorderPulse",
+    ".portal-qr-status-display",
+    ".portal-qr-status-display.is-analyzing",
+    ".portal-qr-status-display.is-processing",
+    ".portal-qr-status-display.is-found",
+    ".portal-qr-status-display.is-error"
+  ]) {
+    assert.ok(css.includes(selector), `styles.css missing ${selector}`);
+  }
+});
+
+test("portalQrScannerModal enforces 2-second error cooldown / debouncing in QR detection loop to keep UI stable after errors", async () => {
+  const i18nMod = await import(pathToFileURL(path.join(webDir, "js/i18n.js")).href);
+  const appJs = fs.readFileSync(path.join(webDir, "js/app.js"), "utf8");
+
+  assert.ok(
+    appJs.includes("const PORTAL_QR_ERROR_COOLDOWN_MS = 2000;"),
+    "app.js must define 2-second (2000ms) cooldown constant"
+  );
+
+  const helperStart = appJs.indexOf("function getFriendlyQrProcessingErrorMessage(");
+  const helperEnd = appJs.indexOf("function setPortalQrConfirmPaymentState(");
+  const camStart = appJs.indexOf("function startPortalQrLiveCamera()");
+  const camEnd = appJs.indexOf("function openPortalQrScannerModal(");
+  assert.ok(helperStart > 0 && helperEnd > helperStart);
+  assert.ok(camStart > 0 && camEnd > camStart);
+
+  const makeEl = (hidden = true) => {
+    const cls = new Set(hidden ? ["hidden"] : []);
+    const attrs = {};
+    const textSpan = { textContent: "" };
+    return {
+      textContent: "",
+      innerHTML: "",
+      attrs,
+      textSpan,
+      scrollIntoView: () => {},
+      setAttribute: (k, v) => {
+        attrs[k] = v;
+      },
+      querySelector: (sel) => (sel === ".portal-qr-status-display-text" ? textSpan : null),
+      classList: {
+        add: (c) => cls.add(c),
+        remove: (c) => cls.delete(c),
+        contains: (c) => cls.has(c)
+      }
+    };
+  };
+
+  const els = {
+    portalQrPermissionNotice: makeEl(true),
+    portalQrLiveScannerPane: makeEl(false),
+    portalQrScannerVideo: makeEl(false),
+    portalQrScannerCanvas: { getContext: () => ({}) },
+    portalQrScannerReticle: makeEl(false),
+    portalQrAnalyzingIndicator: makeEl(true),
+    portalQrScannerModal: makeEl(false),
+    portalQrScannerStatus: makeEl(false),
+    portalQrScannerStatusDisplay: makeEl(false),
+    portalQrScannerError: makeEl(true)
+  };
+  let capturedCallbacks = null;
+  let detectHandlerCalls = 0;
+  let nextValidationResult = { valid: false, error: "Invalid QR" };
+  const state = { user: { uid: "u1", emailVerified: true }, portalScannedUpiPayment: null };
+  let portalQrScannerController = null;
+
+  const harness = new Function(
+    "document",
+    "t",
+    "state",
+    "portalQrScannerController",
+    "isAuthenticatedMember",
+    "setPortalQrConfirmPaymentState",
+    "showToast",
+    "createCameraQrScannerController",
+    "handleScannedQrCodeInModal",
+    `${appJs.slice(helperStart, helperEnd)}\n${appJs.slice(camStart, camEnd)}\nreturn { PORTAL_QR_ERROR_COOLDOWN_MS, startPortalQrLiveCamera, isPortalQrScannerInErrorCooldown, clearPortalQrErrorCooldown };`
+  );
+
+  const {
+    PORTAL_QR_ERROR_COOLDOWN_MS,
+    startPortalQrLiveCamera,
+    isPortalQrScannerInErrorCooldown,
+    clearPortalQrErrorCooldown
+  } = harness(
+    { getElementById: (id) => els[id] || null },
+    (k) => i18nMod.TRANSLATIONS.en[k] || k,
+    state,
+    portalQrScannerController,
+    () => true,
+    () => {},
+    () => {},
+    (opts) => {
+      capturedCallbacks = opts;
+      return { start: () => {}, stop: () => {} };
+    },
+    () => {
+      detectHandlerCalls += 1;
+      return nextValidationResult;
+    }
+  );
+
+  const html = fs.readFileSync(path.join(webDir, "index.html"), "utf8");
+  const viewfinderCloseIdx = html.indexOf('id="portalQrViewfinder"');
+  const analyzingBelowIdx = html.indexOf('id="portalQrAnalyzingIndicator"');
+  const statusBelowIdx = html.indexOf('id="portalQrScannerStatus"');
+  assert.ok(
+    viewfinderCloseIdx > 0 && analyzingBelowIdx > viewfinderCloseIdx && analyzingBelowIdx < statusBelowIdx,
+    "#portalQrAnalyzingIndicator must appear directly below the camera feed (#portalQrViewfinder)"
+  );
+
+  assert.equal(PORTAL_QR_ERROR_COOLDOWN_MS, 2000);
+  startPortalQrLiveCamera();
+  assert.ok(capturedCallbacks, "Camera scanner controller callbacks must be registered");
+  assert.equal(typeof capturedCallbacks.onScanAttempt, "function", "onScanAttempt callback must be wired");
+
+  // 0. Detection attempt immediately reveals Analyzing indicator below feed and pulses reticle border
+  capturedCallbacks.onScanAttempt();
+  assert.equal(els.portalQrAnalyzingIndicator.classList.contains("hidden"), false);
+  assert.equal(els.portalQrScannerReticle.classList.contains("is-analyzing"), true);
+  assert.equal(els.portalQrScannerStatusDisplay.attrs["data-status-state"], "analyzing");
+
+  // 1. Trigger a camera error -> starts 2-second cooldown, hides Analyzing indicator, stops reticle pulse
+  capturedCallbacks.onError("Camera frame decode error");
+  assert.equal(isPortalQrScannerInErrorCooldown(), true, "2s cooldown must be active immediately after error");
+  assert.equal(els.portalQrScannerError.textContent, "Camera frame decode error");
+  assert.equal(els.portalQrScannerStatusDisplay.attrs["data-status-state"], "error");
+  assert.equal(els.portalQrAnalyzingIndicator.classList.contains("hidden"), true);
+  assert.equal(els.portalQrScannerReticle.classList.contains("is-analyzing"), false);
+
+  // 2. Repetitive onError, onStatus, onScanAttempt, and onDetected during cooldown are debounced so UI stays stable
+  capturedCallbacks.onScanAttempt();
+  assert.equal(
+    els.portalQrScannerReticle.classList.contains("is-analyzing"),
+    false,
+    "onScanAttempt during cooldown must not override error state"
+  );
+  capturedCallbacks.onError("Second rapid error that must be ignored");
+  assert.equal(
+    els.portalQrScannerError.textContent,
+    "Camera frame decode error",
+    "Repetitive error during cooldown must not overwrite existing error message"
+  );
+  capturedCallbacks.onStatus("Point your camera at the QR code...");
+  assert.equal(
+    els.portalQrScannerStatusDisplay.attrs["data-status-state"],
+    "error",
+    "onStatus during cooldown must not clobber error feedback status display"
+  );
+  capturedCallbacks.onDetected("upi://pay?pa=9812890081@ybl");
+  assert.equal(detectHandlerCalls, 0, "onDetected must be debounced during active 2s error cooldown");
+
+  // 3. After cooldown expires, normal detection resumes and handles valid QR
+  state.portalQrErrorCooldownUntil = Date.now() - 1;
+  assert.equal(isPortalQrScannerInErrorCooldown(), false);
+  nextValidationResult = { valid: true };
+  capturedCallbacks.onDetected("upi://pay?pa=9812890081@ybl");
+  assert.equal(detectHandlerCalls, 1, "onDetected must resume after 2s cooldown expires");
+  assert.equal(els.portalQrScannerStatusDisplay.attrs["data-status-state"], "found");
+
+  // 4. Invalid QR detection also activates 2s cooldown and blocks immediate repeat
+  nextValidationResult = { valid: false, error: "Mismatch" };
+  capturedCallbacks.onDetected("upi://pay?pa=fraud@ybl");
+  assert.equal(detectHandlerCalls, 2);
+  assert.equal(isPortalQrScannerInErrorCooldown(), true);
+  capturedCallbacks.onDetected("upi://pay?pa=fraud@ybl");
+  assert.equal(detectHandlerCalls, 2, "Immediate repeat scan after invalid QR must be debounced");
+
+  clearPortalQrErrorCooldown();
+});
+
+test("portalQrScannerModal provides Flashlight toggle button and controls camera torch mode during QR scanning", async () => {
+  const scannerMod = await import(pathToFileURL(path.join(webDir, "js/qr-pay-scanner.js")).href);
+  const i18nMod = await import(pathToFileURL(path.join(webDir, "js/i18n.js")).href);
+  const html = fs.readFileSync(path.join(webDir, "index.html"), "utf8");
+  const css = fs.readFileSync(path.join(webDir, "styles.css"), "utf8");
+  const appJs = fs.readFileSync(path.join(webDir, "js/app.js"), "utf8");
+
+  // 1. HTML contains #portalQrFlashlightBtn inside #portalQrScannerModal
+  const modalIdx = html.indexOf('id="portalQrScannerModal"');
+  const flashBtnIdx = html.indexOf('id="portalQrFlashlightBtn"');
+  const retryBtnIdx = html.indexOf('id="portalQrRetryCameraBtn"');
+  assert.ok(modalIdx > 0 && flashBtnIdx > modalIdx && flashBtnIdx < retryBtnIdx);
+
+  // 2. CSS contains flashlight active and disabled styles scoped to #portalQrScannerModal
+  for (const selector of [
+    "#portalQrScannerModal .portal-qr-flashlight-btn",
+    "#portalQrScannerModal .portal-qr-flashlight-btn.is-active",
+    "#portalQrScannerModal .portal-qr-flashlight-btn:disabled"
+  ]) {
+    assert.ok(css.includes(selector), `styles.css missing ${selector}`);
+  }
+
+  // 3. EN & HI translations exist
+  for (const key of [
+    "portalScanQrFlashlightOffBtn",
+    "portalScanQrFlashlightOnBtn",
+    "portalScanQrFlashlightUnavailableTitle",
+    "portalScanQrFlashlightUnsupportedToast"
+  ]) {
+    assert.ok(i18nMod.TRANSLATIONS.en[key], `Missing EN key ${key}`);
+    assert.ok(i18nMod.TRANSLATIONS.hi[key], `Missing HI key ${key}`);
+  }
+
+  // 4. Camera scanner controller toggles hardware torch via MediaStreamTrack.applyConstraints and disables on stop
+  const appliedConstraints = [];
+  let trackStopped = false;
+  const torchStates = [];
+  const fakeTrack = {
+    kind: "video",
+    getCapabilities: () => ({ torch: true }),
+    applyConstraints: async (c) => {
+      appliedConstraints.push(c);
+    },
+    stop: () => {
+      trackStopped = true;
+    }
+  };
+  const fakeStream = {
+    getVideoTracks: () => [fakeTrack],
+    getTracks: () => [fakeTrack]
+  };
+  const controller = scannerMod.createCameraQrScannerController({
+    videoEl: { play: async () => {}, pause: () => {}, setAttribute: () => {}, videoWidth: 0, videoHeight: 0 },
+    canvasEl: { getContext: () => ({ drawImage: () => {}, getImageData: () => ({ data: new Uint8ClampedArray(4), width: 1, height: 1 }) }) },
+    getUserMedia: async () => fakeStream,
+    customDecoder: () => "",
+    onTorchChange: (st) => torchStates.push(st),
+    scanIntervalMs: 5000
+  });
+
+  const started = await controller.start();
+  assert.equal(started, true);
+  assert.equal(controller.isTorchSupported(), true);
+  assert.equal(controller.isTorchEnabled(), false);
+
+  const onRes = await controller.toggleTorch();
+  assert.equal(onRes.ok, true);
+  assert.equal(onRes.enabled, true);
+  assert.equal(controller.isTorchEnabled(), true);
+  assert.deepEqual(appliedConstraints[0], { advanced: [{ torch: true }] });
+
+  const offRes = await controller.toggleTorch();
+  assert.equal(offRes.ok, true);
+  assert.equal(offRes.enabled, false);
+  assert.equal(controller.isTorchEnabled(), false);
+  assert.deepEqual(appliedConstraints[1], { advanced: [{ torch: false }] });
+
+  // Turn back on, then stop() -> must turn torch off and stop tracks
+  await controller.setTorch(true);
+  controller.stop();
+  assert.equal(trackStopped, true);
+  assert.equal(controller.isTorchEnabled(), false);
+  assert.deepEqual(appliedConstraints[appliedConstraints.length - 1], { advanced: [{ torch: false }] });
+  assert.equal(torchStates[torchStates.length - 1].enabled, false);
+
+  // 5. Verify setPortalQrFlashlightButtonState updates UI attributes and labels cleanly
+  const fnStart = appJs.indexOf("function setPortalQrFlashlightButtonState(");
+  const fnEnd = appJs.indexOf("function setPortalQrScannerStatusDisplay(");
+  assert.ok(fnStart > 0 && fnEnd > fnStart);
+  const btnClasses = new Set(["portal-qr-flashlight-btn"]);
+  const btnAttrs = {};
+  const labelSpan = { textContent: "Flashlight" };
+  const mockBtn = {
+    disabled: true,
+    setAttribute: (k, v) => {
+      btnAttrs[k] = v;
+    },
+    removeAttribute: (k) => {
+      delete btnAttrs[k];
+    },
+    classList: {
+      toggle: (cls, force) => {
+        if (force) btnClasses.add(cls);
+        else btnClasses.delete(cls);
+      }
+    },
+    querySelector: (sel) => (sel === ".portal-qr-flashlight-label" ? labelSpan : null)
+  };
+  const setFlashUi = new Function(
+    "document",
+    "t",
+    `${appJs.slice(fnStart, fnEnd)}\nreturn setPortalQrFlashlightButtonState;`
+  )(
+    { getElementById: (id) => (id === "portalQrFlashlightBtn" ? mockBtn : null) },
+    (k) => i18nMod.TRANSLATIONS.en[k] || k
+  );
+
+  setFlashUi({ supported: true, enabled: false });
+  assert.equal(mockBtn.disabled, false);
+  assert.equal(btnAttrs["aria-pressed"], "false");
+  assert.equal(btnAttrs["data-torch-state"], "off");
+  assert.equal(labelSpan.textContent, "Flashlight");
+
+  setFlashUi({ supported: true, enabled: true });
+  assert.equal(mockBtn.disabled, false);
+  assert.equal(btnAttrs["aria-pressed"], "true");
+  assert.equal(btnAttrs["data-torch-state"], "on");
+  assert.equal(btnClasses.has("is-active"), true);
+  assert.equal(labelSpan.textContent, "Flashlight: On");
+
+  setFlashUi({ supported: false, enabled: false });
+  assert.equal(mockBtn.disabled, true);
+  assert.equal(btnAttrs["aria-disabled"], "true");
+  assert.equal(btnAttrs["data-torch-state"], "unavailable");
+  assert.equal(btnClasses.has("is-active"), false);
+  assert.equal(btnClasses.has("is-unavailable"), true);
+
+  // 6. Verify unsupported camera disables torch and late post-play capability detection enables it
+  const unsupportedTrack = {
+    kind: "video",
+    getCapabilities: () => ({ torch: false }),
+    applyConstraints: async () => {},
+    stop: () => {}
+  };
+  const unsupportedController = scannerMod.createCameraQrScannerController({
+    videoEl: { play: async () => {}, pause: () => {}, setAttribute: () => {}, videoWidth: 0, videoHeight: 0 },
+    canvasEl: { getContext: () => ({}) },
+    getUserMedia: async () => ({ getVideoTracks: () => [unsupportedTrack], getTracks: () => [unsupportedTrack] }),
+    customDecoder: () => "",
+    scanIntervalMs: 5000
+  });
+  await unsupportedController.start();
+  assert.equal(unsupportedController.isTorchSupported(), false, "Camera reporting torch: false must disable flashlight");
+  unsupportedController.stop();
+
+  let played = false;
+  const lateTorchEvents = [];
+  const lateTrack = {
+    kind: "video",
+    getCapabilities: () => (played ? { torch: true } : {}),
+    applyConstraints: async () => {},
+    stop: () => {}
+  };
+  const lateController = scannerMod.createCameraQrScannerController({
+    videoEl: {
+      play: async () => {
+        played = true;
+      },
+      pause: () => {},
+      setAttribute: () => {},
+      videoWidth: 0,
+      videoHeight: 0
+    },
+    canvasEl: { getContext: () => ({}) },
+    getUserMedia: async () => ({ getVideoTracks: () => [lateTrack], getTracks: () => [lateTrack] }),
+    customDecoder: () => "",
+    onTorchChange: (st) => lateTorchEvents.push(st),
+    scanIntervalMs: 5000
+  });
+  await lateController.start();
+  assert.equal(lateController.isTorchSupported(), true, "Torch support populated after video.play() must be detected");
+  assert.equal(lateTorchEvents[lateTorchEvents.length - 1].supported, true);
+  lateController.stop();
+});
+
+test("portalQrScannerModal stops camera feed automatically on valid QR, displays success state UI, and centers .portal-qr-live-pane with column Flexbox", async () => {
+  const payMod = await import(pathToFileURL(path.join(webDir, "js/payment-system.js")).href);
+  const scannerMod = await import(pathToFileURL(path.join(webDir, "js/qr-pay-scanner.js")).href);
+  const i18nMod = await import(pathToFileURL(path.join(webDir, "js/i18n.js")).href);
+  const html = fs.readFileSync(path.join(webDir, "index.html"), "utf8");
+  const css = fs.readFileSync(path.join(webDir, "styles.css"), "utf8");
+  const appJs = fs.readFileSync(path.join(webDir, "js/app.js"), "utf8");
+
+  // 1. Verify .portal-qr-live-pane applies column-directed Flexbox centering in both scoped and base rules
+  const scopedLivePaneRule = css.match(/#portalQrScannerModal\s+\.portal-qr-live-pane\s*\{[^}]+\}/);
+  const baseLivePaneRule = css.match(/\n\.portal-qr-live-pane\s*\{[^}]+\}/);
+  assert.ok(scopedLivePaneRule, "Missing #portalQrScannerModal .portal-qr-live-pane CSS rule");
+  assert.ok(baseLivePaneRule, "Missing base .portal-qr-live-pane CSS rule");
+  for (const ruleText of [scopedLivePaneRule[0], baseLivePaneRule[0]]) {
+    assert.match(ruleText, /display:\s*flex;/);
+    assert.match(ruleText, /flex-direction:\s*column;/);
+    assert.match(ruleText, /align-items:\s*center;/);
+    assert.match(ruleText, /justify-content:\s*center;/);
+  }
+
+  // 2. Verify #portalQrSuccessState exists in HTML and styles.css
+  assert.ok(html.includes('id="portalQrSuccessState"'), "Missing #portalQrSuccessState in index.html");
+  assert.ok(html.includes('id="portalQrScanAgainBtn"'), "Missing #portalQrScanAgainBtn in index.html");
+  assert.ok(css.includes("#portalQrScannerModal .portal-qr-success-state"), "Missing success state CSS");
+
+  // 3. Execute handleScannedQrCodeInModal and verify camera tracks + controller stop and success UI activates
+  const startIdx = appJs.indexOf("function validateScannedOfficialStudioUpiQr");
+  const endIdx = appJs.indexOf("function applyScannedUpiPaymentDetails", startIdx);
+  assert.ok(startIdx > 0 && endIdx > startIdx);
+  const src = appJs.slice(startIdx, endIdx);
+
+  const makeEl = (hidden = false) => {
+    const cls = new Set(hidden ? ["hidden"] : []);
+    const attrs = {};
+    return {
+      textContent: "",
+      innerHTML: "",
+      disabled: false,
+      attrs,
+      classList: {
+        add: (c) => cls.add(c),
+        remove: (c) => cls.delete(c),
+        contains: (c) => cls.has(c)
+      },
+      setAttribute: (k, v) => {
+        attrs[k] = String(v);
+      },
+      focus: () => {}
+    };
+  };
+
+  let controllerStopped = false;
+  let trackStopped = false;
+  let videoPaused = false;
+  const fakeVideo = {
+    srcObject: {
+      getTracks: () => [
+        {
+          stop: () => {
+            trackStopped = true;
+          }
+        }
+      ]
+    },
+    pause: () => {
+      videoPaused = true;
+    }
+  };
+  const els = {
+    portalQrScannerModal: makeEl(false),
+    portalQrLiveScannerPane: makeEl(false),
+    portalQrSuccessState: makeEl(true),
+    portalQrSuccessMeta: makeEl(false),
+    portalQrScannerVideo: fakeVideo,
+    portalQrConfirmPaymentBtn: makeEl(false),
+    portalQrVerifiedSummary: makeEl(true),
+    portalQrScannerError: makeEl(true),
+    portalQrScannerStatus: makeEl(false),
+    portalQrScannerStatusDisplay: makeEl(false)
+  };
+  let controllerRef = {
+    stop: () => {
+      controllerStopped = true;
+    }
+  };
+  const fakeState = { portalScannedUpiPayment: null, portalPendingScannedQr: null, user: { uid: "u1" } };
+
+  const runner = new Function(
+    "OFFICIAL_STUDIO_UPI_ID",
+    "parseUpiPaymentQrDetails",
+    "document",
+    "state",
+    "showToast",
+    "t",
+    "portalQrScannerController",
+    `${src}\nreturn { handleScannedQrCodeInModal, getController: () => portalQrScannerController };`
+  );
+  const { handleScannedQrCodeInModal, getController } = runner(
+    payMod.OFFICIAL_STUDIO_UPI_ID,
+    scannerMod.parseUpiPaymentQrDetails,
+    { getElementById: (id) => els[id] || null },
+    fakeState,
+    () => {},
+    (k) => i18nMod.TRANSLATIONS.en[k] || k,
+    controllerRef
+  );
+
+  const res = handleScannedQrCodeInModal("upi://pay?pa=9812890081@ybl&pn=STAR%20ARTIST%20STUDIO&am=2500&cu=INR");
+  assert.equal(res.valid, true);
+  assert.equal(controllerStopped, true, "Camera controller must stop immediately on valid QR");
+  assert.equal(getController(), null, "Camera controller reference must be cleared");
+  assert.equal(trackStopped, true, "Active video MediaStreamTrack must be stopped");
+  assert.equal(videoPaused, true, "Video element must be paused");
+  assert.equal(fakeVideo.srcObject, null, "Video srcObject must be detached");
+  assert.equal(els.portalQrLiveScannerPane.classList.contains("hidden"), true, "Live scanner pane must hide on success");
+  assert.equal(els.portalQrSuccessState.classList.contains("hidden"), false, "Success state UI must become visible");
+  assert.equal(els.portalQrSuccessState.attrs["data-success-active"], "true");
+  assert.equal(els.portalQrScannerModal.classList.contains("is-success-state"), true);
+  assert.match(els.portalQrSuccessMeta.innerHTML, /9812890081@ybl/);
+  assert.match(els.portalQrSuccessMeta.innerHTML, /2,500/);
+});
+
+
+
+
+
+
 
 
 

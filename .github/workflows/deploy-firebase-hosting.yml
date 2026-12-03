@@ -60,3 +60,62 @@ jobs:
           firebaseServiceAccount: '${{ secrets.FIREBASE_SERVICE_ACCOUNT_GEN_LANG_CLIENT_0548683163 }}'
           channelId: live
           projectId: gen-lang-client-0548683163
+
+      - name: Deploy Firestore Security Rules
+        if: steps.check_firebase_secret.outputs.configured == 'true'
+        env:
+          CI: "true"
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_GEN_LANG_CLIENT_0548683163 }}
+          FIREBASE_PROJECT_ID: gen-lang-client-0548683163
+          FIRESTORE_DATABASE_ID: ai-studio-android-stararti-4ffde0d6-02fd-4194-8e31-3359a6b9588b
+        run: |
+          set -euo pipefail
+          node -e '
+            const fs = require("fs");
+            const cfg = JSON.parse(fs.readFileSync("firebase.json", "utf8"));
+            const rc = JSON.parse(fs.readFileSync(".firebaserc", "utf8"));
+            const dbId = process.env.FIRESTORE_DATABASE_ID;
+            const projId = process.env.FIREBASE_PROJECT_ID;
+            if (rc?.projects?.default !== projId) {
+              throw new Error(`.firebaserc default project mismatch: expected ${projId}`);
+            }
+            const entries = Array.isArray(cfg.firestore) ? cfg.firestore : (cfg.firestore ? [cfg.firestore] : []);
+            const target = entries.find((e) => e && e.database === dbId && e.rules === "firestore.rules");
+            if (!target) {
+              throw new Error(`firebase.json is missing firestore rules mapping for database ${dbId}`);
+            }
+            if (!fs.existsSync("firestore.rules")) {
+              throw new Error("firestore.rules file not found");
+            }
+          '
+          SA_FILE="${RUNNER_TEMP}/firebase-service-account.json"
+          trap 'rm -f "$SA_FILE"' EXIT
+          umask 077
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$SA_FILE"
+          node -e '
+            const fs = require("fs");
+            let parsed;
+            try {
+              parsed = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+            } catch {
+              console.error("::error::Secret FIREBASE_SERVICE_ACCOUNT_GEN_LANG_CLIENT_0548683163 is not valid Service Account JSON.");
+              process.exit(1);
+            }
+            if (!parsed || typeof parsed.client_email !== "string" || typeof parsed.private_key !== "string") {
+              console.error("::error::Secret FIREBASE_SERVICE_ACCOUNT_GEN_LANG_CLIENT_0548683163 is missing required service account fields.");
+              process.exit(1);
+            }
+            if (parsed.project_id && parsed.project_id !== process.env.FIREBASE_PROJECT_ID) {
+              console.error(`::error::Service Account project_id (${parsed.project_id}) does not match target project ${process.env.FIREBASE_PROJECT_ID}.`);
+              process.exit(1);
+            }
+          ' "$SA_FILE"
+          export GOOGLE_APPLICATION_CREDENTIALS="$SA_FILE"
+          if ! npx --yes firebase-tools@13 deploy \
+            --only firestore:rules \
+            --project "$FIREBASE_PROJECT_ID" \
+            --non-interactive; then
+            echo "::error::Firestore Security Rules deployment failed for project ${FIREBASE_PROJECT_ID} (database: ${FIRESTORE_DATABASE_ID}). If this failed with HTTP 403 / permission denied, grant the 'Firebase Rules Admin' (roles/firebaserules.admin) IAM role to the service account stored in GitHub secret FIREBASE_SERVICE_ACCOUNT_GEN_LANG_CLIENT_0548683163."
+            exit 1
+          fi
+

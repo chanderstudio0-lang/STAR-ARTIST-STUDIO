@@ -443,7 +443,12 @@ export function renderCustomerPortalHtml({
   publicModels = [],
   activePaymentForm = "model",
   scannedUpiPayment = null,
+  recentUtrSuccess = null,
   paymentHistoryFilter = "all",
+  paymentHistoryDatePreset = "all",
+  paymentHistoryStartDate = "",
+  paymentHistoryEndDate = "",
+  paymentHistoryNow = undefined,
   isPaymentHistoryLoading = false,
   paymentHistoryError = "",
   activeTab = "my-catalog",
@@ -817,6 +822,7 @@ export function renderCustomerPortalHtml({
           currentUserName: safeProfile?.displayName || user?.displayName || "",
           activePaymentForm,
           scannedUpiPanelHtml,
+          recentUtrSuccess,
           lang,
           t,
           escapeHtml
@@ -829,6 +835,10 @@ export function renderCustomerPortalHtml({
           payments: ownPayments,
           currentUserUid: uid,
           statusFilter: paymentHistoryFilter,
+          datePreset: paymentHistoryDatePreset,
+          startDate: paymentHistoryStartDate,
+          endDate: paymentHistoryEndDate,
+          now: paymentHistoryNow,
           isLoading: isPaymentHistoryLoading,
           errorMessage: paymentHistoryError,
           lang,
@@ -866,9 +876,18 @@ export function renderCustomerPortalHtml({
       </div>
       <div class="portal-quick-pay-action">
         <button
+          id="portalPayNowBtn"
+          type="button"
+          class="btn-gold portal-pay-now-btn"
+          data-open-pay-now-modal="true"
+        >
+          <span aria-hidden="true">💳</span>
+          <span>${escapeHtml(t("portalPayNowBtn"))}</span>
+        </button>
+        <button
           id="portalScanQrToPayBtn"
           type="button"
-          class="btn-gold portal-scan-qr-btn"
+          class="btn-outline portal-scan-qr-btn"
           data-open-portal-qr-scanner="true"
         >
           <span aria-hidden="true">📷</span>
