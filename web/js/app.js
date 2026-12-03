@@ -40,6 +40,10 @@ import {
   renderTermsConditionsHtml
 } from "./legal-pages.js";
 import {
+  filterFooterSupportItems,
+  renderFooterSupportResultsHtml
+} from "./footer-search.js";
+import {
   mountModelGrowthChart,
   unmountModelGrowthChart
 } from "./admin-model-growth.js";
@@ -553,6 +557,98 @@ function renderLegalPages() {
   }
 }
 
+function renderFooterSupportSearch() {
+  const inputEl = document.getElementById("footerSupportSearchInput");
+  const resultsEl = document.getElementById("footerSupportSearchResults");
+  const metaEl = document.getElementById("footerSupportSearchMeta");
+  const clearBtn = document.getElementById("footerSupportSearchClearBtn");
+  if (!resultsEl) return;
+
+  const query = String(inputEl?.value || "").trim();
+  const matches = filterFooterSupportItems(query, state.lang);
+  resultsEl.innerHTML = renderFooterSupportResultsHtml(matches, {
+    lang: state.lang,
+    query
+  });
+
+  if (clearBtn) {
+    clearBtn.classList.toggle("hidden", query.length === 0);
+  }
+  if (metaEl) {
+    metaEl.textContent = query
+      ? `${t("footerSearchMatchesPrefix")} ${matches.length}`
+      : t("footerSearchQuickHint");
+  }
+
+  document.querySelectorAll("[data-footer-search-chip]").forEach((chip) => {
+    const chipVal = String(chip.getAttribute("data-footer-search-chip") || "").toLowerCase();
+    const isSelected = query.length > 0 && query.toLowerCase() === chipVal;
+    chip.classList.toggle("active", isSelected);
+    chip.setAttribute("aria-pressed", isSelected ? "true" : "false");
+  });
+}
+
+function initFooterSupportSearch() {
+  const inputEl = document.getElementById("footerSupportSearchInput");
+  const clearBtn = document.getElementById("footerSupportSearchClearBtn");
+  const sectionEl = document.getElementById("footerSupportSearchSection");
+  if (!sectionEl || sectionEl.dataset.bound === "true") {
+    renderFooterSupportSearch();
+    return;
+  }
+  sectionEl.dataset.bound = "true";
+
+  inputEl?.addEventListener("input", () => {
+    renderFooterSupportSearch();
+  });
+
+  clearBtn?.addEventListener("click", () => {
+    if (inputEl) {
+      inputEl.value = "";
+      inputEl.focus();
+    }
+    renderFooterSupportSearch();
+  });
+
+  sectionEl.addEventListener("click", (e) => {
+    const chip = e.target.closest("[data-footer-search-chip]");
+    if (chip && inputEl) {
+      const chipQuery = chip.getAttribute("data-footer-search-chip") || "";
+      const isSame = inputEl.value.trim().toLowerCase() === chipQuery.toLowerCase();
+      inputEl.value = isSame ? "" : chipQuery;
+      renderFooterSupportSearch();
+      inputEl.focus();
+      return;
+    }
+    const resetBtn = e.target.closest("[data-footer-search-reset]");
+    if (resetBtn && inputEl) {
+      inputEl.value = "";
+      renderFooterSupportSearch();
+      inputEl.focus();
+      return;
+    }
+    const sectionLink = e.target.closest("[data-footer-section-id]");
+    if (sectionLink) {
+      const targetSectionId = sectionLink.getAttribute("data-footer-section-id");
+      if (targetSectionId) {
+        setTimeout(() => {
+          const targetEl = document.getElementById(targetSectionId);
+          if (!targetEl) return;
+          targetEl.scrollIntoView({ behavior: "smooth", block: "center" });
+          targetEl.classList.remove("footer-search-target-highlight");
+          void targetEl.offsetWidth;
+          targetEl.classList.add("footer-search-target-highlight");
+          setTimeout(() => {
+            targetEl.classList.remove("footer-search-target-highlight");
+          }, 2200);
+        }, 90);
+      }
+    }
+  });
+
+  renderFooterSupportSearch();
+}
+
 function applyTranslations() {
   document.documentElement.lang = state.lang;
   document.querySelectorAll("[data-i18n]").forEach((el) => {
@@ -574,6 +670,7 @@ function applyTranslations() {
     btn.setAttribute("aria-pressed", isCurrent ? "true" : "false");
   });
   renderLegalPages();
+  renderFooterSupportSearch();
   const searchInput = document.getElementById("catalogSearchInput");
   if (searchInput) searchInput.placeholder = t("catalogSearchPlaceholder");
 
@@ -5627,6 +5724,8 @@ function wireEvents() {
     showToast(t("newsletterThankYouHeading"));
   });
 
+  initFooterSupportSearch();
+
   document.getElementById("bookingService")?.addEventListener("change", () => {
     renderBookingWeddingSummary();
   });
@@ -9370,7 +9469,7 @@ function startPortalQrLiveCamera() {
     hasVideoEl: Boolean(videoEl),
     hasCanvasEl: Boolean(canvasEl),
     canvas2dSupported,
-    hasMediaDevices: Boolean(navigator?.mediaDevices?.getUserMedia),
+    hasMediaDevices: typeof navigator !== "undefined" && Boolean(navigator?.mediaDevices?.getUserMedia),
     hasBarcodeDetector: typeof globalThis !== "undefined" && typeof globalThis.BarcodeDetector === "function",
     authenticated: isAuthenticatedMember(state.user),
     emailVerified: Boolean(state.user?.emailVerified)

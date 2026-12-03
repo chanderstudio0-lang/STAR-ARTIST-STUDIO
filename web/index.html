@@ -172,6 +172,7 @@
           <span id="desktopChatUnreadBadge" class="chat-unread-pill hidden">0</span>
         </button>
         <button class="nav-pill" data-route="gallery" data-i18n="navGallery">Gallery</button>
+        <button id="desktopAboutNavBtn" class="nav-pill" type="button" data-route="about" data-i18n="navAbout">About Us</button>
         <button class="nav-pill hidden" id="desktopAdminNavBtn" data-route="admin" data-i18n="navAdmin" hidden aria-hidden="true">Admin</button>
       </nav>
 
@@ -181,6 +182,13 @@
           <span data-i18n="installBtn">Install App</span>
         </button>
         <button id="authActionBtn" class="btn-gold" type="button" style="min-height: 44px; padding: 8px 14px;" data-i18n="signInBtn">Sign In</button>
+      </div>
+
+      <div class="topbar-about-row" aria-label="Studio About Navigation">
+        <a id="headerAboutUsLink" href="#about" class="nav-pill topbar-about-link" data-route="about">
+          <span class="topbar-about-icon" aria-hidden="true">ⓘ</span>
+          <span data-i18n="navAbout">About Us</span>
+        </a>
       </div>
     </div>
   </header>
@@ -1846,6 +1854,50 @@
             </div>
           </form>
         </div>
+      </section>
+
+      <section id="footerSupportSearchSection" class="studio-card footer-search-card" aria-labelledby="footerSearchHeading">
+        <div class="footer-search-header">
+          <div>
+            <span class="eyebrow" data-i18n="footerSearchEyebrow">QUICK CONTACT &amp; SUPPORT FINDER</span>
+            <h3 id="footerSearchHeading" class="footer-search-heading" data-i18n="footerSearchHeading">Find Contact Methods &amp; Support Links</h3>
+          </div>
+          <div class="footer-search-chips" role="group" aria-label="Quick support topics">
+            <button type="button" class="chip-btn footer-search-chip" data-footer-search-chip="call" data-i18n="footerSearchChipCall">Call</button>
+            <button type="button" class="chip-btn footer-search-chip" data-footer-search-chip="whatsapp" data-i18n="footerSearchChipWhatsapp">WhatsApp</button>
+            <button type="button" class="chip-btn footer-search-chip" data-footer-search-chip="email" data-i18n="footerSearchChipEmail">Email</button>
+            <button type="button" class="chip-btn footer-search-chip" data-footer-search-chip="maps" data-i18n="footerSearchChipMaps">Maps</button>
+            <button type="button" class="chip-btn footer-search-chip" data-footer-search-chip="policy" data-i18n="footerSearchChipPolicies">Policies</button>
+          </div>
+        </div>
+
+        <div class="footer-search-input-row" role="search" aria-label="Search footer contact methods and support links">
+          <label for="footerSupportSearchInput" class="footer-search-sr-label" data-i18n="footerSearchHeading">Find Contact Methods &amp; Support Links</label>
+          <span class="footer-search-icon" aria-hidden="true">🔍</span>
+          <input
+            id="footerSupportSearchInput"
+            type="search"
+            class="input footer-search-input"
+            autocomplete="off"
+            placeholder="Search phone, WhatsApp, email, maps, policies, booking..."
+            data-i18n-placeholder="footerSearchPlaceholder"
+            aria-controls="footerSupportSearchResults"
+          />
+          <button
+            id="footerSupportSearchClearBtn"
+            type="button"
+            class="btn-outline btn-sm footer-search-clear-btn hidden"
+            data-i18n="footerSearchClearBtn"
+          >
+            Clear
+          </button>
+        </div>
+
+        <p id="footerSupportSearchMeta" class="footer-search-meta" role="status" aria-live="polite" data-i18n="footerSearchQuickHint">
+          Showing direct studio contact options — type above to search all support &amp; policy links.
+        </p>
+
+        <div id="footerSupportSearchResults" class="footer-search-results" role="region" aria-live="polite" aria-label="Matching contact and support links"></div>
       </section>
 
       <div class="footer-meta-bar">

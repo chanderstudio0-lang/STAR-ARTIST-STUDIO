@@ -1,4 +1,4 @@
-const CACHE_VERSION = "star-artist-pwa-v71";
+const CACHE_VERSION = "star-artist-pwa-v74";
 const SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const MEDIA_CACHE = `${CACHE_VERSION}-media`;
 
@@ -38,6 +38,7 @@ const APP_SHELL_URLS = [
   "/js/data.js",
   "/js/exif-reader.js",
   "/js/firebase.js",
+  "/js/footer-search.js",
   "/js/gallery-share.js",
   "/js/i18n.js",
   "/js/image-editor.js",

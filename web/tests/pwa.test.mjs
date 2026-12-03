@@ -10889,6 +10889,227 @@ test("portalQrScannerModal stops camera feed automatically on valid QR, displays
   assert.match(els.portalQrSuccessMeta.innerHTML, /2,500/);
 });
 
+test("Separate About Us link is clearly visible in STAR ARTIST STUDIO header (before & after sign-in), desktop nav, and footer without altering bottom navigation", async () => {
+  const i18nMod = await import(pathToFileURL(path.join(webDir, "js/i18n.js")).href);
+  const authGate = await import(pathToFileURL(path.join(webDir, "js/auth-gate.js")).href);
+  const html = fs.readFileSync(path.join(webDir, "index.html"), "utf8");
+  const css = fs.readFileSync(path.join(webDir, "styles.css"), "utf8");
+
+  // 1. Desktop main navigation includes a separate About Us button
+  const desktopNavMatch = html.match(/<nav class="desktop-nav"[\s\S]*?<\/nav>/);
+  assert.ok(desktopNavMatch, "index.html must include <nav class=\"desktop-nav\">");
+  const desktopNavHtml = desktopNavMatch[0];
+  assert.ok(
+    desktopNavHtml.includes('id="desktopAboutNavBtn"') &&
+      desktopNavHtml.includes('data-route="about"') &&
+      desktopNavHtml.includes('data-i18n="navAbout"'),
+    "Desktop main navigation must contain a separate About Us button (#desktopAboutNavBtn -> data-route=\"about\")"
+  );
+  assert.equal(desktopNavHtml.includes('data-route="privacy"'), false, "About Us must not be combined with Privacy Policy");
+  assert.equal(desktopNavHtml.includes('data-route="terms"'), false, "About Us must not be combined with Terms & Conditions");
+
+  // 2. Sticky header exposes a clearly visible About Us link on mobile BEFORE & AFTER sign-in (NOT restricted to signed-out-only)
+  const headerMatch = html.match(/<header class="topbar">[\s\S]*?<\/header>/);
+  assert.ok(headerMatch, "index.html must include <header class=\"topbar\">");
+  const headerHtml = headerMatch[0];
+  assert.ok(
+    headerHtml.includes('id="headerAboutUsLink"') &&
+      headerHtml.includes('href="#about"') &&
+      headerHtml.includes('data-route="about"') &&
+      headerHtml.includes('data-i18n="navAbout"'),
+    "Header must include a separate visible #headerAboutUsLink targeting #about"
+  );
+  assert.equal(
+    headerHtml.includes("public-info-signed-out-only"),
+    false,
+    "Header About Us link must remain visible BOTH before and after sign-in on mobile"
+  );
+
+  // 3. Existing mobile bottom navigation remains completely unchanged
+  const bottomNavMatch = html.match(/<nav class="bottom-nav"[\s\S]*?<\/nav>/);
+  assert.ok(bottomNavMatch, "index.html must include <nav class=\"bottom-nav\">");
+  const bottomNavHtml = bottomNavMatch[0];
+  assert.equal(
+    bottomNavHtml.includes('data-route="about"'),
+    false,
+    "Existing mobile bottom navigation must remain unchanged (no About Us button added to bottom-nav)"
+  );
+
+  // 4. Footer retains separate links for About Us, Privacy Policy, and Terms & Conditions
+  const footerMatch = html.match(/<footer id="siteFooter"[\s\S]*?<\/footer>/);
+  assert.ok(footerMatch, "index.html must include #siteFooter");
+  const footerHtml = footerMatch[0];
+  assert.ok(footerHtml.includes('<a id="footerAboutUsLink" href="#about" data-route="about" data-i18n="navAbout">About Us</a>'));
+  assert.ok(footerHtml.includes('<a id="footerPrivacyLink" href="#privacy" data-route="privacy" data-i18n="navPrivacy">Privacy Policy</a>'));
+  assert.ok(footerHtml.includes('<a id="footerTermsLink" href="#terms" data-route="terms" data-i18n="navTerms">Terms &amp; Conditions</a>'));
+
+  // 5. About Us, Privacy Policy, and Terms & Conditions remain separate dedicated sections
+  assert.ok(html.includes('<section id="view-about"'));
+  assert.ok(html.includes('<section id="view-privacy"'));
+  assert.ok(html.includes('<section id="view-terms"'));
+
+  // 6. Bilingual Hindi & English translations for link and page exist
+  assert.equal(i18nMod.TRANSLATIONS.en.navAbout, "About Us");
+  assert.equal(i18nMod.TRANSLATIONS.hi.navAbout, "हमारे बारे में");
+
+  // 7. Route works both before sign-in and after sign-in while keeping protected routes locked
+  const preSignInAbout = authGate.resolveAuthenticatedAccess({
+    requestedRoute: "about",
+    hash: "#about",
+    user: null,
+    isAdmin: false
+  });
+  assert.equal(preSignInAbout.route, "about");
+  assert.equal(preSignInAbout.redirectedToAuth, false);
+  assert.equal(preSignInAbout.isPublicInfoRoute, true);
+
+  const postSignInAbout = authGate.resolveAuthenticatedAccess({
+    requestedRoute: "about",
+    hash: "#about",
+    user: { uid: "member-1", email: "client@example.com", emailVerified: true },
+    isAdmin: false
+  });
+  assert.equal(postSignInAbout.route, "about");
+  assert.equal(postSignInAbout.authenticated, true);
+  assert.equal(postSignInAbout.redirectedToAuth, false);
+
+  // 8. Responsive black-and-gold header CSS ensures zero mobile clipping and unchanged bottom-nav gate CSS
+  assert.ok(css.includes(".topbar-about-row"), "styles.css must define .topbar-about-row");
+  assert.ok(css.includes(".topbar-about-link"), "styles.css must style .topbar-about-link");
+  assert.ok(
+    css.includes("body.auth-gate-active .bottom-nav-btn[data-route] {"),
+    "Existing bottom-nav auth-gate CSS must remain unchanged"
+  );
+});
+
+test("Footer includes bilingual Contact & Support Search Bar to quickly find phone, WhatsApp, email, maps, policies & support links", async () => {
+  const footerSearch = await import(pathToFileURL(path.join(webDir, "js/footer-search.js")).href);
+  const i18nMod = await import(pathToFileURL(path.join(webDir, "js/i18n.js")).href);
+  const html = fs.readFileSync(path.join(webDir, "index.html"), "utf8");
+  const css = fs.readFileSync(path.join(webDir, "styles.css"), "utf8");
+  const appJs = fs.readFileSync(path.join(webDir, "js/app.js"), "utf8");
+  const swJs = fs.readFileSync(path.join(webDir, "sw.js"), "utf8");
+
+  // 1. Default empty query returns the 4 featured direct contact methods
+  const defaults = footerSearch.filterFooterSupportItems("", "en");
+  assert.equal(defaults.length, 4);
+  assert.deepEqual(
+    defaults.map((i) => i.id),
+    ["call-studio", "whatsapp-desk", "official-email", "studio-maps"]
+  );
+
+  // 2. Filtering finds exact contact methods and support/policy links in English and Hindi
+  const waMatches = footerSearch.filterFooterSupportItems("whatsapp", "en");
+  assert.ok(waMatches.some((i) => i.id === "whatsapp-desk" && i.href === "https://wa.me/919541024098"));
+
+  const phoneMatches = footerSearch.filterFooterSupportItems("9812890081", "en");
+  assert.ok(phoneMatches.some((i) => i.id === "call-studio" && i.href === "tel:+919812890081"));
+
+  const emailMatches = footerSearch.filterFooterSupportItems("chanderstudio0", "en");
+  assert.ok(emailMatches.some((i) => i.id === "official-email" && i.href === "mailto:chanderstudio0@gmail.com"));
+
+  const policyMatches = footerSearch.filterFooterSupportItems("refund", "en");
+  assert.ok(policyMatches.some((i) => i.id === "terms-conditions" && i.route === "terms"));
+
+  const hindiPrivacyMatches = footerSearch.filterFooterSupportItems("गोपनीयता", "hi");
+  assert.ok(hindiPrivacyMatches.some((i) => i.id === "privacy-policy" && i.route === "privacy"));
+
+  // 3. Empty match state renders safe escaped feedback with reset button
+  const emptyHtml = footerSearch.renderFooterSupportResultsHtml([], { lang: "en", query: "<script>alert(1)</script>" });
+  assert.ok(emptyHtml.includes('id="footerSupportSearchEmpty"'));
+  assert.ok(emptyHtml.includes('data-footer-search-reset="true"'));
+  assert.equal(emptyHtml.includes("<script>"), false, "Search query must be HTML-escaped in empty state");
+
+  // 4. Footer HTML markup, CSS styling, SW precache, bilingual keys, and app.js wiring exist
+  const footerMatch = html.match(/<footer id="siteFooter"[\s\S]*?<\/footer>/);
+  assert.ok(footerMatch, "index.html must include #siteFooter");
+  const footerHtml = footerMatch[0];
+  for (const marker of [
+    'id="footerSupportSearchSection"',
+    'id="footerSupportSearchInput"',
+    'id="footerSupportSearchClearBtn"',
+    'id="footerSupportSearchMeta"',
+    'id="footerSupportSearchResults"',
+    'data-footer-search-chip="whatsapp"',
+    'data-footer-search-chip="policy"'
+  ]) {
+    assert.ok(footerHtml.includes(marker), `Footer missing search bar element: ${marker}`);
+  }
+
+  for (const key of [
+    "footerSearchEyebrow",
+    "footerSearchHeading",
+    "footerSearchPlaceholder",
+    "footerSearchClearBtn",
+    "footerSearchQuickHint",
+    "footerSearchMatchesPrefix"
+  ]) {
+    assert.ok(i18nMod.TRANSLATIONS.en[key], `Missing EN i18n key: ${key}`);
+    assert.ok(i18nMod.TRANSLATIONS.hi[key], `Missing HI i18n key: ${key}`);
+  }
+
+  assert.ok(css.includes(".footer-search-card") && css.includes(".footer-search-item"), "styles.css must style footer search bar");
+  assert.ok(swJs.includes('"/js/footer-search.js"'), "sw.js must precache /js/footer-search.js");
+  assert.ok(appJs.includes("initFooterSupportSearch();") && appJs.includes("renderFooterSupportSearch();"), "app.js must initialize and re-render footer search");
+});
+
+test("Footer search indexes and surfaces bilingual content sections from About Us, Privacy Policy, and Terms & Conditions with section deep-linking", async () => {
+  const footerSearch = await import(pathToFileURL(path.join(webDir, "js/footer-search.js")).href);
+  const appJs = fs.readFileSync(path.join(webDir, "js/app.js"), "utf8");
+  const css = fs.readFileSync(path.join(webDir, "styles.css"), "utf8");
+
+  // 1. Dynamic index covers all three dedicated pages (about, privacy, terms)
+  const indexedSources = new Set(footerSearch.FOOTER_PAGE_CONTENT_ITEMS.map((item) => item.sourcePage));
+  assert.equal(indexedSources.has("about"), true, "Footer search must index About Us sections");
+  assert.equal(indexedSources.has("privacy"), true, "Footer search must index Privacy Policy sections");
+  assert.equal(indexedSources.has("terms"), true, "Footer search must index Terms & Conditions sections");
+
+  // 2. Searching specific About Us content surfaces exact About Us section & anchor
+  const aboutDroneMatches = footerSearch.filterFooterSupportItems("drone", "en");
+  const aboutSvcMatch = aboutDroneMatches.find((m) => m.route === "about" && m.sectionId === "aboutServicesGrid");
+  assert.ok(aboutSvcMatch, "Searching 'drone' must surface About Us signature services section (#aboutServicesGrid)");
+  assert.ok(aboutSvcMatch.matchedSnippet.toLowerCase().includes("drone"));
+
+  // 3. Searching specific Privacy Policy content (EN & HI) surfaces exact clause & anchor
+  const privacyPinMatches = footerSearch.filterFooterSupportItems("UPI PIN", "en");
+  const privacyUpiMatch = privacyPinMatches.find((m) => m.route === "privacy" && m.sectionId === "privacy-upi-payments");
+  assert.ok(privacyUpiMatch, "Searching 'UPI PIN' must surface Privacy Policy UPI section (#privacy-upi-payments)");
+
+  const privacyChatHiMatches = footerSearch.filterFooterSupportItems("प्राइवेट चैट", "hi");
+  const privacyChatHiMatch = privacyChatHiMatches.find((m) => m.route === "privacy" && m.sectionId === "privacy-account-isolation");
+  assert.ok(privacyChatHiMatch, "Searching Hindi 'प्राइवेट चैट' must surface Privacy Policy account isolation section");
+
+  // 4. Searching specific Terms & Conditions content (General, Wedding Storage, Cancellation/Refund) surfaces exact clauses
+  const doubleBookingMatches = footerSearch.filterFooterSupportItems("double-booking", "en");
+  assert.ok(
+    doubleBookingMatches.some((m) => m.route === "terms" && m.sectionId === "terms-booking-confirmation"),
+    "Searching 'double-booking' must surface Terms booking confirmation clause"
+  );
+
+  const weddingStorageMatches = footerSearch.filterFooterSupportItems("wedding storage", "en");
+  assert.ok(
+    weddingStorageMatches.some((m) => m.route === "terms" && m.sectionId && m.sectionId.startsWith("wedding-storage-")),
+    "Searching 'wedding storage' must surface Wedding Data Storage Policy clauses"
+  );
+
+  const hindiRefundMatches = footerSearch.filterFooterSupportItems("रद्दीकरण", "hi");
+  assert.ok(
+    hindiRefundMatches.some((m) => m.route === "terms" && m.sectionId),
+    "Searching Hindi 'रद्दीकरण' must surface Cancellation & Refund Policy clauses"
+  );
+
+  // 5. Rendered HTML includes data-route + data-footer-section-id and app.js + styles.css wire highlight/scroll
+  const renderedHtml = footerSearch.renderFooterSupportResultsHtml([privacyUpiMatch], { lang: "en", query: "UPI PIN" });
+  assert.ok(renderedHtml.includes('data-route="privacy"'));
+  assert.ok(renderedHtml.includes('data-footer-section-id="privacy-upi-payments"'));
+  assert.ok(renderedHtml.includes("is-page-match"));
+  assert.ok(appJs.includes("[data-footer-section-id]") && appJs.includes("footer-search-target-highlight"));
+  assert.ok(css.includes(".footer-search-target-highlight"));
+});
+
+
+
+
 
 
 
