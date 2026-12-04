@@ -1723,6 +1723,113 @@
         </article>
       </div>
 
+      <!-- ADDITIONAL TERMS & CONDITIONS (WEDDING DATA STORAGE, CANCELLATION & REFUND POLICY) -->
+      <article
+        id="aboutAdditionalTermsSection"
+        class="studio-card about-additional-terms-card"
+        aria-labelledby="aboutAdditionalTermsHeading"
+      >
+        <div class="about-additional-terms-head">
+          <h3 id="aboutAdditionalTermsHeading" class="about-additional-terms-title" data-i18n="aboutAddTermsHeading">
+            Additional Terms &amp; Conditions
+          </h3>
+          <p class="about-additional-terms-sub" data-i18n="aboutAddTermsSubheading">
+            Wedding Data Storage, Cancellation &amp; Refund Policy
+          </p>
+        </div>
+
+        <div class="about-policy-sections">
+          <section class="about-policy-block" aria-labelledby="aboutPolicySection1Title">
+            <h4 id="aboutPolicySection1Title" class="about-policy-heading" data-i18n="aboutAddTermsSec1Title">
+              1. Collection of Wedding Photos and Videos
+            </h4>
+            <ul class="about-policy-list">
+              <li data-i18n="aboutAddTermsSec1Point1">
+                Customers must collect their wedding photographs, videos and other completed digital data within 3 months from the wedding date.
+              </li>
+              <li data-i18n="aboutAddTermsSec1Point2">
+                The studio does not guarantee data availability after this period.
+              </li>
+              <li data-i18n="aboutAddTermsSec1Point3">
+                The studio's responsibility for data that becomes deleted, lost or unavailable after the stated period shall be limited subject to applicable law.
+              </li>
+              <li data-i18n="aboutAddTermsSec1Point4">
+                Customers are advised to keep their own backup copy after receiving their data.
+              </li>
+            </ul>
+          </section>
+
+          <section class="about-policy-block" aria-labelledby="aboutPolicySection2Title">
+            <h4 id="aboutPolicySection2Title" class="about-policy-heading" data-i18n="aboutAddTermsSec2Title">
+              2. Additional Data Storage Charges
+            </h4>
+            <p class="about-policy-intro" data-i18n="aboutAddTermsSec2Intro">
+              If a customer wishes STAR ARTIST STUDIO to retain their Wedding Data beyond 3 months, a written request must be submitted before the initial 3-month period expires.
+            </p>
+            <ul class="about-policy-list">
+              <li data-i18n="aboutAddTermsSec2Point1">
+                Storage fee: ₹10 per 2 GB per day.
+              </li>
+              <li data-i18n="aboutAddTermsSec2Point2">
+                Charges will be calculated according to the actual size of the stored data.
+              </li>
+              <li data-i18n="aboutAddTermsSec2Point3">
+                The additional storage period and applicable charges will be communicated in advance.
+              </li>
+              <li data-i18n="aboutAddTermsSec2Point4">
+                Additional storage will be arranged after customer consent and the required payment.
+              </li>
+              <li data-i18n="aboutAddTermsSec2Point5">
+                Storage availability depends on technical and storage capacity.
+              </li>
+            </ul>
+          </section>
+
+          <section class="about-policy-block" aria-labelledby="aboutPolicySection3Title">
+            <h4 id="aboutPolicySection3Title" class="about-policy-heading" data-i18n="aboutAddTermsSec3Title">
+              3. Booking Cancellation Policy
+            </h4>
+            <ul class="about-policy-list">
+              <li data-i18n="aboutAddTermsSec3Point1">
+                Customers may submit a Cancellation Request within 3 days from the booking date.
+              </li>
+              <li data-i18n="aboutAddTermsSec3Point2">
+                The request must include the booking number and necessary information.
+              </li>
+              <li data-i18n="aboutAddTermsSec3Point3">
+                After the 3-day period, cancellation and refund eligibility will be governed by the applicable booking terms.
+              </li>
+              <li data-i18n="aboutAddTermsSec3Point4">
+                Cancellation alone does not automatically guarantee a refund.
+              </li>
+            </ul>
+          </section>
+
+          <section class="about-policy-block" aria-labelledby="aboutPolicySection4Title">
+            <h4 id="aboutPolicySection4Title" class="about-policy-heading" data-i18n="aboutAddTermsSec4Title">
+              4. Refund Policy
+            </h4>
+            <ul class="about-policy-list">
+              <li data-i18n="aboutAddTermsSec4Point1">
+                Customers must submit a complete Refund Request with the required payment details.
+              </li>
+              <li data-i18n="aboutAddTermsSec4Point2">
+                Refund requests will be reviewed and approved by the studio.
+              </li>
+              <li data-i18n="aboutAddTermsSec4Point3">
+                Approved refunds will be processed to the original payment method within 3 days of approval.
+              </li>
+              <li data-i18n="aboutAddTermsSec4Point4">
+                Additional delays caused by banks or payment service providers are outside the studio's direct control.
+              </li>
+              <li data-i18n="aboutAddTermsSec4Point5">
+                Refund eligibility will be determined according to the applicable booking terms and law.
+              </li>
+            </ul>
+          </section>
+        </div>
+      </article>
+
       <nav class="public-info-cross-nav" aria-label="Related Studio Policies">
         <span class="about-lang-label" data-i18n="publicInfoCrossNavLabel">Studio Info &amp; Policies:</span>
         <div class="public-info-cross-links">
@@ -2166,6 +2273,38 @@
               <span class="portal-qr-scanline"></span>
             </div>
           </div>
+          <div
+            id="portalQrCameraInitOverlay"
+            class="portal-qr-init-overlay hidden"
+            role="status"
+            aria-live="polite"
+            aria-busy="false"
+          >
+            <span class="portal-qr-spinner" aria-hidden="true"></span>
+            <span class="portal-qr-init-label" data-i18n="portalScanQrStartingCamera">Starting camera...</span>
+          </div>
+          <div
+            id="portalQrTorchActiveBadge"
+            class="portal-qr-torch-badge hidden"
+            role="status"
+            aria-live="polite"
+          >
+            <span aria-hidden="true">🔦</span>
+            <span class="portal-qr-torch-badge-text" data-i18n="portalScanQrTorchBadge">Torch On</span>
+          </div>
+          <button
+            id="portalQrViewfinderTorchBtn"
+            type="button"
+            class="portal-qr-viewfinder-torch-btn hidden"
+            aria-label="Flashlight"
+            aria-pressed="false"
+            data-torch-supported="false"
+            data-torch-enabled="false"
+            disabled
+            aria-disabled="true"
+          >
+            <span aria-hidden="true">🔦</span>
+          </button>
         </div>
         <div
           id="portalQrAnalyzingIndicator"
@@ -2173,8 +2312,21 @@
           role="status"
           aria-live="polite"
         >
+          <span class="portal-qr-mini-spinner" aria-hidden="true"></span>
           <span class="portal-qr-analyzing-dot" aria-hidden="true"></span>
           <span class="portal-qr-analyzing-text" data-i18n="portalScanQrStatusAnalyzing">Analyzing...</span>
+        </div>
+        <div
+          id="portalQrScannerProgress"
+          class="portal-qr-progress-wrap hidden"
+          role="progressbar"
+          aria-label="QR scanner activity progress"
+          aria-busy="false"
+          data-progress-mode="idle"
+        >
+          <div class="portal-qr-progress-track">
+            <span class="portal-qr-progress-bar"></span>
+          </div>
         </div>
         <div id="portalQrScannerStatus" class="portal-qr-status" role="status" aria-live="polite" data-i18n="portalScanQrStartingCamera">
           Starting camera...
@@ -2199,6 +2351,13 @@
           </label>
           <button id="portalQrRetryCameraBtn" type="button" class="btn-outline btn-sm" data-i18n="portalScanQrRetryCameraBtn">Retry Camera</button>
         </div>
+        <div
+          id="portalQrFlashlightAvailability"
+          class="portal-qr-flashlight-hint hidden"
+          role="status"
+          aria-live="polite"
+          data-torch-state="idle"
+        ></div>
       </div>
       <div
         id="portalQrSuccessState"

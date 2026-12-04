@@ -7800,33 +7800,42 @@ function wireProNetworkEvents() {
       return;
     }
 
-    const flashlightBtn = e.target.closest("#portalQrFlashlightBtn");
+    const flashlightBtn = e.target.closest("#portalQrFlashlightBtn, #portalQrViewfinderTorchBtn");
     if (flashlightBtn) {
-      if (flashlightBtn.disabled || flashlightBtn.getAttribute("data-torch-busy") === "true") {
+      const primaryBtn = document.getElementById("portalQrFlashlightBtn");
+      const overlayBtn = document.getElementById("portalQrViewfinderTorchBtn");
+      if (
+        flashlightBtn.disabled ||
+        flashlightBtn.getAttribute("data-torch-busy") === "true" ||
+        primaryBtn?.getAttribute("data-torch-busy") === "true"
+      ) {
         return;
       }
       if (!portalQrScannerController || typeof portalQrScannerController.toggleTorch !== "function") {
         showToast(t("portalScanQrFlashlightUnsupportedToast"), "error");
         return;
       }
-      flashlightBtn.setAttribute("data-torch-busy", "true");
+      primaryBtn?.setAttribute("data-torch-busy", "true");
+      overlayBtn?.setAttribute("data-torch-busy", "true");
       portalQrScannerController
         .toggleTorch()
         .then((res) => {
           setPortalQrFlashlightButtonState({
             supported: Boolean(res?.supported),
-            enabled: Boolean(res?.enabled)
+            enabled: Boolean(res?.enabled),
+            checked: true
           });
           if (!res?.ok) {
             showToast(t("portalScanQrFlashlightUnsupportedToast"), "error");
           }
         })
         .catch(() => {
-          setPortalQrFlashlightButtonState({ supported: false, enabled: false });
+          setPortalQrFlashlightButtonState({ supported: false, enabled: false, checked: true });
           showToast(t("portalScanQrFlashlightUnsupportedToast"), "error");
         })
         .finally(() => {
-          flashlightBtn.setAttribute("data-torch-busy", "false");
+          primaryBtn?.setAttribute("data-torch-busy", "false");
+          overlayBtn?.setAttribute("data-torch-busy", "false");
         });
       return;
     }
@@ -8395,7 +8404,7 @@ function wireProNetworkEvents() {
     const statusEl = document.getElementById("portalQrScannerStatus");
     const errEl = document.getElementById("portalQrScannerError");
     setPortalQrConfirmPaymentState({ enabled: false, verifiedQr: null });
-    setPortalQrScannerStatusDisplay("processing");
+    setPortalQrScannerStatusDisplay("processing", t("portalScanQrDecodingImage"));
     if (errEl) {
       errEl.textContent = "";
       errEl.classList.add("hidden");
@@ -9062,11 +9071,12 @@ function reportPortalQrScannerUiError(err, stage = "canvas_context", contextMeta
   return friendlyMessage;
 }
 
-function setPortalQrFlashlightButtonState({ supported = false, enabled = false } = {}) {
+function setPortalQrFlashlightButtonState({ supported = false, enabled = false, checked = false } = {}) {
   const btn = document.getElementById("portalQrFlashlightBtn");
   if (!btn) return;
   const isSupported = Boolean(supported);
   const isEnabled = isSupported && Boolean(enabled);
+  const isChecked = Boolean(checked);
   const torchState = !isSupported ? "unavailable" : isEnabled ? "on" : "off";
   const translate = (key, fallback) => {
     try {
@@ -9102,6 +9112,68 @@ function setPortalQrFlashlightButtonState({ supported = false, enabled = false }
   if (labelEl) {
     labelEl.setAttribute?.("data-i18n", labelKey);
     labelEl.textContent = labelText;
+  }
+
+  const torchBadgeEl = document.getElementById("portalQrTorchActiveBadge");
+  if (torchBadgeEl) {
+    const badgeTextEl = torchBadgeEl.querySelector?.(".portal-qr-torch-badge-text");
+    const badgeText = translate("portalScanQrTorchBadge", "Torch On");
+    if (badgeTextEl) {
+      badgeTextEl.textContent = badgeText;
+    }
+    if (isEnabled) {
+      torchBadgeEl.classList?.remove?.("hidden");
+    } else {
+      torchBadgeEl.classList?.add?.("hidden");
+    }
+  }
+
+  const viewfinderTorchBtn = document.getElementById("portalQrViewfinderTorchBtn");
+  if (viewfinderTorchBtn) {
+    viewfinderTorchBtn.disabled = !isSupported;
+    viewfinderTorchBtn.setAttribute?.("aria-disabled", isSupported ? "false" : "true");
+    viewfinderTorchBtn.setAttribute?.("aria-pressed", isEnabled ? "true" : "false");
+    viewfinderTorchBtn.setAttribute?.("aria-label", labelText);
+    viewfinderTorchBtn.setAttribute?.("data-torch-supported", isSupported ? "true" : "false");
+    viewfinderTorchBtn.setAttribute?.("data-torch-enabled", isEnabled ? "true" : "false");
+    viewfinderTorchBtn.setAttribute?.("data-torch-state", torchState);
+    viewfinderTorchBtn.setAttribute?.("data-torch-busy", "false");
+    viewfinderTorchBtn.classList?.toggle?.("is-active", isEnabled);
+    if (isSupported) {
+      viewfinderTorchBtn.classList?.remove?.("hidden");
+    } else {
+      viewfinderTorchBtn.classList?.add?.("hidden");
+    }
+  }
+
+  const hintEl = document.getElementById("portalQrFlashlightAvailability");
+  if (hintEl) {
+    if (isEnabled) {
+      hintEl.setAttribute?.("data-torch-state", "on");
+      hintEl.textContent = translate(
+        "portalScanQrFlashlightActiveHint",
+        "Flashlight active for low-light scanning"
+      );
+      hintEl.classList?.remove?.("hidden");
+    } else if (isSupported) {
+      hintEl.setAttribute?.("data-torch-state", "off");
+      hintEl.textContent = translate(
+        "portalScanQrFlashlightReadyHint",
+        "Low-light flashlight ready"
+      );
+      hintEl.classList?.remove?.("hidden");
+    } else if (isChecked) {
+      hintEl.setAttribute?.("data-torch-state", "unavailable");
+      hintEl.textContent = translate(
+        "portalScanQrFlashlightUnavailableTitle",
+        "Flashlight is not available on this camera"
+      );
+      hintEl.classList?.remove?.("hidden");
+    } else {
+      hintEl.setAttribute?.("data-torch-state", "idle");
+      hintEl.textContent = "";
+      hintEl.classList?.add?.("hidden");
+    }
   }
 }
 
@@ -9140,6 +9212,8 @@ function setPortalQrScannerStatusDisplay(statusState = "idle", customMessage = "
     displayEl.textContent = label;
   }
   const isAnalyzing = normalized === "analyzing";
+  const isProcessing = normalized === "processing";
+  const isBusy = isAnalyzing || isProcessing;
   const reticleEl = document.getElementById("portalQrScannerReticle");
   if (reticleEl?.classList) {
     if (isAnalyzing) {
@@ -9161,6 +9235,33 @@ function setPortalQrScannerStatusDisplay(statusState = "idle", customMessage = "
       analyzingIndicatorEl.classList?.remove?.("hidden");
     } else {
       analyzingIndicatorEl.classList?.add?.("hidden");
+    }
+  }
+  const initOverlayEl = document.getElementById("portalQrCameraInitOverlay");
+  if (initOverlayEl) {
+    if (isProcessing) {
+      const initLabelEl = initOverlayEl.querySelector?.(".portal-qr-init-label");
+      const initLabel = String(
+        customMessage || translate("portalScanQrStartingCamera", "Starting camera...")
+      ).trim();
+      if (initLabelEl) {
+        initLabelEl.textContent = initLabel;
+      }
+      initOverlayEl.setAttribute?.("aria-busy", "true");
+      initOverlayEl.classList?.remove?.("hidden");
+    } else {
+      initOverlayEl.setAttribute?.("aria-busy", "false");
+      initOverlayEl.classList?.add?.("hidden");
+    }
+  }
+  const progressEl = document.getElementById("portalQrScannerProgress");
+  if (progressEl) {
+    progressEl.setAttribute?.("data-progress-mode", isBusy ? normalized : "idle");
+    progressEl.setAttribute?.("aria-busy", isBusy ? "true" : "false");
+    if (isBusy) {
+      progressEl.classList?.remove?.("hidden");
+    } else {
+      progressEl.classList?.add?.("hidden");
     }
   }
   const modalEl = document.getElementById("portalQrScannerModal");
@@ -9479,8 +9580,8 @@ function startPortalQrLiveCamera() {
     portalQrScannerController = createCameraQrScannerController({
       videoEl,
       canvasEl,
-      onTorchChange: ({ supported, enabled }) => {
-        setPortalQrFlashlightButtonState({ supported, enabled });
+      onTorchChange: ({ supported, enabled, checked }) => {
+        setPortalQrFlashlightButtonState({ supported, enabled, checked });
       },
       onScanAttempt: () => {
         if (isPortalQrScannerInErrorCooldown()) return;

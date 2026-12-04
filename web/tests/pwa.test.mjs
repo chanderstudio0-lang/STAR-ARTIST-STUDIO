@@ -11107,6 +11107,529 @@ test("Footer search indexes and surfaces bilingual content sections from About U
   assert.ok(css.includes(".footer-search-target-highlight"));
 });
 
+test("#portalQrScannerModal displays spinner overlay during camera initialization and progress bar during active QR frame scanning", () => {
+  const html = fs.readFileSync(path.join(webDir, "index.html"), "utf8");
+  const css = fs.readFileSync(path.join(webDir, "styles.css"), "utf8");
+  const appJs = fs.readFileSync(path.join(webDir, "js/app.js"), "utf8");
+
+  // 1. HTML markup includes spinner overlay inside viewfinder, mini-spinner in analyzing pill, and progress bar below it
+  const modalMatch = html.match(/<div id="portalQrScannerModal"[\s\S]*?<div id="portalPayNowModal"/);
+  assert.ok(modalMatch, "index.html must include #portalQrScannerModal");
+  const modalHtml = modalMatch[0];
+  for (const marker of [
+    'id="portalQrCameraInitOverlay"',
+    'class="portal-qr-spinner"',
+    'class="portal-qr-init-label"',
+    'class="portal-qr-mini-spinner"',
+    'id="portalQrScannerProgress"',
+    'role="progressbar"',
+    'class="portal-qr-progress-track"',
+    'class="portal-qr-progress-bar"'
+  ]) {
+    assert.ok(modalHtml.includes(marker), `QR scanner modal missing progress/spinner markup: ${marker}`);
+  }
+
+  // Verify ordering: viewfinder -> analyzing indicator -> progress bar -> status line
+  const viewfinderIdx = modalHtml.indexOf('id="portalQrViewfinder"');
+  const initOverlayIdx = modalHtml.indexOf('id="portalQrCameraInitOverlay"');
+  const analyzingIdx = modalHtml.indexOf('id="portalQrAnalyzingIndicator"');
+  const progressIdx = modalHtml.indexOf('id="portalQrScannerProgress"');
+  const statusIdx = modalHtml.indexOf('id="portalQrScannerStatus"');
+  assert.ok(
+    viewfinderIdx > 0 &&
+      initOverlayIdx > viewfinderIdx &&
+      analyzingIdx > initOverlayIdx &&
+      progressIdx > analyzingIdx &&
+      statusIdx > progressIdx,
+    "Spinner overlay must sit inside viewfinder, and progress bar must sit between analyzing indicator and status text"
+  );
+
+  // 2. Execute setPortalQrScannerStatusDisplay and verify spinner + progress bar transitions across all states
+  const fnStart = appJs.indexOf("function setPortalQrScannerStatusDisplay(");
+  const fnEnd = appJs.indexOf("function showPortalQrValidationError(", fnStart);
+  assert.ok(fnStart > 0 && fnEnd > fnStart, "Missing setPortalQrScannerStatusDisplay in app.js");
+  const fnSrc = appJs.slice(fnStart, fnEnd);
+
+  const makeEl = (initialClasses = []) => {
+    const classes = new Set(initialClasses);
+    const attrs = {};
+    return {
+      textContent: "",
+      attrs,
+      children: {},
+      classList: {
+        add: (...c) => c.forEach((x) => classes.add(x)),
+        remove: (...c) => c.forEach((x) => classes.delete(x)),
+        contains: (c) => classes.has(c)
+      },
+      setAttribute: (k, v) => {
+        attrs[k] = String(v);
+      },
+      querySelector(sel) {
+        return this.children[sel] || null;
+      }
+    };
+  };
+
+  const displayEl = makeEl(["is-idle"]);
+  displayEl.children[".portal-qr-status-display-text"] = makeEl();
+  const reticleEl = makeEl();
+  const analyzingEl = makeEl(["hidden"]);
+  analyzingEl.children[".portal-qr-analyzing-text"] = makeEl();
+  const initOverlayEl = makeEl(["hidden"]);
+  initOverlayEl.children[".portal-qr-init-label"] = makeEl();
+  const progressEl = makeEl(["hidden"]);
+  const modalEl = makeEl();
+
+  const mockDoc = {
+    getElementById(id) {
+      return (
+        {
+          portalQrScannerStatusDisplay: displayEl,
+          portalQrScannerReticle: reticleEl,
+          portalQrAnalyzingIndicator: analyzingEl,
+          portalQrCameraInitOverlay: initOverlayEl,
+          portalQrScannerProgress: progressEl,
+          portalQrScannerModal: modalEl
+        }[id] || null
+      );
+    }
+  };
+  const mockT = (k) =>
+    ({
+      portalScanQrStatusReady: "Ready to scan",
+      portalScanQrStatusAnalyzing: "Analyzing...",
+      portalScanQrStatusProcessing: "Processing...",
+      portalScanQrStatusFound: "QR Found",
+      portalScanQrStatusError: "Scan Failed",
+      portalScanQrStartingCamera: "Starting camera...",
+      portalScanQrDecodingImage: "Decoding QR image..."
+    }[k] || k);
+
+  const setStatus = new Function("document", "t", `${fnSrc}\nreturn setPortalQrScannerStatusDisplay;`)(
+    mockDoc,
+    mockT
+  );
+
+  // Camera initializing ("processing") -> spinner overlay & progress bar both visible
+  setStatus("processing");
+  assert.equal(initOverlayEl.classList.contains("hidden"), false, "Init spinner overlay must show while camera initializes");
+  assert.equal(initOverlayEl.attrs["aria-busy"], "true");
+  assert.equal(initOverlayEl.children[".portal-qr-init-label"].textContent, "Starting camera...");
+  assert.equal(progressEl.classList.contains("hidden"), false, "Progress bar must show while camera initializes");
+  assert.equal(progressEl.attrs["data-progress-mode"], "processing");
+  assert.equal(progressEl.attrs["aria-busy"], "true");
+  assert.equal(analyzingEl.classList.contains("hidden"), true);
+
+  // Fallback image decoding ("processing" with custom message) -> label updates cleanly
+  setStatus("processing", "Decoding QR image...");
+  assert.equal(initOverlayEl.classList.contains("hidden"), false);
+  assert.equal(initOverlayEl.children[".portal-qr-init-label"].textContent, "Decoding QR image...");
+
+  // Active frame scanning ("analyzing") -> init overlay hides, analyzing indicator + progress bar show
+  setStatus("analyzing");
+  assert.equal(initOverlayEl.classList.contains("hidden"), true, "Init spinner overlay must hide once live scanning begins");
+  assert.equal(initOverlayEl.attrs["aria-busy"], "false");
+  assert.equal(analyzingEl.classList.contains("hidden"), false, "Analyzing indicator with mini-spinner must show while scanning");
+  assert.equal(reticleEl.classList.contains("is-analyzing"), true);
+  assert.equal(progressEl.classList.contains("hidden"), false, "Progress bar must stay visible while actively scanning frames");
+  assert.equal(progressEl.attrs["data-progress-mode"], "analyzing");
+  assert.equal(progressEl.attrs["aria-busy"], "true");
+
+  // Terminal/reset states ("found", "error", "idle") -> both spinner overlay and progress bar hide
+  for (const terminalState of ["found", "error", "idle"]) {
+    setStatus(terminalState);
+    assert.equal(initOverlayEl.classList.contains("hidden"), true, `Init overlay must hide on ${terminalState}`);
+    assert.equal(progressEl.classList.contains("hidden"), true, `Progress bar must hide on ${terminalState}`);
+    assert.equal(progressEl.attrs["aria-busy"], "false");
+    assert.equal(progressEl.attrs["data-progress-mode"], "idle");
+  }
+
+  // 3. CSS includes animations, light-theme overrides, and prefers-reduced-motion handling
+  for (const cssMarker of [
+    "@keyframes portalQrSpin",
+    "@keyframes portalQrIndeterminate",
+    "#portalQrScannerModal .portal-qr-init-overlay",
+    "#portalQrScannerModal .portal-qr-spinner",
+    "#portalQrScannerModal .portal-qr-mini-spinner",
+    "#portalQrScannerModal .portal-qr-progress-bar",
+    '[data-theme="light"] #portalQrScannerModal .portal-qr-progress-bar'
+  ]) {
+    assert.ok(css.includes(cssMarker), `styles.css missing QR scanner progress/spinner style: ${cssMarker}`);
+  }
+});
+
+test("#portalQrScannerModal detects hardware torch availability lazily, recovers from OverconstrainedError, and updates torch badge & availability hint", async () => {
+  const scannerMod = await import(pathToFileURL(path.join(webDir, "js/qr-pay-scanner.js")).href);
+  const i18nMod = await import(pathToFileURL(path.join(webDir, "js/i18n.js")).href);
+  const html = fs.readFileSync(path.join(webDir, "index.html"), "utf8");
+  const css = fs.readFileSync(path.join(webDir, "styles.css"), "utf8");
+  const appJs = fs.readFileSync(path.join(webDir, "js/app.js"), "utf8");
+
+  // 1. HTML, CSS, and bilingual EN/HI strings for torch badge, viewfinder quick-toggle, & availability hint
+  assert.ok(html.includes('id="portalQrTorchActiveBadge"'));
+  assert.ok(html.includes('id="portalQrViewfinderTorchBtn"'));
+  assert.ok(html.includes('id="portalQrFlashlightAvailability"'));
+  assert.ok(css.includes("#portalQrScannerModal .portal-qr-torch-badge"));
+  assert.ok(css.includes("#portalQrScannerModal .portal-qr-viewfinder-torch-btn"));
+  assert.ok(css.includes("#portalQrScannerModal .portal-qr-flashlight-hint"));
+  for (const key of [
+    "portalScanQrFlashlightReadyHint",
+    "portalScanQrFlashlightActiveHint",
+    "portalScanQrTorchBadge"
+  ]) {
+    assert.ok(i18nMod.TRANSLATIONS.en[key], `Missing EN key ${key}`);
+    assert.ok(i18nMod.TRANSLATIONS.hi[key], `Missing HI key ${key}`);
+  }
+
+  // 2. Hardware detection falls back to track.getSettings().torch when getCapabilities() is absent
+  const settingsTrack = {
+    kind: "video",
+    getSettings: () => ({ torch: false }),
+    applyConstraints: async () => {},
+    stop: () => {}
+  };
+  const settingsController = scannerMod.createCameraQrScannerController({
+    videoEl: { play: async () => {}, pause: () => {}, setAttribute: () => {}, videoWidth: 0, videoHeight: 0 },
+    canvasEl: { getContext: () => ({}) },
+    getUserMedia: async () => ({ getVideoTracks: () => [settingsTrack], getTracks: () => [settingsTrack] }),
+    customDecoder: () => "",
+    scanIntervalMs: 5000
+  });
+  await settingsController.start();
+  assert.equal(settingsController.isTorchSupported(), true, "Track exposing boolean getSettings().torch must report supported");
+  settingsController.stop();
+
+  // 3. Lazy hardware capability revealed on video 'playing' event re-probes and notifies UI
+  let framePlaying = false;
+  const videoListeners = {};
+  const lazyEvents = [];
+  const lazyTrack = {
+    kind: "video",
+    getCapabilities: () => (framePlaying ? { torch: true } : {}),
+    applyConstraints: async () => {},
+    stop: () => {}
+  };
+  const lazyController = scannerMod.createCameraQrScannerController({
+    videoEl: {
+      play: async () => {},
+      pause: () => {},
+      setAttribute: () => {},
+      addEventListener: (evt, fn) => {
+        videoListeners[evt] = fn;
+      },
+      removeEventListener: (evt) => {
+        delete videoListeners[evt];
+      },
+      videoWidth: 0,
+      videoHeight: 0
+    },
+    canvasEl: { getContext: () => ({}) },
+    getUserMedia: async () => ({ getVideoTracks: () => [lazyTrack], getTracks: () => [lazyTrack] }),
+    customDecoder: () => "",
+    onTorchChange: (st) => lazyEvents.push(st),
+    scanIntervalMs: 5000
+  });
+  await lazyController.start();
+  assert.equal(lazyController.isTorchSupported(), false);
+  assert.equal(lazyEvents[lazyEvents.length - 1].checked, true);
+  framePlaying = true;
+  assert.equal(typeof videoListeners.playing, "function", "Controller must register playing listener for lazy torch probe");
+  videoListeners.playing();
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(lazyController.isTorchSupported(), true, "playing event must detect lazily-populated torch capability");
+  lazyController.stop();
+
+  // 4. OverconstrainedError during setTorch gracefully marks torch unsupported so UI disables button
+  const failingTrack = {
+    kind: "video",
+    getCapabilities: () => ({ torch: true }),
+    applyConstraints: async () => {
+      const e = new Error("Torch constraint not supported");
+      e.name = "OverconstrainedError";
+      throw e;
+    },
+    stop: () => {}
+  };
+  const failController = scannerMod.createCameraQrScannerController({
+    videoEl: { play: async () => {}, pause: () => {}, setAttribute: () => {}, videoWidth: 0, videoHeight: 0 },
+    canvasEl: { getContext: () => ({}) },
+    getUserMedia: async () => ({ getVideoTracks: () => [failingTrack], getTracks: () => [failingTrack] }),
+    customDecoder: () => "",
+    scanIntervalMs: 5000
+  });
+  await failController.start();
+  assert.equal(failController.isTorchSupported(), true);
+  const failRes = await failController.toggleTorch();
+  assert.equal(failRes.ok, false);
+  assert.equal(failRes.supported, false, "OverconstrainedError must downgrade torchSupported to false");
+  assert.equal(failController.isTorchSupported(), false);
+  failController.stop();
+
+  // 5. setPortalQrFlashlightButtonState updates torch badge & availability hint across all states
+  const fnStart = appJs.indexOf("function setPortalQrFlashlightButtonState(");
+  const fnEnd = appJs.indexOf("function setPortalQrScannerStatusDisplay(", fnStart);
+  assert.ok(fnStart > 0 && fnEnd > fnStart);
+  const makeEl = (initialClasses = []) => {
+    const classes = new Set(initialClasses);
+    const attrs = {};
+    return {
+      disabled: true,
+      textContent: "",
+      attrs,
+      children: {},
+      classList: {
+        add: (...c) => c.forEach((x) => classes.add(x)),
+        remove: (...c) => c.forEach((x) => classes.delete(x)),
+        toggle: (c, force) => (force ? classes.add(c) : classes.delete(c)),
+        contains: (c) => classes.has(c)
+      },
+      setAttribute: (k, v) => {
+        attrs[k] = String(v);
+      },
+      removeAttribute: (k) => {
+        delete attrs[k];
+      },
+      querySelector(sel) {
+        return this.children[sel] || null;
+      }
+    };
+  };
+  const btn = makeEl(["portal-qr-flashlight-btn"]);
+  btn.children[".portal-qr-flashlight-label"] = makeEl();
+  const badge = makeEl(["hidden"]);
+  badge.children[".portal-qr-torch-badge-text"] = makeEl();
+  const overlayBtn = makeEl(["portal-qr-viewfinder-torch-btn", "hidden"]);
+  const hint = makeEl(["hidden"]);
+  const setFlashUi = new Function("document", "t", `${appJs.slice(fnStart, fnEnd)}\nreturn setPortalQrFlashlightButtonState;`)(
+    {
+      getElementById: (id) =>
+        ({
+          portalQrFlashlightBtn: btn,
+          portalQrTorchActiveBadge: badge,
+          portalQrViewfinderTorchBtn: overlayBtn,
+          portalQrFlashlightAvailability: hint
+        }[id] || null)
+    },
+    (k) => i18nMod.TRANSLATIONS.en[k] || k
+  );
+
+  // Idle (unchecked) -> hint hidden, badge hidden, viewfinder quick button hidden
+  setFlashUi({ supported: false, enabled: false, checked: false });
+  assert.equal(hint.classList.contains("hidden"), true);
+  assert.equal(badge.classList.contains("hidden"), true);
+  assert.equal(overlayBtn.classList.contains("hidden"), true);
+
+  // Checked & unsupported -> hint visible explaining hardware unavailability, button disabled, quick button hidden
+  setFlashUi({ supported: false, enabled: false, checked: true });
+  assert.equal(btn.disabled, true);
+  assert.equal(hint.classList.contains("hidden"), false);
+  assert.equal(hint.attrs["data-torch-state"], "unavailable");
+  assert.equal(badge.classList.contains("hidden"), true);
+  assert.equal(overlayBtn.classList.contains("hidden"), true);
+
+  // Supported & off -> both buttons enabled, viewfinder quick button visible, ready hint visible, badge hidden
+  setFlashUi({ supported: true, enabled: false, checked: true });
+  assert.equal(btn.disabled, false);
+  assert.equal(overlayBtn.disabled, false);
+  assert.equal(overlayBtn.classList.contains("hidden"), false);
+  assert.equal(overlayBtn.attrs["aria-pressed"], "false");
+  assert.equal(hint.classList.contains("hidden"), false);
+  assert.equal(hint.attrs["data-torch-state"], "off");
+  assert.equal(badge.classList.contains("hidden"), true);
+
+  // Supported & on -> both buttons active, active hint visible, viewfinder torch badge visible
+  setFlashUi({ supported: true, enabled: true, checked: true });
+  assert.equal(btn.attrs["aria-pressed"], "true");
+  assert.equal(overlayBtn.attrs["aria-pressed"], "true");
+  assert.equal(overlayBtn.classList.contains("is-active"), true);
+  assert.equal(hint.attrs["data-torch-state"], "on");
+  assert.equal(badge.classList.contains("hidden"), false);
+  assert.equal(badge.children[".portal-qr-torch-badge-text"].textContent, "Torch On");
+});
+
+test("Existing About Us page includes verbatim bilingual Additional Terms & Conditions (Wedding Data Storage, Cancellation & Refund Policy) without altering existing content or separate legal pages", async () => {
+  const i18nMod = await import(pathToFileURL(path.join(webDir, "js/i18n.js")).href);
+  const html = fs.readFileSync(path.join(webDir, "index.html"), "utf8");
+  const css = fs.readFileSync(path.join(webDir, "styles.css"), "utf8");
+
+  // 1. Existing About Us view preserves mission, services, address, contact and appends #aboutAdditionalTermsSection after them
+  const aboutMatch = html.match(/<section id="view-about"[\s\S]*?<section id="view-privacy"/);
+  assert.ok(aboutMatch, "index.html must contain #view-about followed by separate #view-privacy");
+  const aboutHtml = aboutMatch[0];
+  const missionIdx = aboutHtml.indexOf('id="aboutMissionCard"');
+  const servicesIdx = aboutHtml.indexOf('id="aboutServicesGrid"');
+  const addressIdx = aboutHtml.indexOf('id="aboutAddressCard"');
+  const contactIdx = aboutHtml.indexOf('id="aboutContactCard"');
+  const addTermsIdx = aboutHtml.indexOf('id="aboutAdditionalTermsSection"');
+  assert.ok(
+    missionIdx > 0 &&
+      servicesIdx > missionIdx &&
+      addressIdx > servicesIdx &&
+      contactIdx > addressIdx &&
+      addTermsIdx > contactIdx,
+    "New Additional Terms section must be added inside existing #view-about after existing studio details"
+  );
+
+  // Separate Privacy Policy and Terms & Conditions pages remain separate
+  assert.ok(html.includes('<section id="view-privacy"'));
+  assert.ok(html.includes('<section id="view-terms"'));
+
+  // 2. Every data-i18n key inside #aboutAdditionalTermsSection matches the exact verbatim EN and HI copy
+  const expectedKeys = {
+    aboutAddTermsHeading: {
+      en: "Additional Terms & Conditions",
+      hi: "अतिरिक्त नियम एवं शर्तें"
+    },
+    aboutAddTermsSubheading: {
+      en: "Wedding Data Storage, Cancellation & Refund Policy",
+      hi: "Wedding Data Storage, Cancellation & Refund Policy"
+    },
+    aboutAddTermsSec1Title: {
+      en: "1. Collection of Wedding Photos and Videos",
+      hi: "1. शादी का फोटो और वीडियो डेटा प्राप्त करना"
+    },
+    aboutAddTermsSec1Point1: {
+      en: "Customers must collect their wedding photographs, videos and other completed digital data within 3 months from the wedding date.",
+      hi: "ग्राहक को अपनी शादी की फोटोग्राफी, वीडियो और अन्य तैयार डिजिटल डेटा शादी की तारीख से अधिकतम 3 महीने के अंदर प्राप्त करना होगा।"
+    },
+    aboutAddTermsSec1Point2: {
+      en: "The studio does not guarantee data availability after this period.",
+      hi: "3 महीने के बाद स्टूडियो डेटा सुरक्षित रखने की गारंटी नहीं देता।"
+    },
+    aboutAddTermsSec1Point3: {
+      en: "The studio's responsibility for data that becomes deleted, lost or unavailable after the stated period shall be limited subject to applicable law.",
+      hi: "निर्धारित अवधि के बाद डेटा डिलीट, खोने या अनुपलब्ध होने की स्थिति में स्टूडियो की जिम्मेदारी लागू कानून के अधीन सीमित रहेगी।"
+    },
+    aboutAddTermsSec1Point4: {
+      en: "Customers are advised to keep their own backup copy after receiving their data.",
+      hi: "ग्राहक को सलाह दी जाती है कि डेटा प्राप्त होते ही उसकी एक अतिरिक्त कॉपी अपने पास सुरक्षित रखें।"
+    },
+    aboutAddTermsSec2Title: {
+      en: "2. Additional Data Storage Charges",
+      hi: "2. अतिरिक्त डेटा स्टोरेज शुल्क"
+    },
+    aboutAddTermsSec2Intro: {
+      en: "If a customer wishes STAR ARTIST STUDIO to retain their Wedding Data beyond 3 months, a written request must be submitted before the initial 3-month period expires.",
+      hi: "यदि ग्राहक 3 महीने के बाद भी अपना Wedding Data STAR ARTIST STUDIO के पास सुरक्षित रखना चाहता है, तो उसे 3 महीने पूरे होने से पहले लिखित अनुरोध करना होगा।"
+    },
+    aboutAddTermsSec2Point1: {
+      en: "Storage fee: ₹10 per 2 GB per day.",
+      hi: "अतिरिक्त स्टोरेज शुल्क: ₹10 प्रति 2 GB प्रतिदिन।"
+    },
+    aboutAddTermsSec2Point2: {
+      en: "Charges will be calculated according to the actual size of the stored data.",
+      hi: "शुल्क वास्तविक सुरक्षित रखे जाने वाले डेटा के आकार के आधार पर निर्धारित होगा।"
+    },
+    aboutAddTermsSec2Point3: {
+      en: "The additional storage period and applicable charges will be communicated in advance.",
+      hi: "अतिरिक्त स्टोरेज की अवधि और शुल्क ग्राहक को पहले बताया जाएगा।"
+    },
+    aboutAddTermsSec2Point4: {
+      en: "Additional storage will be arranged after customer consent and the required payment.",
+      hi: "ग्राहक की सहमति और आवश्यक भुगतान मिलने के बाद ही अतिरिक्त स्टोरेज की व्यवस्था की जाएगी।"
+    },
+    aboutAddTermsSec2Point5: {
+      en: "Storage availability depends on technical and storage capacity.",
+      hi: "अतिरिक्त स्टोरेज की उपलब्धता तकनीकी और स्टोरेज क्षमता पर निर्भर करेगी।"
+    },
+    aboutAddTermsSec3Title: {
+      en: "3. Booking Cancellation Policy",
+      hi: "3. Booking Cancellation Policy"
+    },
+    aboutAddTermsSec3Point1: {
+      en: "Customers may submit a Cancellation Request within 3 days from the booking date.",
+      hi: "ग्राहक बुकिंग करने की तारीख से 3 दिनों के अंदर Cancellation Request जमा कर सकता है।"
+    },
+    aboutAddTermsSec3Point2: {
+      en: "The request must include the booking number and necessary information.",
+      hi: "Cancellation Request में बुकिंग नंबर और आवश्यक जानकारी देना जरूरी होगा।"
+    },
+    aboutAddTermsSec3Point3: {
+      en: "After the 3-day period, cancellation and refund eligibility will be governed by the applicable booking terms.",
+      hi: "3 दिनों की अवधि समाप्त होने के बाद सामान्य Cancellation और Refund की अनुमति लागू बुकिंग शर्तों के अनुसार होगी।"
+    },
+    aboutAddTermsSec3Point4: {
+      en: "Cancellation alone does not automatically guarantee a refund.",
+      hi: "केवल बुकिंग कैंसिल करने से Refund अपने-आप स्वीकृत नहीं होगा।"
+    },
+    aboutAddTermsSec4Title: {
+      en: "4. Refund Policy",
+      hi: "4. Refund Policy"
+    },
+    aboutAddTermsSec4Point1: {
+      en: "Customers must submit a complete Refund Request with the required payment details.",
+      hi: "Refund के लिए ग्राहक को पूरा Refund Request और आवश्यक भुगतान विवरण जमा करना होगा।"
+    },
+    aboutAddTermsSec4Point2: {
+      en: "Refund requests will be reviewed and approved by the studio.",
+      hi: "Refund Request की जाँच और स्वीकृति स्टूडियो द्वारा की जाएगी।"
+    },
+    aboutAddTermsSec4Point3: {
+      en: "Approved refunds will be processed to the original payment method within 3 days of approval.",
+      hi: "स्वीकृत Refund की राशि स्वीकृति के बाद अधिकतम 3 दिनों के अंदर मूल भुगतान माध्यम में वापस करने की प्रक्रिया की जाएगी।"
+    },
+    aboutAddTermsSec4Point4: {
+      en: "Additional delays caused by banks or payment service providers are outside the studio's direct control.",
+      hi: "बैंक या भुगतान सेवा प्रदाता की वजह से होने वाली अतिरिक्त देरी स्टूडियो के सीधे नियंत्रण में नहीं होगी।"
+    },
+    aboutAddTermsSec4Point5: {
+      en: "Refund eligibility will be determined according to the applicable booking terms and law.",
+      hi: "Refund की पात्रता संबंधित बुकिंग की शर्तों और लागू कानून के अनुसार तय होगी।"
+    }
+  };
+
+  for (const [key, expected] of Object.entries(expectedKeys)) {
+    assert.ok(aboutHtml.includes(`data-i18n="${key}"`), `#aboutAdditionalTermsSection missing data-i18n="${key}"`);
+    assert.equal(i18nMod.TRANSLATIONS.en[key], expected.en, `EN mismatch for ${key}`);
+    assert.equal(i18nMod.TRANSLATIONS.hi[key], expected.hi, `HI mismatch for ${key}`);
+  }
+
+  // 3. Mobile-responsive CSS rules exist for the new About Us Additional Terms card
+  for (const selector of [
+    ".about-additional-terms-card",
+    ".about-policy-sections",
+    ".about-policy-block",
+    ".about-policy-list"
+  ]) {
+    assert.ok(css.includes(selector), `styles.css missing ${selector}`);
+  }
+});
+
+test("#portalQrScannerModal .portal-qr-live-pane explicitly stacks status display and viewfinder in centered column Flexbox across mobile breakpoints", () => {
+  const html = fs.readFileSync(path.join(webDir, "index.html"), "utf8");
+  const css = fs.readFileSync(path.join(webDir, "styles.css"), "utf8");
+
+  // 1. HTML containment: both status display and viewfinder live inside #portalQrLiveScannerPane (.portal-qr-live-pane)
+  const paneMatch = html.match(/<div id="portalQrLiveScannerPane" class="portal-qr-live-pane">[\s\S]*?<div\s+id="portalQrSuccessState"/);
+  assert.ok(paneMatch, "Missing #portalQrLiveScannerPane.portal-qr-live-pane in index.html");
+  const paneHtml = paneMatch[0];
+  const statusIdx = paneHtml.indexOf('id="portalQrScannerStatusDisplay"');
+  const viewfinderIdx = paneHtml.indexOf('id="portalQrViewfinder"');
+  assert.ok(statusIdx > 0, "#portalQrScannerStatusDisplay must be inside .portal-qr-live-pane");
+  assert.ok(viewfinderIdx > statusIdx, "#portalQrViewfinder must be stacked below #portalQrScannerStatusDisplay inside .portal-qr-live-pane");
+
+  // 2. All #portalQrScannerModal .portal-qr-live-pane blocks (desktop + mobile breakpoints) explicitly enforce column centering
+  const scopedBlocks = [...css.matchAll(/#portalQrScannerModal\s+\.portal-qr-live-pane\s*\{([^}]+)\}/g)];
+  assert.ok(scopedBlocks.length >= 3, "Expected default + mobile breakpoint rules for #portalQrScannerModal .portal-qr-live-pane");
+  for (const [, body] of scopedBlocks) {
+    assert.match(body, /display:\s*flex;/);
+    assert.match(body, /flex-direction:\s*column;/);
+    assert.match(body, /align-items:\s*center;/);
+    assert.match(body, /justify-content:\s*center;/);
+    assert.doesNotMatch(body, /justify-content:\s*safe\s+center;/);
+  }
+
+  // 3. Base .portal-qr-live-pane rule also explicitly enforces flex-direction: column, align-items: center, justify-content: center
+  const baseBlock = css.match(/\n\.portal-qr-live-pane\s*\{([^}]+)\}/);
+  assert.ok(baseBlock, "Missing base .portal-qr-live-pane rule");
+  assert.match(baseBlock[1], /display:\s*flex;/);
+  assert.match(baseBlock[1], /flex-direction:\s*column;/);
+  assert.match(baseBlock[1], /align-items:\s*center;/);
+  assert.match(baseBlock[1], /justify-content:\s*center;/);
+  assert.doesNotMatch(baseBlock[1], /justify-content:\s*safe\s+center;/);
+});
+
 
 
 

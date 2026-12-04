@@ -506,6 +506,8 @@ export function createCameraQrScannerController({
   let scanningFrame = false;
   let torchSupported = false;
   let torchEnabled = false;
+  let torchChecked = false;
+  let detachVideoTorchListeners = null;
 
   const getActiveVideoTrack = () => {
     if (!activeStream) return null;
@@ -531,10 +533,22 @@ export function createCameraQrScannerController({
         if (caps && Array.isArray(caps.fillLightMode)) {
           return caps.fillLightMode.includes("flash") || caps.fillLightMode.includes("torch");
         }
-        return false;
       } catch {
-        return false;
+        // Fall through to track settings probe
       }
+    }
+    if (typeof track.getSettings === "function") {
+      try {
+        const settings = track.getSettings();
+        if (settings && typeof settings.torch === "boolean") {
+          return true;
+        }
+      } catch {
+        // Ignore settings query errors
+      }
+    }
+    if (typeof track.getCapabilities === "function") {
+      return false;
     }
     try {
       const supportedConstraints =
@@ -574,7 +588,7 @@ export function createCameraQrScannerController({
 
   const emitTorchState = () => {
     try {
-      onTorchChange({ supported: torchSupported, enabled: torchEnabled });
+      onTorchChange({ supported: torchSupported, enabled: torchEnabled, checked: torchChecked });
     } catch {
       // Ignore UI callback errors
     }
@@ -583,17 +597,19 @@ export function createCameraQrScannerController({
   const refreshTorchSupport = async () => {
     const track = getActiveVideoTrack();
     if (!running || !track) {
-      if (torchSupported || torchEnabled) {
+      if (torchSupported || torchEnabled || torchChecked) {
         torchSupported = false;
         torchEnabled = false;
+        torchChecked = false;
         emitTorchState();
       }
       return false;
     }
     const nextSupported = await detectTorchSupportAsync(track);
     if (!running) return false;
-    const changed = nextSupported !== torchSupported;
+    const changed = nextSupported !== torchSupported || !torchChecked;
     torchSupported = nextSupported;
+    torchChecked = true;
     if (!torchSupported) {
       torchEnabled = false;
     }
@@ -604,6 +620,14 @@ export function createCameraQrScannerController({
   };
 
   const stopTracks = () => {
+    if (typeof detachVideoTorchListeners === "function") {
+      try {
+        detachVideoTorchListeners();
+      } catch {
+        // Ignore listener cleanup errors
+      }
+      detachVideoTorchListeners = null;
+    }
     if (activeStream) {
       const videoTrack = getActiveVideoTrack();
       if (torchEnabled && videoTrack && typeof videoTrack.applyConstraints === "function") {
@@ -624,9 +648,10 @@ export function createCameraQrScannerController({
       }
     }
     activeStream = null;
-    if (torchSupported || torchEnabled) {
+    if (torchSupported || torchEnabled || torchChecked) {
       torchSupported = false;
       torchEnabled = false;
+      torchChecked = false;
       emitTorchState();
     }
     if (videoEl) {
@@ -720,12 +745,24 @@ export function createCameraQrScannerController({
     const activeVideoTrack = getActiveVideoTrack();
     torchSupported = detectTorchSupportSync(activeVideoTrack);
     torchEnabled = false;
+    torchChecked = false;
     emitTorchState();
 
     if (videoEl) {
       videoEl.srcObject = activeStream;
       videoEl.setAttribute?.("playsinline", "true");
       videoEl.muted = true;
+      if (typeof videoEl.addEventListener === "function") {
+        const onVideoReadyProbe = () => {
+          refreshTorchSupport().catch(() => {});
+        };
+        videoEl.addEventListener("loadedmetadata", onVideoReadyProbe, { once: true });
+        videoEl.addEventListener("playing", onVideoReadyProbe, { once: true });
+        detachVideoTorchListeners = () => {
+          videoEl.removeEventListener?.("loadedmetadata", onVideoReadyProbe);
+          videoEl.removeEventListener?.("playing", onVideoReadyProbe);
+        };
+      }
       try {
         await videoEl.play?.();
       } catch {
@@ -822,7 +859,14 @@ export function createCameraQrScannerController({
         return { ok: true, supported: true, enabled: torchEnabled };
       } catch (fallbackErr) {
         torchEnabled = false;
-        if (typeof track.getCapabilities !== "function") {
+        torchChecked = true;
+        const errName = String(fallbackErr?.name || err?.name || "");
+        if (
+          typeof track.getCapabilities !== "function" ||
+          errName === "OverconstrainedError" ||
+          errName === "NotSupportedError" ||
+          errName === "TypeError"
+        ) {
           torchSupported = false;
         }
         emitTorchState();
@@ -830,6 +874,7 @@ export function createCameraQrScannerController({
           ok: false,
           supported: torchSupported,
           enabled: false,
+          checked: torchChecked,
           reason:
             fallbackErr?.message ||
             err?.message ||
