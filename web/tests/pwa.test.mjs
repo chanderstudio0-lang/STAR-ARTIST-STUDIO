@@ -10522,8 +10522,24 @@ test("portalQrScannerModal enforces 2-second error cooldown / debouncing in QR d
     "#portalQrAnalyzingIndicator must appear directly below the camera feed (#portalQrViewfinder)"
   );
 
+  assert.ok(
+    appJs.slice(camStart, camEnd).includes('typeof navigator !== "undefined"'),
+    "startPortalQrLiveCamera must guard navigator access with typeof navigator !== 'undefined' for Node 20 / non-browser safety"
+  );
   assert.equal(PORTAL_QR_ERROR_COOLDOWN_MS, 2000);
-  startPortalQrLiveCamera();
+
+  // Execute startPortalQrLiveCamera() with globalThis.navigator absent to mirror Node.js 20 CI
+  const origNavigatorDesc = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  if (origNavigatorDesc && origNavigatorDesc.configurable) {
+    delete globalThis.navigator;
+  }
+  try {
+    startPortalQrLiveCamera();
+  } finally {
+    if (origNavigatorDesc) {
+      Object.defineProperty(globalThis, "navigator", origNavigatorDesc);
+    }
+  }
   assert.ok(capturedCallbacks, "Camera scanner controller callbacks must be registered");
   assert.equal(typeof capturedCallbacks.onScanAttempt, "function", "onScanAttempt callback must be wired");
 
