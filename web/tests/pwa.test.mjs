@@ -11646,16 +11646,204 @@ test("#portalQrScannerModal .portal-qr-live-pane explicitly stacks status displa
   assert.doesNotMatch(baseBlock[1], /justify-content:\s*safe\s+center;/);
 });
 
+test("portalQrScannerModal transitions UI from processing to error with actionable feedback when camera permission is denied", async () => {
+  const i18nMod = await import(pathToFileURL(path.join(webDir, "js/i18n.js")).href);
+  const scannerMod = await import(pathToFileURL(path.join(webDir, "js/qr-pay-scanner.js")).href);
+  const appJs = fs.readFileSync(path.join(webDir, "js/app.js"), "utf8");
 
+  const helperStart = appJs.indexOf("function getFriendlyQrProcessingErrorMessage(");
+  const helperEnd = appJs.indexOf("function setPortalQrConfirmPaymentState(");
+  const camStart = appJs.indexOf("function startPortalQrLiveCamera()");
+  const camEnd = appJs.indexOf("function openPortalQrScannerModal(");
+  assert.ok(helperStart > 0 && helperEnd > helperStart, "Missing QR scanner UI helpers in app.js");
+  assert.ok(camStart > 0 && camEnd > camStart, "Missing startPortalQrLiveCamera in app.js");
 
+  const makeEl = (hidden = true) => {
+    const cls = new Set(hidden ? ["hidden"] : []);
+    const attrs = {};
+    const statusTextSpan = { textContent: "" };
+    const analyzingTextSpan = { textContent: "" };
+    const initLabelSpan = { textContent: "" };
+    const torchLabelSpan = { textContent: "" };
+    return {
+      textContent: "",
+      innerHTML: "",
+      disabled: false,
+      srcObject: null,
+      attrs,
+      statusTextSpan,
+      analyzingTextSpan,
+      initLabelSpan,
+      torchLabelSpan,
+      pause: () => {},
+      play: async () => {},
+      scrollIntoView: () => {},
+      setAttribute: (k, v) => {
+        attrs[k] = String(v);
+      },
+      getAttribute: (k) => attrs[k] ?? null,
+      querySelector: (sel) => {
+        if (sel === ".portal-qr-status-display-text") return statusTextSpan;
+        if (sel === ".portal-qr-analyzing-text") return analyzingTextSpan;
+        if (sel === ".portal-qr-init-label") return initLabelSpan;
+        if (sel === ".portal-qr-torch-label") return torchLabelSpan;
+        return null;
+      },
+      classList: {
+        add: (c) => cls.add(c),
+        remove: (c) => cls.delete(c),
+        contains: (c) => cls.has(c),
+        toggle: (c, force) => {
+          if (typeof force === "boolean") {
+            if (force) cls.add(c);
+            else cls.delete(c);
+            return force;
+          }
+          if (cls.has(c)) {
+            cls.delete(c);
+            return false;
+          }
+          cls.add(c);
+          return true;
+        }
+      }
+    };
+  };
 
+  const els = {
+    portalQrPermissionNotice: makeEl(true),
+    portalQrLiveScannerPane: makeEl(false),
+    portalQrSuccessState: makeEl(true),
+    portalQrSuccessMeta: makeEl(false),
+    portalQrScannerVideo: makeEl(false),
+    portalQrScannerCanvas: { getContext: () => ({ drawImage: () => {}, getImageData: () => null }) },
+    portalQrScannerReticle: makeEl(false),
+    portalQrAnalyzingIndicator: makeEl(true),
+    portalQrCameraInitOverlay: makeEl(true),
+    portalQrScannerProgress: makeEl(true),
+    portalQrScannerModal: makeEl(false),
+    portalQrScannerStatus: makeEl(false),
+    portalQrScannerStatusDisplay: makeEl(false),
+    portalQrScannerError: makeEl(true),
+    portalQrFlashlightBtn: makeEl(true)
+  };
 
+  const state = { user: { uid: "u1", emailVerified: true }, portalScannedUpiPayment: null };
+  const confirmCalls = [];
+  let pendingReject = null;
+  let capturedStartPromise = null;
+  let portalQrScannerController = null;
 
+  const harness = new Function(
+    "document",
+    "t",
+    "state",
+    "portalQrScannerController",
+    "isAuthenticatedMember",
+    "setPortalQrConfirmPaymentState",
+    "showToast",
+    "createCameraQrScannerController",
+    "handleScannedQrCodeInModal",
+    `${appJs.slice(helperStart, helperEnd)}\n${appJs.slice(camStart, camEnd)}\nreturn { startPortalQrLiveCamera, isPortalQrScannerInErrorCooldown, clearPortalQrErrorCooldown };`
+  );
 
+  const t = (k) => i18nMod.TRANSLATIONS.en[k] || k;
+  const {
+    startPortalQrLiveCamera,
+    isPortalQrScannerInErrorCooldown,
+    clearPortalQrErrorCooldown
+  } = harness(
+    { getElementById: (id) => els[id] || null },
+    t,
+    state,
+    portalQrScannerController,
+    () => true,
+    (payload) => confirmCalls.push(payload),
+    () => {},
+    (opts) => {
+      const controller = scannerMod.createCameraQrScannerController({
+        ...opts,
+        getUserMedia: () =>
+          new Promise((_, reject) => {
+            pendingReject = reject;
+          })
+      });
+      return {
+        ...controller,
+        start: () => {
+          capturedStartPromise = controller.start();
+          return capturedStartPromise;
+        }
+      };
+    },
+    () => ({ valid: false, error: "Invalid QR" })
+  );
 
+  const expectedDeniedMessage =
+    "Camera permission was denied. Allow camera access in your browser settings or upload a QR image below.";
 
+  for (const deniedErrName of ["NotAllowedError", "PermissionDeniedError"]) {
+    clearPortalQrErrorCooldown();
+    pendingReject = null;
+    capturedStartPromise = null;
+    confirmCalls.length = 0;
 
+    // 1. Starting live camera enters processing state while waiting for browser permission prompt
+    startPortalQrLiveCamera();
+    assert.equal(typeof pendingReject, "function", `getUserMedia must be awaiting permission for ${deniedErrName}`);
+    assert.ok(capturedStartPromise instanceof Promise, "controller.start() must return a Promise");
 
+    assert.equal(els.portalQrScannerModal.attrs["data-scanner-state"], "processing");
+    assert.equal(els.portalQrScannerModal.classList.contains("is-success-state"), false);
+    assert.equal(els.portalQrScannerStatusDisplay.attrs["data-status-state"], "processing");
+    assert.equal(els.portalQrScannerStatusDisplay.classList.contains("is-processing"), true);
+    assert.equal(els.portalQrScannerStatusDisplay.classList.contains("is-error"), false);
+    assert.equal(els.portalQrScannerStatusDisplay.statusTextSpan.textContent, t("portalScanQrStatusProcessing"));
+    assert.equal(els.portalQrCameraInitOverlay.classList.contains("hidden"), false);
+    assert.equal(els.portalQrCameraInitOverlay.attrs["aria-busy"], "true");
+    assert.equal(els.portalQrCameraInitOverlay.initLabelSpan.textContent, t("portalScanQrStartingCamera"));
+    assert.equal(els.portalQrScannerProgress.classList.contains("hidden"), false);
+    assert.equal(els.portalQrScannerProgress.attrs["data-progress-mode"], "processing");
+    assert.equal(els.portalQrScannerProgress.attrs["aria-busy"], "true");
+    assert.equal(els.portalQrScannerError.classList.contains("hidden"), true);
+    assert.equal(els.portalQrScannerError.textContent, "");
+    assert.equal(els.portalQrScannerStatus.textContent, t("portalScanQrStartingCamera"));
+    assert.deepEqual(confirmCalls.at(-1), { enabled: false, verifiedQr: null });
+    assert.equal(els.portalQrFlashlightBtn.classList.contains("hidden"), true);
 
+    // 2. Reject camera permission -> modal transitions cleanly from processing to error state
+    const permissionErr = Object.assign(new Error("User denied camera access"), { name: deniedErrName });
+    pendingReject(permissionErr);
+    const started = await capturedStartPromise;
 
+    assert.equal(started, false, `controller.start() must resolve false on ${deniedErrName}`);
+    assert.equal(els.portalQrScannerModal.attrs["data-scanner-state"], "error");
+    assert.equal(els.portalQrScannerModal.classList.contains("is-success-state"), false);
+    assert.equal(els.portalQrScannerStatusDisplay.attrs["data-status-state"], "error");
+    assert.equal(els.portalQrScannerStatusDisplay.classList.contains("is-error"), true);
+    assert.equal(els.portalQrScannerStatusDisplay.classList.contains("is-processing"), false);
+    assert.equal(els.portalQrScannerStatusDisplay.classList.contains("is-analyzing"), false);
+    assert.equal(els.portalQrScannerStatusDisplay.classList.contains("is-found"), false);
+    assert.equal(els.portalQrScannerStatusDisplay.classList.contains("is-idle"), false);
+    assert.equal(els.portalQrScannerStatusDisplay.statusTextSpan.textContent, t("portalScanQrStatusError"));
 
+    // 3. Initializing overlay, progress bar, and analyzing cues are cleared/hidden on error
+    assert.equal(els.portalQrCameraInitOverlay.classList.contains("hidden"), true);
+    assert.equal(els.portalQrCameraInitOverlay.attrs["aria-busy"], "false");
+    assert.equal(els.portalQrScannerProgress.classList.contains("hidden"), true);
+    assert.equal(els.portalQrScannerProgress.attrs["data-progress-mode"], "idle");
+    assert.equal(els.portalQrScannerProgress.attrs["aria-busy"], "false");
+    assert.equal(els.portalQrAnalyzingIndicator.classList.contains("hidden"), true);
+    assert.equal(els.portalQrScannerReticle.classList.contains("is-analyzing"), false);
+
+    // 4. Actionable permission-denied error banner and retry/upload guidance are shown
+    assert.equal(els.portalQrScannerError.classList.contains("hidden"), false);
+    assert.equal(els.portalQrScannerError.textContent, expectedDeniedMessage);
+    assert.equal(els.portalQrScannerStatus.textContent, t("portalScanQrTryAgainHint"));
+    assert.equal(els.portalQrLiveScannerPane.classList.contains("hidden"), false);
+    assert.equal(els.portalQrSuccessState.classList.contains("hidden"), true);
+    assert.equal(els.portalQrSuccessState.attrs["data-success-active"], "false");
+    assert.equal(els.portalQrFlashlightBtn.classList.contains("hidden"), true);
+    assert.equal(isPortalQrScannerInErrorCooldown(), true, "Error cooldown must engage after permission denial");
+  }
+});
