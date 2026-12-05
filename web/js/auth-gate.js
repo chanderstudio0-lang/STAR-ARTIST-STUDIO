@@ -307,6 +307,7 @@ export function syncAuthGateDom(
       "view-companies",
       "view-network",
       "view-gallery",
+      "view-notifications",
       "view-admin"
     ]) {
       const sec = doc.getElementById(viewId);
@@ -314,6 +315,13 @@ export function syncAuthGateDom(
       sec.classList?.toggle("hidden", true);
       sec.hidden = true;
       sec.setAttribute?.("aria-hidden", "true");
+    }
+
+    const headerNotifBtn = doc.getElementById("headerNotificationsBtn");
+    if (headerNotifBtn) {
+      headerNotifBtn.classList?.toggle("hidden", true);
+      if ("hidden" in headerNotifBtn) headerNotifBtn.hidden = true;
+      headerNotifBtn.setAttribute?.("aria-hidden", "true");
     }
 
     for (const infoRoute of PUBLIC_INFO_ROUTES) {

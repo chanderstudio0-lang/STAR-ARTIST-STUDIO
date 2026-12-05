@@ -25,6 +25,12 @@ import {
   syncAdminUiVisibility
 } from "./admin-guard.js";
 import {
+  buildUnifiedNotifications,
+  syncHeaderNotificationBadge,
+  renderNotificationCenterHtml,
+  markAllNotificationsInStore
+} from "./notifications.js";
+import {
   isAuthenticatedMember,
   isPublicInfoRoute,
   extractAuthRouteFromUrl,
@@ -204,6 +210,8 @@ import {
   fetchMyModels,
   fetchMyNotifications,
   markMyNotificationRead,
+  markAllMyNotificationsRead,
+  subscribeMyNotifications,
   submitModelRegistration,
   updateMyModelProfile,
   submitGalleryUpload,
@@ -422,6 +430,8 @@ const state = {
   queuedOfflineBookings: [],
   myModels: [],
   myNotifications: [],
+  notificationFilter: "all",
+  isMarkingAllNotificationsRead: false,
   myUserProfile: null,
   myCustomerCatalogs: [],
   myCustomerSlots: [],
@@ -731,6 +741,12 @@ function applyTranslations() {
   if (isAuthenticatedMember(state.user)) {
     renderProNetworkView();
     renderCustomerPortalView();
+    updateHeaderNotificationsBadge();
+    if (state.route === "notifications") {
+      renderNotificationsView();
+    }
+  } else {
+    updateHeaderNotificationsBadge();
   }
 
   if (hasVerifiedAdminSession() && state.route === "admin") {
@@ -814,7 +830,7 @@ function navigateTo(route, { silentBlock = false } = {}) {
   if (route !== "portal") {
     closePortalQrScannerModal();
   }
-  const validRoutes = ["home", "portal", "catalog", "booking", "models", "companies", "network", "gallery", "about", "privacy", "terms", "admin"];
+  const validRoutes = ["home", "portal", "catalog", "booking", "models", "companies", "network", "gallery", "notifications", "about", "privacy", "terms", "admin"];
   const authenticated = isAuthenticatedMember(state.user);
   const isAdminNow = hasVerifiedAdminSession();
   const access = resolveAuthenticatedAccess({
@@ -954,6 +970,10 @@ function navigateTo(route, { silentBlock = false } = {}) {
   if (target === "network") {
     renderProNetworkView();
   }
+  if (target === "notifications") {
+    renderNotificationsView();
+    window.scrollTo?.({ top: 0, behavior: "smooth" });
+  }
   if (target === "about" || target === "privacy" || target === "terms") {
     if (target === "privacy" || target === "terms") {
       renderLegalPages();
@@ -963,6 +983,7 @@ function navigateTo(route, { silentBlock = false } = {}) {
   if (target === "admin" && isAdminNow) {
     loadAdminConsole();
   }
+  updateHeaderNotificationsBadge();
 }
 
 function renderServiceCards(containerId, services) {
@@ -1902,6 +1923,10 @@ async function ensureAdminRealtimeTracker() {
             return;
           }
           state.adminEmailAlerts = liveAlerts;
+          updateHeaderNotificationsBadge();
+          if (state.route === "notifications") {
+            renderNotificationsView();
+          }
           if (state.route === "admin") {
             renderAdminConsole();
           }
@@ -2391,6 +2416,11 @@ async function refreshCloudData() {
       renderTestimonialCarousel();
       renderProNetworkView();
       renderCustomerPortalView({ checkUrlDeepLink: state.route === "portal" });
+      updateHeaderNotificationsBadge();
+      if (state.route === "notifications") {
+        renderNotificationsView();
+      }
+      await startUserNotificationsSubscription();
       await startUserPrivateChatSubscription();
       if (state.isAdmin && state.route === "admin") {
         await loadAdminConsole();
@@ -2423,7 +2453,9 @@ async function refreshCloudData() {
       state.myChatThreads = [];
       state.activeUserChatId = "";
       state.activeUserChatMessages = [];
+      stopUserNotificationsSubscription();
       stopUserChatSubscriptions();
+      updateHeaderNotificationsBadge();
       prefillCompanyFormsFromProfile(null);
       renderMyModels();
       renderMyCompanyBookings();
@@ -3303,6 +3335,8 @@ function wireEvents() {
           state.adminEmailAlerts = (state.adminEmailAlerts || []).map((a) =>
             a.id === alertId ? { ...a, isRead: true } : a
           );
+          updateHeaderNotificationsBadge();
+          if (state.route === "notifications") renderNotificationsView();
           renderAdminConsole();
         } catch (err) {
           showToast(err.message || "Unable to update alert status.");
@@ -3325,6 +3359,8 @@ function wireEvents() {
           state.adminEmailAlerts = (state.adminEmailAlerts || []).map((a) =>
             idSet.has(a.id) ? { ...a, isRead: true } : a
           );
+          updateHeaderNotificationsBadge();
+          if (state.route === "notifications") renderNotificationsView();
           showToast(t("adminEmailAlertMarkedAllReadToast"));
           renderAdminConsole();
         } catch (err) {
@@ -3608,11 +3644,36 @@ function wireEvents() {
           state.myNotifications = state.myNotifications.map((n) =>
             n.id === notifId ? { ...n, isRead: true } : n
           );
+          updateHeaderNotificationsBadge();
+          if (state.route === "notifications") renderNotificationsView();
           renderMyModels();
         } catch (err) {
           showToast(err.message || "Unable to update notification.");
         }
       }
+    } else if (e.target.closest("[data-notif-filter]")) {
+      const btn = e.target.closest("[data-notif-filter]");
+      const nextFilter = btn.getAttribute("data-notif-filter") || "all";
+      state.notificationFilter = nextFilter;
+      renderNotificationsView();
+    } else if (e.target.closest("#notifMarkAllReadBtn")) {
+      await markAllUnifiedNotificationsRead();
+    } else if (e.target.closest("[data-mark-notif-read]")) {
+      const btn = e.target.closest("[data-mark-notif-read]");
+      const notifId = btn.getAttribute("data-mark-notif-read") || "";
+      const source = btn.getAttribute("data-notif-source") || "user_notification";
+      if (notifId) {
+        await markUnifiedNotificationRead(notifId, source);
+      }
+    } else if (e.target.closest("[data-open-notif-route]")) {
+      const btn = e.target.closest("[data-open-notif-route]");
+      const targetRoute = btn.getAttribute("data-open-notif-route") || "portal";
+      const notifId = btn.getAttribute("data-open-notif-id") || "";
+      const source = btn.getAttribute("data-notif-source") || "user_notification";
+      if (notifId) {
+        await markUnifiedNotificationRead(notifId, source, { silent: true });
+      }
+      navigateTo(targetRoute);
     } else if (e.target.closest("[data-profile-photo-src]")) {
       const btn = e.target.closest("[data-profile-photo-src]");
       const nextSrc = btn.getAttribute("data-profile-photo-src");
@@ -6053,15 +6114,173 @@ function clearProtectedStudioViews() {
     "proMessagesBody",
     "proPortfolioPhotosPreview",
     "hireReferencePhotosPreview",
-    "outRefPhotosPreview"
+    "outRefPhotosPreview",
+    "notificationsListContainer"
   ]) {
     const el = document.getElementById(id);
     if (el) el.innerHTML = "";
   }
+  stopUserNotificationsSubscription();
+  updateHeaderNotificationsBadge();
   const desktopChatBadge = document.getElementById("desktopChatUnreadBadge");
   if (desktopChatBadge) {
     desktopChatBadge.textContent = "0";
     desktopChatBadge.classList.add("hidden");
+  }
+}
+
+let userNotificationsUnsubscribe = null;
+
+function stopUserNotificationsSubscription() {
+  if (typeof userNotificationsUnsubscribe === "function") {
+    try {
+      userNotificationsUnsubscribe();
+    } catch {
+      // Ignore cleanup errors
+    }
+    userNotificationsUnsubscribe = null;
+  }
+}
+
+async function startUserNotificationsSubscription() {
+  stopUserNotificationsSubscription();
+  if (!state.firebaseReady || !isAuthenticatedMember(state.user)) return;
+  try {
+    userNotificationsUnsubscribe = await subscribeMyNotifications(state.user.uid, {
+      onNotifications: (items) => {
+        state.myNotifications = Array.isArray(items) ? items : [];
+        updateHeaderNotificationsBadge();
+        renderMyModels();
+        if (state.route === "notifications") {
+          renderNotificationsView();
+        }
+      },
+      onError: (err) => {
+        console.warn("Realtime notifications listener warning:", err?.message || err);
+      }
+    });
+  } catch (err) {
+    console.warn("Unable to start notifications listener:", err?.message || err);
+  }
+}
+
+function getUnifiedNotifications() {
+  if (!isAuthenticatedMember(state.user)) return [];
+  return buildUnifiedNotifications({
+    myNotifications: state.myNotifications,
+    adminEmailAlerts: state.adminEmailAlerts,
+    isAdmin: hasVerifiedAdminSession()
+  });
+}
+
+function updateHeaderNotificationsBadge() {
+  const authenticated = isAuthenticatedMember(state.user);
+  const items = authenticated ? getUnifiedNotifications() : [];
+  return syncHeaderNotificationBadge(document, {
+    notifications: items,
+    isAuthenticated: authenticated,
+    activeRoute: state.route,
+    t
+  });
+}
+
+function renderNotificationsView() {
+  const container = document.getElementById("notificationsListContainer");
+  const markAllBtn = document.getElementById("notifMarkAllReadBtn");
+  const allCountEl = document.getElementById("notifCountAll");
+  const unreadCountEl = document.getElementById("notifCountUnread");
+  const readCountEl = document.getElementById("notifCountRead");
+
+  const items = getUnifiedNotifications();
+  const unreadCount = items.filter((n) => n.isRead !== true).length;
+  const readCount = items.length - unreadCount;
+
+  if (allCountEl) allCountEl.textContent = String(items.length);
+  if (unreadCountEl) unreadCountEl.textContent = String(unreadCount);
+  if (readCountEl) readCountEl.textContent = String(readCount);
+  if (markAllBtn) {
+    const busy = Boolean(state.isMarkingAllNotificationsRead);
+    markAllBtn.classList.toggle("hidden", unreadCount === 0 && !busy);
+    markAllBtn.disabled = busy || unreadCount === 0;
+    markAllBtn.setAttribute("aria-busy", busy ? "true" : "false");
+    markAllBtn.textContent = busy ? t("notifMarkingAllReadBtn") : t("notifMarkAllReadBtn");
+  }
+
+  document.querySelectorAll("[data-notif-filter]").forEach((btn) => {
+    const isActive = btn.getAttribute("data-notif-filter") === (state.notificationFilter || "all");
+    btn.classList.toggle("active", isActive);
+    btn.setAttribute("aria-selected", isActive ? "true" : "false");
+  });
+
+  if (container) {
+    container.innerHTML = renderNotificationCenterHtml({
+      notifications: items,
+      filter: state.notificationFilter || "all",
+      lang: state.lang,
+      t,
+      escapeHtml
+    });
+  }
+  updateHeaderNotificationsBadge();
+}
+
+async function markUnifiedNotificationRead(notifId, source = "user_notification", { silent = false } = {}) {
+  if (!isAuthenticatedMember(state.user) || !notifId) return;
+  try {
+    if (source === "admin_alert" && hasVerifiedAdminSession()) {
+      await adminMarkEmailAlertRead(notifId);
+      state.adminEmailAlerts = (state.adminEmailAlerts || []).map((a) =>
+        a.id === notifId ? { ...a, isRead: true } : a
+      );
+      if (state.route === "admin") renderAdminConsole();
+    } else {
+      await markMyNotificationRead(state.user.uid, notifId);
+      state.myNotifications = (state.myNotifications || []).map((n) =>
+        n.id === notifId ? { ...n, isRead: true } : n
+      );
+      renderMyModels();
+    }
+    updateHeaderNotificationsBadge();
+    if (state.route === "notifications") renderNotificationsView();
+  } catch (err) {
+    if (!silent) showToast(err.message || "Unable to update notification.");
+  }
+}
+
+async function markAllUnifiedNotificationsRead() {
+  if (!isAuthenticatedMember(state.user) || state.isMarkingAllNotificationsRead) return;
+  const isAdmin = hasVerifiedAdminSession();
+  const hasUnread = getUnifiedNotifications().some((n) => n.isRead !== true);
+  if (!hasUnread) return;
+
+  state.isMarkingAllNotificationsRead = true;
+  renderNotificationsView();
+  try {
+    const result = await markAllNotificationsInStore({
+      uid: state.user.uid,
+      myNotifications: state.myNotifications,
+      adminEmailAlerts: state.adminEmailAlerts,
+      isAdmin,
+      markAllUserRead: markAllMyNotificationsRead,
+      markAllAdminRead: adminMarkAllEmailAlertsRead
+    });
+    if (result.updatedUserIds.length) {
+      state.myNotifications = result.nextMyNotifications;
+      renderMyModels();
+    }
+    if (result.updatedAdminIds.length) {
+      state.adminEmailAlerts = result.nextAdminEmailAlerts;
+      if (state.route === "admin") renderAdminConsole();
+    }
+    if (result.updatedCount > 0) {
+      showToast(t("notifMarkedAllReadToast"));
+    }
+  } catch (err) {
+    showToast(err.message || "Unable to mark notifications as read.");
+  } finally {
+    state.isMarkingAllNotificationsRead = false;
+    updateHeaderNotificationsBadge();
+    renderNotificationsView();
   }
 }
 
@@ -6081,6 +6300,7 @@ function renderProtectedStudioViews() {
   syncTestimonialAutoplayTimer();
   renderMyBookings();
   renderMyModels();
+  updateHeaderNotificationsBadge();
   renderPublicModels();
   renderSelectedRequestedModels();
   renderMyCompanyBookings();

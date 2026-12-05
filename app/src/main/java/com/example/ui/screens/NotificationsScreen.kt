@@ -203,6 +203,7 @@ fun NotificationsScreen(
             if (unreadCount > 0) {
                 TextButton(
                     onClick = onMarkAllNotificationsRead,
+                    enabled = !isSubmitting,
                     modifier = Modifier.testTag("mark_all_read_button")
                 ) {
                     Icon(
@@ -213,7 +214,7 @@ fun NotificationsScreen(
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = if (language == AppLanguage.HINDI) "सभी पढ़ें" else "Mark Read ($unreadCount)",
+                        text = if (language == AppLanguage.HINDI) "सभी पढ़ें ($unreadCount)" else "Mark All as Read ($unreadCount)",
                         color = GoldPrimary,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold

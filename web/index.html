@@ -177,6 +177,42 @@
       </nav>
 
       <div class="topbar-actions">
+        <button
+          id="headerNotificationsBtn"
+          class="icon-btn header-notif-btn hidden"
+          type="button"
+          data-route="notifications"
+          data-read-state="read"
+          aria-label="Notifications"
+          title="Notifications"
+          hidden
+          aria-hidden="true"
+        >
+          <svg
+            class="header-notif-bell-icon"
+            viewBox="0 0 24 24"
+            width="20"
+            height="20"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+            focusable="false"
+          >
+            <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
+            <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+          </svg>
+          <span
+            id="headerNotificationsBadge"
+            class="header-notif-badge hidden"
+            data-unread-count="0"
+            data-read-state="read"
+            aria-live="polite"
+            aria-hidden="true"
+          >0</span>
+        </button>
         <button id="installAppBtn" class="icon-btn hidden" type="button" title="Install PWA">
           <span>+</span>
           <span data-i18n="installBtn">Install App</span>
@@ -1597,6 +1633,39 @@
         </div>
         <div id="adminTabBody" style="display: flex; flex-direction: column; gap: 14px;"></div>
       </div>
+    </section>
+
+    <!-- NOTIFICATIONS CENTER VIEW (ENTRY POINT FROM HEADER BELL BUTTON) -->
+    <section id="view-notifications" class="view-section hidden" hidden aria-hidden="true" aria-labelledby="notificationsHeading">
+      <div class="section-header notif-page-header">
+        <div>
+          <span class="eyebrow" data-i18n="notifPageEyebrow">STUDIO ALERTS &amp; UPDATES</span>
+          <h2 id="notificationsHeading" data-i18n="notifPageHeading">Notifications</h2>
+          <p data-i18n="notifPageSubheading">Track your studio booking updates, registration alerts, and read/unread notification history.</p>
+        </div>
+        <div class="notif-header-actions">
+          <button id="notifMarkAllReadBtn" type="button" class="btn-outline btn-sm hidden" data-i18n="notifMarkAllReadBtn">
+            Mark All as Read
+          </button>
+        </div>
+      </div>
+
+      <div class="filter-bar notif-filter-bar" role="tablist" aria-label="Notification Filter">
+        <button type="button" class="chip-btn active" data-notif-filter="all" role="tab" aria-selected="true">
+          <span data-i18n="notifFilterAll">All</span>
+          <span id="notifCountAll" class="filter-count-badge">0</span>
+        </button>
+        <button type="button" class="chip-btn" data-notif-filter="unread" role="tab" aria-selected="false">
+          <span data-i18n="notifFilterUnread">Unread</span>
+          <span id="notifCountUnread" class="filter-count-badge">0</span>
+        </button>
+        <button type="button" class="chip-btn" data-notif-filter="read" role="tab" aria-selected="false">
+          <span data-i18n="notifFilterRead">Read</span>
+          <span id="notifCountRead" class="filter-count-badge">0</span>
+        </button>
+      </div>
+
+      <div id="notificationsListContainer" class="notif-list-stack"></div>
     </section>
 
     <!-- ABOUT US VIEW (ACCESSIBLE FROM FOOTER — PUBLICLY VIEWABLE BEFORE & AFTER SIGN-IN) -->

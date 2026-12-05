@@ -1179,27 +1179,39 @@ class StudioRepository(private val db: FirebaseFirestore) {
         }
     }
 
-    suspend fun markAllNotificationsRead(userId: String, notificationIds: List<String>): Result<Unit> {
+    suspend fun markAllNotificationsRead(userId: String, notificationIds: List<String> = emptyList()): Result<Unit> {
         requireUserId()
         val cleanUserId = userId.trim()
-        val distinctIds = notificationIds.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(400)
-        if (cleanUserId.isEmpty() || distinctIds.isEmpty()) {
+        if (cleanUserId.isEmpty()) {
             return Result.success(Unit)
         }
         val path = "users/$cleanUserId/notifications"
         return try {
-            val batch = db.batch()
             val colRef = db.collection("users").document(cleanUserId).collection("notifications")
-            distinctIds.forEach { notifId ->
-                batch.update(
-                    colRef.document(notifId),
-                    mapOf(
-                        "isRead" to true,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                )
+            val providedIds = notificationIds.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+            val targetIds = if (providedIds.isNotEmpty()) {
+                providedIds
+            } else {
+                colRef.get().await().documents
+                    .filter { it.getBoolean("isRead") != true }
+                    .map { it.id }
             }
-            batch.commit().await()
+            if (targetIds.isEmpty()) {
+                return Result.success(Unit)
+            }
+            targetIds.chunked(450).forEach { chunk ->
+                val batch = db.batch()
+                chunk.forEach { notifId ->
+                    batch.update(
+                        colRef.document(notifId),
+                        mapOf(
+                            "isRead" to true,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
+                batch.commit().await()
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e

@@ -11847,3 +11847,298 @@ test("portalQrScannerModal transitions UI from processing to error with actionab
     assert.equal(isPortalQrScannerInErrorCooldown(), true, "Error cooldown must engage after permission denial");
   }
 });
+
+test("Header bell icon button displays read/unread badge and serves as authenticated entry point to Notification Center", async () => {
+  const html = fs.readFileSync(path.join(webDir, "index.html"), "utf8");
+  const css = fs.readFileSync(path.join(webDir, "styles.css"), "utf8");
+  const swJs = fs.readFileSync(path.join(webDir, "sw.js"), "utf8");
+  const notifMod = await import(pathToFileURL(path.join(webDir, "js/notifications.js")).href);
+  const authGateMod = await import(pathToFileURL(path.join(webDir, "js/auth-gate.js")).href);
+  const adminGuardMod = await import(pathToFileURL(path.join(webDir, "js/admin-guard.js")).href);
+  const i18nMod = await import(pathToFileURL(path.join(webDir, "js/i18n.js")).href);
+
+  // 1. Markup verification: bell button + badge inside header .topbar-actions and #view-notifications entry page
+  const topbarMatch = html.match(/<div class="topbar-actions">[\s\S]*?<\/div>/);
+  assert.ok(topbarMatch, "Missing .topbar-actions in web/index.html");
+  const topbarHtml = topbarMatch[0];
+  assert.ok(topbarHtml.includes('id="headerNotificationsBtn"'), "Header must include #headerNotificationsBtn");
+  assert.ok(topbarHtml.includes('data-route="notifications"'), "Header bell button must target notifications route");
+  assert.ok(topbarHtml.includes('class="header-notif-bell-icon"'), "Header button must include SVG bell icon");
+  assert.ok(topbarHtml.includes('id="headerNotificationsBadge"'), "Header button must include #headerNotificationsBadge");
+  assert.ok(html.includes('id="view-notifications"'), "HTML must include #view-notifications section");
+  assert.ok(html.includes('id="notifMarkAllReadBtn"'), "Notification view must include Mark All as Read button");
+  assert.ok(html.includes('data-notif-filter="all"') && html.includes('data-notif-filter="unread"') && html.includes('data-notif-filter="read"'));
+
+  // 2. CSS and Service Worker shell verification
+  for (const selector of [".header-notif-btn", ".header-notif-btn.has-unread", ".header-notif-badge", ".notif-card.is-unread"]) {
+    assert.ok(css.includes(selector), `styles.css must define ${selector}`);
+  }
+  assert.ok(swJs.includes('"/js/notifications.js"'), "sw.js must pre-cache /js/notifications.js");
+
+  // 3. Route & Auth Gate enforcement: locked when signed out, accessible when signed in
+  assert.ok(adminGuardMod.PUBLIC_ROUTES.includes("notifications"), "notifications must be registered in PUBLIC_ROUTES");
+  const locked = authGateMod.resolveAuthenticatedAccess({ requestedRoute: "notifications", user: null, isAdmin: false });
+  assert.equal(locked.authenticated, false);
+  assert.equal(locked.redirectedToAuth, true);
+  assert.equal(locked.postAuthRoute, "notifications");
+
+  const allowed = authGateMod.resolveAuthenticatedAccess({
+    requestedRoute: "notifications",
+    user: { uid: "cust_1", email: "user@example.com", emailVerified: true },
+    isAdmin: false
+  });
+  assert.equal(allowed.authenticated, true);
+  assert.equal(allowed.route, "notifications");
+
+  // 4. Header bell button & badge state transitions (signed out -> all read -> unread -> 99+ cap)
+  const makeStubEl = (initiallyHidden = true) => {
+    const cls = new Set(initiallyHidden ? ["hidden"] : []);
+    const attrs = {};
+    return {
+      hidden: initiallyHidden,
+      textContent: "",
+      attrs,
+      setAttribute: (k, v) => {
+        attrs[k] = String(v);
+      },
+      classList: {
+        add: (c) => cls.add(c),
+        remove: (c) => cls.delete(c),
+        contains: (c) => cls.has(c),
+        toggle: (c, force) => {
+          if (typeof force === "boolean") {
+            if (force) cls.add(c);
+            else cls.delete(c);
+            return force;
+          }
+          if (cls.has(c)) {
+            cls.delete(c);
+            return false;
+          }
+          cls.add(c);
+          return true;
+        }
+      }
+    };
+  };
+
+  const btnEl = makeStubEl(true);
+  const badgeEl = makeStubEl(true);
+  const fakeDoc = {
+    getElementById: (id) => {
+      if (id === "headerNotificationsBtn") return btnEl;
+      if (id === "headerNotificationsBadge") return badgeEl;
+      return null;
+    }
+  };
+  const tEn = (k) => i18nMod.TRANSLATIONS.en[k] || k;
+  const tHi = (k) => i18nMod.TRANSLATIONS.hi[k] || k;
+
+  // 4a. Signed-out state keeps bell button hidden
+  const signedOutState = notifMod.syncHeaderNotificationBadge(fakeDoc, {
+    notifications: [{ id: "n1", isRead: false }],
+    isAuthenticated: false,
+    activeRoute: "login",
+    t: tEn
+  });
+  assert.equal(signedOutState.visible, false);
+  assert.equal(btnEl.classList.contains("hidden"), true);
+  assert.equal(btnEl.hidden, true);
+  assert.equal(badgeEl.classList.contains("hidden"), true);
+
+  // 4b. Signed-in with all notifications read -> button visible, read state, red badge hidden
+  const allReadState = notifMod.syncHeaderNotificationBadge(fakeDoc, {
+    notifications: [{ id: "n1", isRead: true }],
+    isAuthenticated: true,
+    activeRoute: "home",
+    t: tEn
+  });
+  assert.equal(allReadState.visible, true);
+  assert.equal(allReadState.readState, "read");
+  assert.equal(allReadState.unreadCount, 0);
+  assert.equal(btnEl.classList.contains("hidden"), false);
+  assert.equal(btnEl.classList.contains("has-unread"), false);
+  assert.equal(btnEl.attrs["data-read-state"], "read");
+  assert.equal(badgeEl.classList.contains("hidden"), true);
+  assert.equal(badgeEl.attrs["data-read-state"], "read");
+  assert.equal(btnEl.attrs["aria-label"], i18nMod.TRANSLATIONS.en.notifHeaderAriaAllRead);
+
+  // 4c. Signed-in with 2 unread notifications -> red badge visible with count "2" and active route state
+  const unifiedCustomer = notifMod.buildUnifiedNotifications({
+    myNotifications: [
+      { id: "n1", title: "Booking Approved", message: "Your wedding shoot is approved.", bookingId: "BK-101", isRead: false, createdAt: { seconds: 2000 } },
+      { id: "n2", title: "Model Verified", message: "Profile approved by studio admin.", bookingId: "MD-22", isRead: false, createdAt: { seconds: 1500 } },
+      { id: "n3", title: "Old Update", message: "Completed shoot.", bookingId: "BK-099", isRead: true, createdAt: { seconds: 1000 } }
+    ],
+    adminEmailAlerts: [
+      { id: "a1", subject: "Secret Admin Alert", summary: "Admin only", recordId: "ADM-1", isRead: false, createdAt: { seconds: 3000 } }
+    ],
+    isAdmin: false
+  });
+  assert.equal(unifiedCustomer.length, 3, "Non-admin user must never receive admin alerts in unified notifications");
+
+  const unreadState = notifMod.syncHeaderNotificationBadge(fakeDoc, {
+    notifications: unifiedCustomer,
+    isAuthenticated: true,
+    activeRoute: "notifications",
+    t: tHi
+  });
+  assert.equal(unreadState.unreadCount, 2);
+  assert.equal(unreadState.readState, "unread");
+  assert.equal(btnEl.classList.contains("has-unread"), true);
+  assert.equal(btnEl.classList.contains("active"), true);
+  assert.equal(btnEl.attrs["data-read-state"], "unread");
+  assert.equal(badgeEl.classList.contains("hidden"), false);
+  assert.equal(badgeEl.textContent, "2");
+  assert.equal(badgeEl.attrs["data-unread-count"], "2");
+  assert.equal(badgeEl.attrs["data-read-state"], "unread");
+  assert.ok(btnEl.attrs["aria-label"].includes("2"), "Hindi aria-label must include unread count");
+
+  // 4d. Badge caps display at "99+" when more than 99 unread items exist
+  const manyUnread = Array.from({ length: 120 }, (_, i) => ({ id: `u_${i}`, isRead: false }));
+  const capped = notifMod.syncHeaderNotificationBadge(fakeDoc, {
+    notifications: manyUnread,
+    isAuthenticated: true,
+    activeRoute: "home",
+    t: tEn
+  });
+  assert.equal(capped.badgeText, "99+");
+  assert.equal(badgeEl.textContent, "99+");
+
+  // 5. Filtering and HTML rendering of Notification Center cards
+  assert.equal(notifMod.filterNotificationsList(unifiedCustomer, "unread").length, 2);
+  assert.equal(notifMod.filterNotificationsList(unifiedCustomer, "read").length, 1);
+  const renderedHtml = notifMod.renderNotificationCenterHtml({
+    notifications: unifiedCustomer,
+    filter: "unread",
+    lang: "en",
+    t: tEn
+  });
+  assert.ok(renderedHtml.includes("Booking Approved"));
+  assert.ok(renderedHtml.includes("BK-101"));
+  assert.ok(renderedHtml.includes('data-mark-notif-read="n1"'));
+  assert.ok(renderedHtml.includes('data-open-notif-route="portal"'));
+  assert.ok(!renderedHtml.includes("Old Update"), "Unread filter must exclude read notifications");
+});
+
+test("Notifications center 'Mark All as Read' updates database status for all user notifications and resets unread badge", async () => {
+  const notifMod = await import(pathToFileURL(path.join(webDir, "js/notifications.js")).href);
+  const firebaseJs = fs.readFileSync(path.join(webDir, "js/firebase.js"), "utf8");
+  const appJs = fs.readFileSync(path.join(webDir, "js/app.js"), "utf8");
+  const i18nMod = await import(pathToFileURL(path.join(webDir, "js/i18n.js")).href);
+
+  // 1. Firestore batch helper chunks cleanly past 500-op Firestore writeBatch limit
+  const thousandIds = Array.from({ length: 1000 }, (_, i) => `notif_${i}`);
+  const chunks = notifMod.chunkNotificationIds([...thousandIds, "notif_0", "", "  "]);
+  assert.equal(chunks.length, 3);
+  assert.equal(chunks[0].length, 450);
+  assert.equal(chunks[1].length, 450);
+  assert.equal(chunks[2].length, 100);
+
+  // 2. Verify firebase.js persists isRead: true in chunked writeBatch commits & can query Firestore directly
+  const markAllFnStart = firebaseJs.indexOf("export async function markAllMyNotificationsRead(");
+  const markAllFnEnd = firebaseJs.indexOf("export async function subscribeMyNotifications(");
+  assert.ok(markAllFnStart > 0 && markAllFnEnd > markAllFnStart, "markAllMyNotificationsRead must exist in firebase.js");
+  const markAllFnSrc = firebaseJs.slice(markAllFnStart, markAllFnEnd);
+  assert.ok(markAllFnSrc.includes("writeBatch"), "markAllMyNotificationsRead must use Firestore writeBatch");
+  assert.ok(markAllFnSrc.includes("isRead: true"), "markAllMyNotificationsRead must persist isRead: true");
+  assert.ok(markAllFnSrc.includes("BATCH_LIMIT = 450"), "markAllMyNotificationsRead must chunk batches safely <= 450");
+  assert.ok(markAllFnSrc.includes("getDocs(colRef)"), "markAllMyNotificationsRead must support loading unread docs directly from Firestore");
+  assert.ok(appJs.includes("isMarkingAllNotificationsRead"), "app.js must guard #notifMarkAllReadBtn with busy state");
+
+  // 3. Customer Mark All as Read updates all unread user notifications and never touches admin alerts
+  const userDbCalls = [];
+  const adminDbCalls = [];
+  const customerNotifs = [
+    { id: "u1", title: "Booking Confirmed", isRead: false },
+    { id: "u2", title: "Model Approved" }, // missing isRead treated as unread
+    { id: "u3", title: "Already Read", isRead: true }
+  ];
+  const adminAlerts = [
+    { id: "a1", subject: "New Booking Alert", isRead: false },
+    { id: "a2", subject: "New Model Alert" } // missing isRead treated as unread
+  ];
+
+  const custResult = await notifMod.markAllNotificationsInStore({
+    uid: "customer_42",
+    myNotifications: customerNotifs,
+    adminEmailAlerts: adminAlerts,
+    isAdmin: false,
+    markAllUserRead: async (uid, ids) => {
+      userDbCalls.push({ uid, ids });
+      return ids.length;
+    },
+    markAllAdminRead: async (ids) => {
+      adminDbCalls.push(ids);
+      return ids.length;
+    }
+  });
+
+  assert.equal(custResult.updatedCount, 2);
+  assert.deepEqual(custResult.updatedUserIds, ["u1", "u2"]);
+  assert.deepEqual(custResult.updatedAdminIds, []);
+  assert.equal(userDbCalls.length, 1);
+  assert.deepEqual(userDbCalls[0], { uid: "customer_42", ids: ["u1", "u2"] });
+  assert.equal(adminDbCalls.length, 0, "Non-admin user must never trigger admin alert updates");
+  assert.equal(custResult.nextMyNotifications.every((n) => n.isRead === true), true);
+
+  // Header bell badge transitions to read / 0 after Mark All as Read completes
+  const badgeAfter = notifMod.computeNotificationBadgeState(
+    notifMod.buildUnifiedNotifications({ myNotifications: custResult.nextMyNotifications, isAdmin: false }),
+    { isAuthenticated: true }
+  );
+  assert.equal(badgeAfter.unreadCount, 0);
+  assert.equal(badgeAfter.readState, "read");
+  assert.equal(badgeAfter.showBadge, false);
+
+  // 4. Verified Admin Mark All as Read updates both user notifications and unread admin alerts (including undefined isRead)
+  const adminResult = await notifMod.markAllNotificationsInStore({
+    uid: "admin_uid",
+    myNotifications: [{ id: "u9", title: "Personal", isRead: false }],
+    adminEmailAlerts: adminAlerts,
+    isAdmin: true,
+    markAllUserRead: async (uid, ids) => {
+      userDbCalls.push({ uid, ids });
+      return ids.length;
+    },
+    markAllAdminRead: async (ids) => {
+      adminDbCalls.push(ids);
+      return ids.length;
+    }
+  });
+  assert.equal(adminResult.updatedCount, 3);
+  assert.deepEqual(adminResult.updatedAdminIds, ["a1", "a2"]);
+  assert.equal(adminResult.nextAdminEmailAlerts.every((a) => a.isRead === true), true);
+
+  // 5. No-op when all notifications are already read (zero wasted DB writes)
+  const prevCalls = userDbCalls.length;
+  const noopResult = await notifMod.markAllNotificationsInStore({
+    uid: "customer_42",
+    myNotifications: custResult.nextMyNotifications,
+    isAdmin: false,
+    markAllUserRead: async (uid, ids) => userDbCalls.push({ uid, ids })
+  });
+  assert.equal(noopResult.updatedCount, 0);
+  assert.equal(userDbCalls.length, prevCalls);
+
+  // 6. Database failure rejects cleanly without falsely mutating input notifications to read
+  await assert.rejects(
+    () =>
+      notifMod.markAllNotificationsInStore({
+        uid: "customer_42",
+        myNotifications: customerNotifs,
+        isAdmin: false,
+        markAllUserRead: async () => {
+          throw new Error("Firestore offline");
+        }
+      }),
+    /Firestore offline/
+  );
+  assert.equal(customerNotifs[0].isRead, false, "Original unread notification must remain unread when DB write fails");
+
+  // 7. Bilingual labels exist for Mark All as Read busy & idle states
+  assert.ok(i18nMod.TRANSLATIONS.en.notifMarkAllReadBtn && i18nMod.TRANSLATIONS.en.notifMarkingAllReadBtn);
+  assert.ok(i18nMod.TRANSLATIONS.hi.notifMarkAllReadBtn && i18nMod.TRANSLATIONS.hi.notifMarkingAllReadBtn);
+});
+
+

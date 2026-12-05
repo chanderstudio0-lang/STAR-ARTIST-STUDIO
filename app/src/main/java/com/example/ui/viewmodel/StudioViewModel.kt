@@ -1655,16 +1655,27 @@ class StudioViewModel(
     }
 
     fun markAllNotificationsRead() {
-        if (currentUserId.isBlank()) return
+        if (currentUserId.isBlank() || _isSubmitting.value) return
         val unreadIds = myAppointmentNotifications.value.filter { !it.isRead }.map { it.id }
         if (unreadIds.isEmpty()) return
         viewModelScope.launch {
-            val res = repository.markAllNotificationsRead(currentUserId, unreadIds)
-            if (res.isSuccess) {
-                showSnackbar(
-                    if (_language.value == AppLanguage.HINDI) "सभी सूचनाएं पढ़ी हुई चिह्नित की गईं"
-                    else "All appointment alerts marked as read"
-                )
+            _isSubmitting.value = true
+            try {
+                val res = repository.markAllNotificationsRead(currentUserId, unreadIds)
+                if (res.isSuccess) {
+                    showSnackbar(
+                        if (_language.value == AppLanguage.HINDI) "सभी सूचनाएं पढ़ी हुई चिह्नित की गईं"
+                        else "All notifications marked as read"
+                    )
+                } else {
+                    showSnackbar(
+                        res.exceptionOrNull()?.localizedMessage
+                            ?: if (_language.value == AppLanguage.HINDI) "सूचनाएं अपडेट नहीं हो सकीं।"
+                            else "Unable to mark notifications as read."
+                    )
+                }
+            } finally {
+                _isSubmitting.value = false
             }
         }
     }

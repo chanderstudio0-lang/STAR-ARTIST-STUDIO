@@ -821,6 +821,66 @@ export async function markMyNotificationRead(uid, notificationId) {
   });
 }
 
+export async function markAllMyNotificationsRead(uid, notificationIds = null) {
+  const ctx = await initFirebaseClient();
+  const cleanUid = String(uid || "").trim();
+  if (!ctx.ready || !cleanUid) return 0;
+  const { fsMod, db } = ctx;
+  const colRef = fsMod.collection(db, "users", cleanUid, "notifications");
+
+  const idSet = new Set(
+    (Array.isArray(notificationIds) ? notificationIds : [])
+      .map((x) => String(x || "").trim())
+      .filter(Boolean)
+  );
+
+  // Also fetch any unread notification docs directly from Firestore if caller passed no IDs
+  if (!idSet.size) {
+    const snap = await fsMod.getDocs(colRef);
+    for (const d of snap.docs) {
+      if (d.data()?.isRead !== true) {
+        idSet.add(d.id);
+      }
+    }
+  }
+
+  const ids = [...idSet];
+  if (!ids.length) return 0;
+
+  const BATCH_LIMIT = 450;
+  for (let i = 0; i < ids.length; i += BATCH_LIMIT) {
+    const chunk = ids.slice(i, i + BATCH_LIMIT);
+    const batch = fsMod.writeBatch(db);
+    for (const notifId of chunk) {
+      batch.update(fsMod.doc(db, "users", cleanUid, "notifications", notifId), {
+        isRead: true,
+        updatedAt: fsMod.serverTimestamp()
+      });
+    }
+    await batch.commit();
+  }
+  return ids.length;
+}
+
+export async function subscribeMyNotifications(uid, { onNotifications, onError } = {}) {
+  const ctx = await initFirebaseClient();
+  if (!ctx.ready || !uid) return () => {};
+  const { fsMod, db } = ctx;
+  const colRef = fsMod.collection(db, "users", uid, "notifications");
+  return fsMod.onSnapshot(
+    colRef,
+    (snap) => {
+      const items = snap.docs
+        .map((d) => ({ id: d.id, ...d.data() }))
+        .sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
+      onNotifications?.(items);
+    },
+    (err) => {
+      onError?.(err);
+    }
+  );
+}
+
 export async function submitGalleryUpload(payload, autoApprove = false) {
   const ctx = await initFirebaseClient();
   if (!ctx.ready) throw new Error(CLOUD_UNAVAILABLE_MESSAGE);
@@ -1816,21 +1876,36 @@ export async function adminMarkEmailAlertRead(alertId) {
   });
 }
 
-export async function adminMarkAllEmailAlertsRead(alertIds = []) {
+export async function adminMarkAllEmailAlertsRead(alertIds = null) {
   const ctx = await initFirebaseClient();
   requireAuthorizedAdmin(ctx);
-  const ids = [...new Set((Array.isArray(alertIds) ? alertIds : []).filter(Boolean))];
-  if (!ids.length) return 0;
   const { fsMod, db } = ctx;
-  const results = await Promise.allSettled(
-    ids.map((id) =>
-      fsMod.updateDoc(fsMod.doc(db, "adminEmailAlerts", id), {
+  const idSet = new Set(
+    (Array.isArray(alertIds) ? alertIds : []).map((x) => String(x || "").trim()).filter(Boolean)
+  );
+  if (!idSet.size) {
+    const snap = await fsMod.getDocs(fsMod.collection(db, "adminEmailAlerts"));
+    for (const d of snap.docs) {
+      if (d.data()?.isRead !== true) {
+        idSet.add(d.id);
+      }
+    }
+  }
+  const ids = [...idSet];
+  if (!ids.length) return 0;
+  const BATCH_LIMIT = 450;
+  for (let i = 0; i < ids.length; i += BATCH_LIMIT) {
+    const chunk = ids.slice(i, i + BATCH_LIMIT);
+    const batch = fsMod.writeBatch(db);
+    for (const id of chunk) {
+      batch.update(fsMod.doc(db, "adminEmailAlerts", id), {
         isRead: true,
         updatedAt: fsMod.serverTimestamp()
-      })
-    )
-  );
-  return results.filter((r) => r.status === "fulfilled").length;
+      });
+    }
+    await batch.commit();
+  }
+  return ids.length;
 }
 
 // ============================================================================
