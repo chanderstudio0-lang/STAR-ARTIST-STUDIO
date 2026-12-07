@@ -482,8 +482,402 @@ export function renderScannedUpiPrefillPanelHtml(
   `;
 }
 
+const DEFAULT_DIGITAL_ZOOM_RANGE = Object.freeze({
+  minZoom: 1,
+  maxZoom: 3,
+  step: 0.1
+});
+
+function clampNumber(value, min, max) {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return min;
+  return Math.min(max, Math.max(min, num));
+}
+
+function quantizeZoom(value, minZoom, maxZoom, step) {
+  const clamped = clampNumber(value, minZoom, maxZoom);
+  const safeStep = Number(step);
+  if (Number.isFinite(safeStep) && safeStep > 0) {
+    const steps = Math.round((clamped - minZoom) / safeStep);
+    return Number(clampNumber(minZoom + steps * safeStep, minZoom, maxZoom).toFixed(2));
+  }
+  return Number(clamped.toFixed(2));
+}
+
+/**
+ * Extracts normalized QR bounding box, apparent viewfinder coverage (distance proxy),
+ * and center offset from BarcodeDetector, jsQR location, or plain rectangle objects.
+ */
+export function extractQrBoundsFromDetection(detection, frameWidth, frameHeight) {
+  const fw = Number(frameWidth || 0);
+  const fh = Number(frameHeight || 0);
+  if (!detection || typeof detection !== "object" || fw <= 0 || fh <= 0) return null;
+
+  let x = 0;
+  let y = 0;
+  let width = 0;
+  let height = 0;
+
+  if (detection.boundingBox && typeof detection.boundingBox === "object") {
+    x = Number(detection.boundingBox.x ?? detection.boundingBox.left ?? 0);
+    y = Number(detection.boundingBox.y ?? detection.boundingBox.top ?? 0);
+    width = Number(detection.boundingBox.width ?? 0);
+    height = Number(detection.boundingBox.height ?? 0);
+  } else if (Array.isArray(detection.cornerPoints) && detection.cornerPoints.length >= 2) {
+    const xs = detection.cornerPoints.map((p) => Number(p?.x)).filter(Number.isFinite);
+    const ys = detection.cornerPoints.map((p) => Number(p?.y)).filter(Number.isFinite);
+    if (xs.length >= 2 && ys.length >= 2) {
+      x = Math.min(...xs);
+      y = Math.min(...ys);
+      width = Math.max(...xs) - x;
+      height = Math.max(...ys) - y;
+    }
+  } else if (detection.location && typeof detection.location === "object") {
+    const pts = [
+      detection.location.topLeftCorner,
+      detection.location.topRightCorner,
+      detection.location.bottomRightCorner,
+      detection.location.bottomLeftCorner
+    ].filter((p) => p && Number.isFinite(Number(p.x)) && Number.isFinite(Number(p.y)));
+    if (pts.length >= 2) {
+      const xs = pts.map((p) => Number(p.x));
+      const ys = pts.map((p) => Number(p.y));
+      x = Math.min(...xs);
+      y = Math.min(...ys);
+      width = Math.max(...xs) - x;
+      height = Math.max(...ys) - y;
+    }
+  } else if (
+    Number.isFinite(Number(detection.width)) &&
+    Number.isFinite(Number(detection.height))
+  ) {
+    x = Number(detection.x ?? 0);
+    y = Number(detection.y ?? 0);
+    width = Number(detection.width);
+    height = Number(detection.height);
+  }
+
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
+    return null;
+  }
+
+  const clampedX = clampNumber(x, 0, fw);
+  const clampedY = clampNumber(y, 0, fh);
+  const clampedW = clampNumber(width, 1, fw);
+  const clampedH = clampNumber(height, 1, fh);
+  const centerX = clampNumber(clampedX + clampedW / 2, 0, fw);
+  const centerY = clampNumber(clampedY + clampedH / 2, 0, fh);
+  const minFrameDim = Math.min(fw, fh);
+  const coverageRatio = Number(
+    clampNumber(Math.max(clampedW, clampedH) / minFrameDim, 0.01, 1.5).toFixed(4)
+  );
+  const offsetX = Number((centerX / fw - 0.5).toFixed(4));
+  const offsetY = Number((centerY / fh - 0.5).toFixed(4));
+
+  return {
+    x: clampedX,
+    y: clampedY,
+    width: clampedW,
+    height: clampedH,
+    frameWidth: fw,
+    frameHeight: fh,
+    centerX,
+    centerY,
+    coverageRatio,
+    offsetX,
+    offsetY
+  };
+}
+
+function isFinderRatioMatch(r0, r1, r2, r3, r4) {
+  const total = r0 + r1 + r2 + r3 + r4;
+  if (total < 7) return false;
+  const unit = total / 7;
+  const maxVariance = unit * 0.52;
+  return (
+    Math.abs(r0 - unit) <= maxVariance &&
+    Math.abs(r1 - unit) <= maxVariance &&
+    Math.abs(r2 - 3 * unit) <= 3 * maxVariance &&
+    Math.abs(r3 - unit) <= maxVariance &&
+    Math.abs(r4 - unit) <= maxVariance
+  );
+}
+
+/**
+ * Lightweight pure-JS QR finder-pattern (1:1:3:1:1) scanner that estimates distant/small
+ * QR code bounding boxes from RGBA ImageData even before full payload decode succeeds.
+ */
+export function detectQrCandidateBoundsFromImageData(imageData) {
+  const data = imageData?.data;
+  const width = Number(imageData?.width || 0);
+  const height = Number(imageData?.height || 0);
+  if (!data || width < 21 || height < 21 || data.length < width * height * 4) {
+    return null;
+  }
+
+  // Compute global frame luminance range for reliable thresholding
+  let minLum = 255;
+  let maxLum = 0;
+  const sampleStepX = Math.max(1, Math.floor(width / 64));
+  const sampleStepY = Math.max(1, Math.floor(height / 64));
+  for (let y = 0; y < height; y += sampleStepY) {
+    const rowOff = y * width * 4;
+    for (let x = 0; x < width; x += sampleStepX) {
+      const idx = rowOff + x * 4;
+      const lum = (data[idx] * 77 + data[idx + 1] * 150 + data[idx + 2] * 29) >> 8;
+      if (lum < minLum) minLum = lum;
+      if (lum > maxLum) maxLum = lum;
+    }
+  }
+  if (maxLum - minLum < 35) return null;
+  const threshold = (minLum + maxLum) * 0.5;
+
+  const isDarkAt = (x, y) => {
+    const idx = (y * width + x) * 4;
+    const lum = (data[idx] * 77 + data[idx + 1] * 150 + data[idx + 2] * 29) >> 8;
+    return lum < threshold;
+  };
+
+  const verifyVerticalFinder = (cx, cy, expectedTotal) => {
+    const halfSpan = Math.max(4, Math.round(expectedTotal * 0.85));
+    const yStart = Math.max(0, cy - halfSpan);
+    const yEnd = Math.min(height - 1, cy + halfSpan);
+    const runs = [];
+    let currentDark = isDarkAt(cx, yStart);
+    let len = 1;
+    for (let y = yStart + 1; y <= yEnd; y += 1) {
+      const dark = isDarkAt(cx, y);
+      if (dark === currentDark) {
+        len += 1;
+      } else {
+        runs.push({ dark: currentDark, len });
+        currentDark = dark;
+        len = 1;
+      }
+    }
+    runs.push({ dark: currentDark, len });
+
+    for (let i = 0; i + 4 < runs.length; i += 1) {
+      if (
+        runs[i].dark &&
+        !runs[i + 1].dark &&
+        runs[i + 2].dark &&
+        !runs[i + 3].dark &&
+        runs[i + 4].dark &&
+        isFinderRatioMatch(
+          runs[i].len,
+          runs[i + 1].len,
+          runs[i + 2].len,
+          runs[i + 3].len,
+          runs[i + 4].len
+        )
+      ) {
+        const vTotal =
+          runs[i].len + runs[i + 1].len + runs[i + 2].len + runs[i + 3].len + runs[i + 4].len;
+        if (Math.abs(vTotal - expectedTotal) <= expectedTotal * 0.45) {
+          return true;
+        }
+      }
+    }
+    return false;
+  };
+
+  const rowStride = Math.max(1, Math.floor(height / 140));
+  const rawCenters = [];
+
+  for (let y = 0; y < height; y += rowStride) {
+    const runs = [];
+    let currentDark = isDarkAt(0, y);
+    let len = 1;
+    let startX = 0;
+    for (let x = 1; x < width; x += 1) {
+      const dark = isDarkAt(x, y);
+      if (dark === currentDark) {
+        len += 1;
+      } else {
+        runs.push({ dark: currentDark, len, startX });
+        currentDark = dark;
+        startX = x;
+        len = 1;
+      }
+    }
+    runs.push({ dark: currentDark, len, startX });
+
+    for (let i = 0; i + 4 < runs.length; i += 1) {
+      if (
+        runs[i].dark &&
+        !runs[i + 1].dark &&
+        runs[i + 2].dark &&
+        !runs[i + 3].dark &&
+        runs[i + 4].dark &&
+        isFinderRatioMatch(
+          runs[i].len,
+          runs[i + 1].len,
+          runs[i + 2].len,
+          runs[i + 3].len,
+          runs[i + 4].len
+        )
+      ) {
+        const total =
+          runs[i].len + runs[i + 1].len + runs[i + 2].len + runs[i + 3].len + runs[i + 4].len;
+        const cx = Math.round(runs[i].startX + total / 2);
+        if (cx >= 0 && cx < width && verifyVerticalFinder(cx, y, total)) {
+          rawCenters.push({ cx, cy: y, size: total });
+        }
+      }
+    }
+  }
+
+  if (rawCenters.length === 0) return null;
+
+  // Cluster nearby detections into distinct finder patterns
+  const clusters = [];
+  for (const pt of rawCenters) {
+    const existing = clusters.find(
+      (c) =>
+        Math.hypot(c.cx - pt.cx, c.cy - pt.cy) <= Math.max(c.size, pt.size) * 0.75
+    );
+    if (existing) {
+      const n = existing.count + 1;
+      existing.cx = (existing.cx * existing.count + pt.cx) / n;
+      existing.cy = (existing.cy * existing.count + pt.cy) / n;
+      existing.size = (existing.size * existing.count + pt.size) / n;
+      existing.count = n;
+    } else {
+      clusters.push({ cx: pt.cx, cy: pt.cy, size: pt.size, count: 1 });
+    }
+  }
+
+  if (clusters.length === 0) return null;
+
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+
+  if (clusters.length >= 2) {
+    for (const c of clusters) {
+      const half = c.size * 0.65;
+      minX = Math.min(minX, c.cx - half);
+      minY = Math.min(minY, c.cy - half);
+      maxX = Math.max(maxX, c.cx + half);
+      maxY = Math.max(maxY, c.cy + half);
+    }
+  } else {
+    // Single finder detected: estimate full QR span (~3.2x finder width)
+    const c = clusters[0];
+    const estHalf = c.size * 1.6;
+    minX = c.cx - estHalf;
+    minY = c.cy - estHalf;
+    maxX = c.cx + estHalf;
+    maxY = c.cy + estHalf;
+  }
+
+  const bounds = extractQrBoundsFromDetection(
+    {
+      x: Math.max(0, minX),
+      y: Math.max(0, minY),
+      width: Math.max(1, Math.min(width, maxX) - Math.max(0, minX)),
+      height: Math.max(1, Math.min(height, maxY) - Math.max(0, minY))
+    },
+    width,
+    height
+  );
+
+  return bounds
+    ? { ...bounds, source: "finder-pattern", finderCount: clusters.length }
+    : null;
+}
+
+/**
+ * Pure proportional auto-zoom & viewfinder centering controller.
+ * Computes the next hardware or digital zoom level and safe centering pan offsets
+ * based on detected QR distance (coverageRatio) and offset from viewfinder center.
+ */
+export function computeAutoZoomAdjustment({
+  bounds = null,
+  currentZoom = 1,
+  minZoom = 1,
+  maxZoom = 4,
+  step = 0.1,
+  targetCoverage = 0.52,
+  damping = 0.65,
+  mode = "hardware"
+} = {}) {
+  const safeMin = Math.max(1, Number(minZoom) || 1);
+  const safeMax = Math.max(safeMin, Number(maxZoom) || safeMin);
+  const safeCurrent = clampNumber(currentZoom, safeMin, safeMax);
+
+  if (!bounds || !Number.isFinite(Number(bounds.coverageRatio)) || bounds.coverageRatio <= 0) {
+    return {
+      targetZoom: Number(safeCurrent.toFixed(2)),
+      zoomDelta: 0,
+      changed: false,
+      distanceState: "scanning",
+      coverageRatio: 0,
+      offsetX: 0,
+      offsetY: 0,
+      isCentered: false,
+      panXPercent: 0,
+      panYPercent: 0,
+      displayScale: mode === "digital" ? Number(safeCurrent.toFixed(2)) : 1
+    };
+  }
+
+  const coverageRatio = clampNumber(bounds.coverageRatio, 0.02, 1.5);
+  const offsetX = clampNumber(bounds.offsetX ?? 0, -0.5, 0.5);
+  const offsetY = clampNumber(bounds.offsetY ?? 0, -0.5, 0.5);
+  const distanceState =
+    coverageRatio < 0.34 ? "far" : coverageRatio > 0.68 ? "close" : "optimal";
+
+  const clampedCoverage = clampNumber(coverageRatio, 0.08, 0.95);
+  const idealZoom = safeCurrent * (targetCoverage / clampedCoverage);
+  const dampedZoom = safeCurrent + (idealZoom - safeCurrent) * clampNumber(damping, 0.2, 1);
+  const quantizedZoom = quantizeZoom(dampedZoom, safeMin, safeMax, step);
+  const deadband = Math.max(Number(step) || 0.05, 0.05);
+  const changed = Math.abs(quantizedZoom - safeCurrent) >= deadband;
+  const targetZoom = changed ? quantizedZoom : Number(safeCurrent.toFixed(2));
+  const zoomDelta = Number((targetZoom - safeCurrent).toFixed(2));
+
+  const isCentered = Math.hypot(offsetX, offsetY) <= 0.12;
+  const displayScale =
+    mode === "digital"
+      ? targetZoom
+      : !isCentered
+      ? 1.18
+      : 1;
+
+  const maxPanPercent =
+    displayScale > 1
+      ? Math.min(28, ((displayScale - 1) / (2 * displayScale)) * 100)
+      : 0;
+  const panXPercent =
+    maxPanPercent > 0
+      ? Number(clampNumber(-offsetX * 100, -maxPanPercent, maxPanPercent).toFixed(1))
+      : 0;
+  const panYPercent =
+    maxPanPercent > 0
+      ? Number(clampNumber(-offsetY * 100, -maxPanPercent, maxPanPercent).toFixed(1))
+      : 0;
+
+  return {
+    targetZoom,
+    zoomDelta,
+    changed,
+    distanceState,
+    coverageRatio: Number(coverageRatio.toFixed(4)),
+    offsetX: Number(offsetX.toFixed(4)),
+    offsetY: Number(offsetY.toFixed(4)),
+    isCentered,
+    panXPercent,
+    panYPercent,
+    displayScale: Number(displayScale.toFixed(2))
+  };
+}
+
 /**
  * Live camera QR scanner controller using MediaDevices + BarcodeDetector / jsQR.
+ * Includes automatic QR distance detection, hardware/digital auto-zoom, and viewfinder centering.
  * Guarantees all MediaStreamTracks are stopped immediately on detection or close.
  */
 export function createCameraQrScannerController({
@@ -494,10 +888,14 @@ export function createCameraQrScannerController({
   onStatus = () => {},
   onScanAttempt = () => {},
   onTorchChange = () => {},
+  onZoomChange = () => {},
   getUserMedia = null,
   barcodeDetector = null,
   customDecoder = null,
   customLoader = null,
+  zoomCandidateDetector = null,
+  autoZoomEnabled = true,
+  minAutoZoomIntervalMs = 240,
   scanIntervalMs = 180
 } = {}) {
   let activeStream = null;
@@ -508,6 +906,22 @@ export function createCameraQrScannerController({
   let torchEnabled = false;
   let torchChecked = false;
   let detachVideoTorchListeners = null;
+
+  let zoomSupported = false;
+  let zoomMode = "none"; // "hardware" | "digital" | "none"
+  let autoZoomActive = Boolean(autoZoomEnabled);
+  let zoomChecked = false;
+  let minZoom = DEFAULT_DIGITAL_ZOOM_RANGE.minZoom;
+  let maxZoom = DEFAULT_DIGITAL_ZOOM_RANGE.maxZoom;
+  let zoomStep = DEFAULT_DIGITAL_ZOOM_RANGE.step;
+  let currentZoom = 1;
+  let distanceState = "scanning";
+  let coverageRatio = 0;
+  let isCentered = false;
+  let panXPercent = 0;
+  let panYPercent = 0;
+  let displayScale = 1;
+  let lastAutoZoomAt = 0;
 
   const getActiveVideoTrack = () => {
     if (!activeStream) return null;
@@ -520,6 +934,252 @@ export function createCameraQrScannerController({
       return tracks.find((tr) => tr?.kind === "video") || tracks[0] || null;
     }
     return null;
+  };
+
+  const applyVideoCenteringTransform = () => {
+    if (!videoEl || !videoEl.style) return;
+    if (displayScale <= 1.01 && Math.abs(panXPercent) < 0.2 && Math.abs(panYPercent) < 0.2) {
+      videoEl.style.transform = "";
+      return;
+    }
+    videoEl.style.transform = `scale(${displayScale.toFixed(2)}) translate(${panXPercent.toFixed(1)}%, ${panYPercent.toFixed(1)}%)`;
+  };
+
+  const getZoomState = () => ({
+    supported: zoomSupported,
+    mode: zoomMode,
+    enabled: autoZoomActive,
+    checked: zoomChecked,
+    currentZoom: Number(currentZoom.toFixed(2)),
+    minZoom,
+    maxZoom,
+    step: zoomStep,
+    distanceState,
+    coverageRatio,
+    isCentered,
+    panXPercent,
+    panYPercent,
+    displayScale
+  });
+
+  const emitZoomState = () => {
+    applyVideoCenteringTransform();
+    try {
+      onZoomChange(getZoomState());
+    } catch {
+      // Ignore UI callback errors
+    }
+  };
+
+  const detectZoomCapabilitiesSync = (track) => {
+    if (track && typeof track.applyConstraints === "function") {
+      if (typeof track.getCapabilities === "function") {
+        try {
+          const caps = track.getCapabilities();
+          if (caps && caps.zoom && typeof caps.zoom === "object") {
+            const cMin = Math.max(1, Number(caps.zoom.min ?? 1));
+            const cMax = Number(caps.zoom.max ?? cMin);
+            const cStep = Number(caps.zoom.step ?? 0.1) || 0.1;
+            if (Number.isFinite(cMax) && cMax > cMin) {
+              return {
+                supported: true,
+                mode: "hardware",
+                minZoom: Number(cMin.toFixed(2)),
+                maxZoom: Number(cMax.toFixed(2)),
+                step: Number(cStep.toFixed(2))
+              };
+            }
+          }
+        } catch {
+          // Fall through to digital zoom fallback
+        }
+      }
+    }
+    if (running && track) {
+      return {
+        supported: true,
+        mode: "digital",
+        minZoom: DEFAULT_DIGITAL_ZOOM_RANGE.minZoom,
+        maxZoom: DEFAULT_DIGITAL_ZOOM_RANGE.maxZoom,
+        step: DEFAULT_DIGITAL_ZOOM_RANGE.step
+      };
+    }
+    return {
+      supported: false,
+      mode: "none",
+      minZoom: 1,
+      maxZoom: 1,
+      step: 0.1
+    };
+  };
+
+  const refreshZoomCapabilities = async () => {
+    const track = getActiveVideoTrack();
+    if (!running || !track) {
+      zoomSupported = false;
+      zoomMode = "none";
+      zoomChecked = false;
+      minZoom = 1;
+      maxZoom = 1;
+      zoomStep = 0.1;
+      currentZoom = 1;
+      distanceState = "scanning";
+      coverageRatio = 0;
+      isCentered = false;
+      panXPercent = 0;
+      panYPercent = 0;
+      displayScale = 1;
+      emitZoomState();
+      return false;
+    }
+
+    const detected = detectZoomCapabilitiesSync(track);
+    zoomSupported = detected.supported;
+    zoomMode = detected.mode;
+    minZoom = detected.minZoom;
+    maxZoom = detected.maxZoom;
+    zoomStep = detected.step;
+    zoomChecked = true;
+
+    let nextZoom = clampNumber(currentZoom, minZoom, maxZoom);
+    if (zoomMode === "hardware" && typeof track.getSettings === "function") {
+      try {
+        const settings = track.getSettings();
+        if (settings && Number.isFinite(Number(settings.zoom))) {
+          nextZoom = clampNumber(Number(settings.zoom), minZoom, maxZoom);
+        }
+      } catch {
+        // Ignore settings read errors
+      }
+    }
+    currentZoom = Number(nextZoom.toFixed(2));
+    displayScale = zoomMode === "digital" ? currentZoom : displayScale;
+    emitZoomState();
+    return zoomSupported;
+  };
+
+  const setZoom = async (
+    nextZoomValue,
+    {
+      panX = panXPercent,
+      panY = panYPercent,
+      nextDisplayScale = null,
+      nextDistanceState = null,
+      nextCoverageRatio = null,
+      nextIsCentered = null
+    } = {}
+  ) => {
+    const track = getActiveVideoTrack();
+    if (!running || !track) {
+      return { ok: false, ...getZoomState() };
+    }
+
+    const target = quantizeZoom(nextZoomValue, minZoom, maxZoom, zoomStep);
+    if (nextDistanceState !== null) distanceState = nextDistanceState;
+    if (nextCoverageRatio !== null) coverageRatio = nextCoverageRatio;
+    if (nextIsCentered !== null) isCentered = Boolean(nextIsCentered);
+    panXPercent = Number(clampNumber(panX, -28, 28).toFixed(1));
+    panYPercent = Number(clampNumber(panY, -28, 28).toFixed(1));
+
+    if (zoomMode === "hardware" && typeof track.applyConstraints === "function") {
+      try {
+        await track.applyConstraints({ advanced: [{ zoom: target }] });
+        currentZoom = target;
+        displayScale = nextDisplayScale !== null ? Number(nextDisplayScale) : (!isCentered && Math.abs(panXPercent) + Math.abs(panYPercent) > 1 ? 1.18 : 1);
+        emitZoomState();
+        return { ok: true, ...getZoomState() };
+      } catch {
+        try {
+          await track.applyConstraints({ zoom: target });
+          currentZoom = target;
+          displayScale = nextDisplayScale !== null ? Number(nextDisplayScale) : (!isCentered && Math.abs(panXPercent) + Math.abs(panYPercent) > 1 ? 1.18 : 1);
+          emitZoomState();
+          return { ok: true, ...getZoomState() };
+        } catch {
+          // Hardware rejected zoom constraint -> fall back smoothly to digital zoom
+          zoomMode = "digital";
+          minZoom = DEFAULT_DIGITAL_ZOOM_RANGE.minZoom;
+          maxZoom = DEFAULT_DIGITAL_ZOOM_RANGE.maxZoom;
+          zoomStep = DEFAULT_DIGITAL_ZOOM_RANGE.step;
+        }
+      }
+    }
+
+    currentZoom = quantizeZoom(target, minZoom, maxZoom, zoomStep);
+    displayScale = nextDisplayScale !== null && zoomMode !== "digital" ? Number(nextDisplayScale) : currentZoom;
+    emitZoomState();
+    return { ok: true, ...getZoomState() };
+  };
+
+  const resetZoom = async () => {
+    distanceState = "scanning";
+    coverageRatio = 0;
+    isCentered = false;
+    panXPercent = 0;
+    panYPercent = 0;
+    displayScale = 1;
+    if (!running) {
+      currentZoom = 1;
+      emitZoomState();
+      return { ok: true, ...getZoomState() };
+    }
+    return setZoom(minZoom, {
+      panX: 0,
+      panY: 0,
+      nextDisplayScale: 1,
+      nextDistanceState: "scanning",
+      nextCoverageRatio: 0,
+      nextIsCentered: false
+    });
+  };
+
+  const setAutoZoomEnabled = async (enabled) => {
+    autoZoomActive = Boolean(enabled);
+    if (!autoZoomActive) {
+      return resetZoom();
+    }
+    emitZoomState();
+    return { ok: true, ...getZoomState() };
+  };
+
+  const toggleAutoZoom = async () => setAutoZoomEnabled(!autoZoomActive);
+
+  const applyAutoZoomForBounds = async (bounds) => {
+    if (!running || !autoZoomActive || !bounds) return null;
+    const now = Date.now();
+    if (now - lastAutoZoomAt < Math.max(0, Number(minAutoZoomIntervalMs) || 0)) {
+      return null;
+    }
+    lastAutoZoomAt = now;
+
+    const adj = computeAutoZoomAdjustment({
+      bounds,
+      currentZoom,
+      minZoom,
+      maxZoom,
+      step: zoomStep,
+      mode: zoomMode === "hardware" ? "hardware" : "digital"
+    });
+
+    const panChanged =
+      Math.abs(adj.panXPercent - panXPercent) >= 1 ||
+      Math.abs(adj.panYPercent - panYPercent) >= 1;
+    const stateChanged =
+      adj.distanceState !== distanceState ||
+      adj.isCentered !== isCentered ||
+      Math.abs(adj.coverageRatio - coverageRatio) >= 0.03;
+
+    if (adj.changed || panChanged || stateChanged) {
+      await setZoom(adj.targetZoom, {
+        panX: adj.panXPercent,
+        panY: adj.panYPercent,
+        nextDisplayScale: adj.displayScale,
+        nextDistanceState: adj.distanceState,
+        nextCoverageRatio: adj.coverageRatio,
+        nextIsCentered: adj.isCentered
+      });
+    }
+    return adj;
   };
 
   const detectTorchSupportSync = (track) => {
@@ -607,12 +1267,21 @@ export function createCameraQrScannerController({
     }
     const nextSupported = await detectTorchSupportAsync(track);
     if (!running) return false;
-    const changed = nextSupported !== torchSupported || !torchChecked;
-    torchSupported = nextSupported;
-    torchChecked = true;
-    if (!torchSupported) {
-      torchEnabled = false;
+    let nextEnabled = nextSupported ? torchEnabled : false;
+    if (nextSupported && typeof track.getSettings === "function") {
+      try {
+        const settings = track.getSettings();
+        if (settings && typeof settings.torch === "boolean") {
+          nextEnabled = settings.torch;
+        }
+      } catch {
+        // Ignore settings read errors
+      }
     }
+    const changed = nextSupported !== torchSupported || nextEnabled !== torchEnabled || !torchChecked;
+    torchSupported = nextSupported;
+    torchEnabled = nextEnabled;
+    torchChecked = true;
     if (changed) {
       emitTorchState();
     }
@@ -637,6 +1306,18 @@ export function createCameraQrScannerController({
           // Ignore torch turn-off errors during shutdown
         }
       }
+      if (
+        zoomMode === "hardware" &&
+        currentZoom > minZoom &&
+        videoTrack &&
+        typeof videoTrack.applyConstraints === "function"
+      ) {
+        try {
+          Promise.resolve(videoTrack.applyConstraints({ advanced: [{ zoom: minZoom }] })).catch(() => {});
+        } catch {
+          // Ignore zoom reset errors during shutdown
+        }
+      }
       if (typeof activeStream.getTracks === "function") {
         for (const track of activeStream.getTracks()) {
           try {
@@ -654,8 +1335,24 @@ export function createCameraQrScannerController({
       torchChecked = false;
       emitTorchState();
     }
+    if (zoomSupported || zoomChecked || currentZoom !== 1 || panXPercent !== 0 || panYPercent !== 0) {
+      zoomSupported = false;
+      zoomMode = "none";
+      zoomChecked = false;
+      minZoom = 1;
+      maxZoom = 1;
+      currentZoom = 1;
+      distanceState = "scanning";
+      coverageRatio = 0;
+      isCentered = false;
+      panXPercent = 0;
+      panYPercent = 0;
+      displayScale = 1;
+      emitZoomState();
+    }
     if (videoEl) {
       try {
+        if (videoEl.style) videoEl.style.transform = "";
         videoEl.pause?.();
         videoEl.srcObject = null;
       } catch {
@@ -677,19 +1374,27 @@ export function createCameraQrScannerController({
   const scanSingleFrame = async ({ decoder, detector }) => {
     if (!running || !videoEl) return "";
 
+    const vw = Number(videoEl.videoWidth || videoEl.width || 0);
+    const vh = Number(videoEl.videoHeight || videoEl.height || 0);
+
     if (detector && typeof detector.detect === "function") {
       try {
         const found = await detector.detect(videoEl);
-        const val = String(found?.[0]?.rawValue || "").trim();
-        if (val) return val;
+        const first = found?.[0] || null;
+        if (first) {
+          const bounds = extractQrBoundsFromDetection(first, vw || 720, vh || 720);
+          if (bounds && autoZoomActive) {
+            await applyAutoZoomForBounds(bounds);
+          }
+          const val = String(first.rawValue || "").trim();
+          if (val) return val;
+        }
       } catch {
         // Fall through to canvas + jsQR decoding
       }
     }
 
-    if (!decoder || !canvasEl) return "";
-    const vw = Number(videoEl.videoWidth || videoEl.width || 0);
-    const vh = Number(videoEl.videoHeight || videoEl.height || 0);
+    if (!canvasEl) return "";
     if (vw <= 0 || vh <= 0) return "";
 
     const scale = Math.min(1, 720 / Math.max(vw, vh));
@@ -697,9 +1402,59 @@ export function createCameraQrScannerController({
     canvasEl.height = Math.max(1, Math.round(vh * scale));
     const ctx2d = canvasEl.getContext?.("2d", { willReadFrequently: true });
     if (!ctx2d) return "";
-    ctx2d.drawImage(videoEl, 0, 0, canvasEl.width, canvasEl.height);
+
+    // In digital zoom mode, crop the zoomed centered ROI from the video feed for higher QR detail
+    if (zoomMode === "digital" && currentZoom > 1.02) {
+      const cropW = vw / currentZoom;
+      const cropH = vh / currentZoom;
+      const targetCenterX = clampNumber(0.5 - panXPercent / 100, 0.1, 0.9) * vw;
+      const targetCenterY = clampNumber(0.5 - panYPercent / 100, 0.1, 0.9) * vh;
+      const sx = clampNumber(targetCenterX - cropW / 2, 0, Math.max(0, vw - cropW));
+      const sy = clampNumber(targetCenterY - cropH / 2, 0, Math.max(0, vh - cropH));
+      ctx2d.drawImage(videoEl, sx, sy, cropW, cropH, 0, 0, canvasEl.width, canvasEl.height);
+    } else {
+      ctx2d.drawImage(videoEl, 0, 0, canvasEl.width, canvasEl.height);
+    }
+
     const imageData = ctx2d.getImageData(0, 0, canvasEl.width, canvasEl.height);
-    return decodeQrFromImageData(imageData, { customDecoder: decoder });
+    let decodedText = "";
+    let detectedBounds = null;
+
+    if (typeof decoder === "function") {
+      try {
+        const rawRes = decoder(imageData.data, imageData.width, imageData.height, {
+          inversionAttempts: "attemptBoth"
+        });
+        if (rawRes && typeof rawRes === "object") {
+          decodedText = String(rawRes.data || "").trim();
+          detectedBounds = extractQrBoundsFromDetection(rawRes, imageData.width, imageData.height);
+        } else if (typeof rawRes === "string") {
+          decodedText = rawRes.trim();
+        }
+      } catch {
+        decodedText = decodeQrFromImageData(imageData, { customDecoder: decoder });
+      }
+      if (!decodedText) {
+        decodedText = decodeQrFromImageData(imageData, { customDecoder: decoder });
+      }
+    }
+
+    if (autoZoomActive) {
+      if (detectedBounds) {
+        await applyAutoZoomForBounds(detectedBounds);
+      } else if (!decodedText) {
+        const candidateDetector =
+          typeof zoomCandidateDetector === "function"
+            ? zoomCandidateDetector
+            : detectQrCandidateBoundsFromImageData;
+        const candidateBounds = candidateDetector(imageData);
+        if (candidateBounds) {
+          await applyAutoZoomForBounds(candidateBounds);
+        }
+      }
+    }
+
+    return decodedText;
   };
 
   const start = async () => {
@@ -717,6 +1472,7 @@ export function createCameraQrScannerController({
     }
 
     running = true;
+    lastAutoZoomAt = 0;
     onStatus("Starting camera...");
 
     try {
@@ -748,6 +1504,22 @@ export function createCameraQrScannerController({
     torchChecked = false;
     emitTorchState();
 
+    const initialZoom = detectZoomCapabilitiesSync(activeVideoTrack);
+    zoomSupported = initialZoom.supported;
+    zoomMode = initialZoom.mode;
+    minZoom = initialZoom.minZoom;
+    maxZoom = initialZoom.maxZoom;
+    zoomStep = initialZoom.step;
+    currentZoom = minZoom;
+    zoomChecked = false;
+    distanceState = "scanning";
+    coverageRatio = 0;
+    isCentered = false;
+    panXPercent = 0;
+    panYPercent = 0;
+    displayScale = 1;
+    emitZoomState();
+
     if (videoEl) {
       videoEl.srcObject = activeStream;
       videoEl.setAttribute?.("playsinline", "true");
@@ -755,6 +1527,7 @@ export function createCameraQrScannerController({
       if (typeof videoEl.addEventListener === "function") {
         const onVideoReadyProbe = () => {
           refreshTorchSupport().catch(() => {});
+          refreshZoomCapabilities().catch(() => {});
         };
         videoEl.addEventListener("loadedmetadata", onVideoReadyProbe, { once: true });
         videoEl.addEventListener("playing", onVideoReadyProbe, { once: true });
@@ -770,8 +1543,9 @@ export function createCameraQrScannerController({
       }
     }
 
-    // Re-check torch capabilities after playback starts (some mobile devices populate capabilities lazily)
+    // Re-check torch & zoom capabilities after playback starts (some mobile devices populate capabilities lazily)
     await refreshTorchSupport();
+    await refreshZoomCapabilities();
 
     const detector =
       barcodeDetector ||
@@ -858,6 +1632,26 @@ export function createCameraQrScannerController({
         emitTorchState();
         return { ok: true, supported: true, enabled: torchEnabled };
       } catch (fallbackErr) {
+        const caps = typeof track.getCapabilities === "function" ? (() => { try { return track.getCapabilities(); } catch { return null; } })() : null;
+        const supportsFillLight =
+          Array.isArray(caps?.fillLightMode) &&
+          (caps.fillLightMode.includes("flash") || caps.fillLightMode.includes("torch"));
+        if (supportsFillLight) {
+          const mode = desired
+            ? caps.fillLightMode.includes("torch")
+              ? "torch"
+              : "flash"
+            : "off";
+          try {
+            await track.applyConstraints({ advanced: [{ fillLightMode: mode }] });
+            torchSupported = true;
+            torchEnabled = desired;
+            emitTorchState();
+            return { ok: true, supported: true, enabled: torchEnabled };
+          } catch {
+            // Fall through to error handling below
+          }
+        }
         torchEnabled = false;
         torchChecked = true;
         const errName = String(fallbackErr?.name || err?.name || "");
@@ -894,6 +1688,13 @@ export function createCameraQrScannerController({
     isTorchEnabled: () => torchEnabled,
     refreshTorchSupport,
     setTorch,
-    toggleTorch
+    toggleTorch,
+    getZoomState,
+    refreshZoomCapabilities,
+    setZoom,
+    resetZoom,
+    setAutoZoomEnabled,
+    toggleAutoZoom,
+    applyAutoZoomForBounds
   };
 }

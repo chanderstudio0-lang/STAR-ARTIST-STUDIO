@@ -736,7 +736,7 @@ fun FullScreenGalleryCarousel(
                         OutlinedButton(
                             onClick = {
                                 val msg = "Hello Star Artist Studio, I am inquiring about portfolio piece: ${currentItem.title} (${currentItem.category}). Please share details."
-                                val encodedUrl = "https://wa.me/919541020948?text=" + java.net.URLEncoder.encode(msg, "UTF-8")
+                                val encodedUrl = "https://wa.me/919541024098?text=" + java.net.URLEncoder.encode(msg, "UTF-8")
                                 openWhatsApp(context, encodedUrl)
                             },
                             modifier = Modifier

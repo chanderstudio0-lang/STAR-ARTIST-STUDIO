@@ -44,7 +44,7 @@ class HomeScreenPolishTest {
         assertEquals("9812890081", StudioContactDetails.MOBILE_NUMBER)
         assertEquals("9541024098", StudioContactDetails.WHATSAPP_NUMBER)
         assertEquals("tel:+919812890081", StudioContactDetails.CALL_URI)
-        assertEquals("https://wa.me/919541020948", StudioContactDetails.WHATSAPP_URL)
+        assertEquals("https://wa.me/919541024098", StudioContactDetails.WHATSAPP_URL)
         assertEquals("https://www.instagram.com/starartiststudio", StudioContactDetails.INSTAGRAM_URL)
         assertEquals("https://www.facebook.com/starartiststudio", StudioContactDetails.FACEBOOK_URL)
         assertEquals("https://www.linkedin.com/company/star-artist-studio", StudioContactDetails.LINKEDIN_URL)

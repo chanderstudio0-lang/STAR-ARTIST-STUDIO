@@ -7,10 +7,34 @@ import {
   renderBookingStatusBadgeHtml
 } from "./booking-status.js";
 import {
+  BOOKING_STATUS_CHART_DAYS,
+  mountBookingStatusChart,
+  unmountBookingStatusChart
+} from "./booking-status-chart.js";
+import {
+  filterTrackerBookings,
+  setBookingStatusInfoTooltipOpen,
+  setBookingStatusInfoModalOpen,
+  renderBookingStatusInfoModalBodyHtml,
+  setPortalEntHelpTooltipOpen
+} from "./booking-status-tracker.js";
+import {
   catalogReviewBookingId,
   validateCatalogReview,
   renderCatalogFeedbackHtml
 } from "./catalog-reviews.js";
+import {
+  BOOKING_CATEGORIES,
+  getBookingCategoryLabel,
+  resolveBookingCategoryId,
+  resolveBookingSlotMarkingStatus,
+  hasCategorySlotConflict,
+  buildCategoryBookedSlotIndex,
+  filterCustomerCategoryBookings,
+  renderCustomerCategoryTabsHtml,
+  renderCustomerCategorySlotListHtml,
+  renderAdminCategoryBookingsSectionHtml
+} from "./category-bookings.js";
 import {
   filterModelApplications,
   validateManualModelVerification,
@@ -30,6 +54,11 @@ import {
   renderNotificationCenterHtml,
   markAllNotificationsInStore
 } from "./notifications.js";
+import {
+  getEntertainmentServiceById,
+  getEntertainmentBookingOptions,
+  renderEntertainmentDetailModalHtml
+} from "./entertainment.js";
 import {
   isAuthenticatedMember,
   isPublicInfoRoute,
@@ -96,7 +125,8 @@ import {
   evaluateNewsletterEmailInput,
   loadNewsletterSubscribers,
   saveNewsletterSubscription,
-  showTemporaryNewsletterSuccess
+  showTemporaryNewsletterSuccess,
+  renderAdminNewsletterSubscribersHtml
 } from "./newsletter.js";
 import {
   buildCarouselTestimonials,
@@ -226,6 +256,8 @@ import {
   cancelMyCompanyBooking,
   adminFetchDashboardData,
   adminUpdateBookingStatus,
+  adminMarkBookingSlotStatus,
+  adminToggleCategorySlotAvailability,
   adminAutoCompleteExpiredBookings,
   adminSubscribeBookingsRealtime,
   adminDeleteBooking,
@@ -254,6 +286,8 @@ import {
   shouldShowManualFirebaseSetup,
   saveLocalDevFirebaseConfig,
   syncWorkshopNewsletterOptIn,
+  saveNewsletterSubscriberToCloud,
+  adminFetchNewsletterSubscribers,
   fetchApprovedPublicProfessionals,
   submitProfessionalRegistration,
   fetchMyProfessionalProfiles,
@@ -432,14 +466,23 @@ const state = {
   myNotifications: [],
   notificationFilter: "all",
   isMarkingAllNotificationsRead: false,
+  activeEntertainmentServiceId: "",
   myUserProfile: null,
   myCustomerCatalogs: [],
   myCustomerSlots: [],
   portalTab: "my-catalog",
+  portalBookingStatusFilter: "all",
+  portalBookingServiceFilter: "all",
+  portalBookingChartMode: "daily",
+  portalBookingStatusLoading: false,
+  portalBookingStatusError: "",
   portalDeniedNotice: "",
   portalHighlightedBookingId: "",
   adminPortalData: { catalogs: [], slots: [] },
   studioBookedSlots: [],
+  selectedBookingCategory: "wedding",
+  adminBookingCategory: "wedding",
+  adminBookingSlotDate: "",
   bookingCalYear: new Date().getFullYear(),
   bookingCalMonth: new Date().getMonth(),
   paymentConfig: { ...DEFAULT_PAYMENT_CONFIG },
@@ -699,6 +742,18 @@ function applyTranslations() {
   if (state.activeProfileModelId) {
     renderActiveModelProfileModal();
   }
+  if (state.activeEntertainmentServiceId) {
+    renderEntertainmentDetailModal();
+  }
+  const openStatusInfoModal = document.getElementById("bookingStatusInfoModal");
+  const openStatusInfoBody = document.getElementById("bookingStatusInfoModalBody");
+  if (openStatusInfoModal && !openStatusInfoModal.classList.contains("hidden") && openStatusInfoBody) {
+    openStatusInfoBody.innerHTML = renderBookingStatusInfoModalBodyHtml({
+      lang: state.lang,
+      t,
+      escapeHtml
+    });
+  }
 
   const newsletterInput = document.getElementById("newsletterEmail");
   if (newsletterInput) newsletterInput.placeholder = t("newsletterEmailPlaceholder");
@@ -769,6 +824,9 @@ function applyTheme() {
     if (state.adminTab === "models") {
       renderAdminModelExperienceChart();
     }
+  }
+  if (isAuthenticatedMember(state.user) && state.route === "portal") {
+    renderPortalBookingStatusChart();
   }
 }
 
@@ -966,6 +1024,9 @@ function navigateTo(route, { silentBlock = false } = {}) {
 
   if (target === "portal") {
     renderCustomerPortalView({ checkUrlDeepLink: true });
+    if (state.firebaseReady && !state.portalBookingStatusLoading) {
+      loadCustomerBookingStatusTracker();
+    }
   }
   if (target === "network") {
     renderProNetworkView();
@@ -1239,24 +1300,78 @@ async function syncQueuedBookings({ notifyIfNone = false } = {}) {
   }
 }
 
+function renderBookingCategoryTabs() {
+  const host = document.getElementById("bookingCategoryTabs");
+  if (!host) return;
+  host.innerHTML = renderCustomerCategoryTabsHtml({
+    selectedCategoryId: state.selectedBookingCategory,
+    myBookings: state.myBookings,
+    lang: state.lang,
+    escapeHtml
+  });
+}
+
+function selectBookingCategory(categoryId, { syncServiceSelect = true } = {}) {
+  state.selectedBookingCategory = resolveBookingCategoryId("", categoryId);
+  const select = document.getElementById("bookingService");
+  if (syncServiceSelect && select) {
+    const currentMatches = resolveBookingCategoryId(select.value) === state.selectedBookingCategory;
+    if (!currentMatches) {
+      const firstMatch = Array.from(select.options).find(
+        (opt) => resolveBookingCategoryId(opt.value) === state.selectedBookingCategory
+      );
+      if (firstMatch) {
+        select.value = firstMatch.value;
+      }
+    }
+  }
+  renderBookingWeddingSummary();
+  renderBookingCategoryTabs();
+  renderBookingSlotCalendar();
+  renderMyBookings();
+}
+
 function renderMyBookings() {
   renderOfflineBookingQueue();
+  renderBookingCategoryTabs();
   const el = document.getElementById("myBookingsList");
   const statusBar = document.getElementById("myBookingsStatusBar");
+  const catSummaryEl = document.getElementById("myBookingsCategorySummary");
   if (!el) return;
   if (!state.user) {
     statusBar?.classList.add("hidden");
+    if (catSummaryEl) catSummaryEl.innerHTML = "";
     el.innerHTML = `<p style="color:var(--text-secondary);margin:0;">${escapeHtml(t("authRequiredNotice"))}</p>`;
     return;
   }
-  if (!state.myBookings.length) {
+
+  const activeCategoryId = resolveBookingCategoryId("", state.selectedBookingCategory);
+  const activeCategoryLabel = getBookingCategoryLabel(activeCategoryId, state.lang);
+  const categoryBookings = filterCustomerCategoryBookings({
+    bookings: state.myBookings,
+    customerUid: state.user.uid,
+    categoryId: activeCategoryId
+  });
+
+  if (catSummaryEl) {
+    catSummaryEl.innerHTML = `
+      <span><strong>${escapeHtml(activeCategoryLabel)}</strong> (${categoryBookings.length})</span>
+      <span>${escapeHtml(state.lang === "hi" ? "केवल आपकी निजी बुकिंग • अन्य ग्राहकों का डेटा गोपनीय" : "Your private bookings for this category only")}</span>
+    `;
+  }
+
+  if (!categoryBookings.length) {
     statusBar?.classList.add("hidden");
-    el.innerHTML = `<p style="color:var(--text-secondary);margin:0;">No shoot bookings found for this account yet.</p>`;
+    el.innerHTML = `<p style="color:var(--text-secondary);margin:0;">${escapeHtml(
+      state.lang === "hi"
+        ? `${activeCategoryLabel} श्रेणी में आपकी कोई बुकिंग अभी तक नहीं है।`
+        : `No shoot bookings found in ${activeCategoryLabel} category for this account yet.`
+    )}</p>`;
     return;
   }
 
   if (statusBar) {
-    const counts = summarizeBookingStatuses(state.myBookings);
+    const counts = summarizeBookingStatuses(categoryBookings);
     const pills = [
       { key: "all", label: t("statusAll"), count: counts.total },
       { key: "confirmed", label: t("statusConfirmed"), count: counts.confirmed },
@@ -1282,7 +1397,7 @@ function renderMyBookings() {
       .join("");
   }
 
-  const visibleBookings = filterBookingsByStatus(state.myBookings, state.bookingStatusFilter);
+  const visibleBookings = filterBookingsByStatus(categoryBookings, state.bookingStatusFilter);
   if (!visibleBookings.length) {
     el.innerHTML = `<p style="color:var(--text-secondary);margin:0;">${escapeHtml(t("emptyFilteredBookings"))}</p>`;
     return;
@@ -1292,12 +1407,26 @@ function renderMyBookings() {
     .map((b) => {
       const statusMeta = getBookingStatusMeta(b.status, state.lang);
       const badgeHtml = renderBookingStatusBadgeHtml(b.status, state.lang);
+      const bkCatId = resolveBookingCategoryId(b.serviceType, b.categoryId);
+      const bkCatLabel = getBookingCategoryLabel(bkCatId, state.lang);
+      const slotMarking = resolveBookingSlotMarkingStatus(b);
+      const slotBadgeCls =
+        slotMarking === "Cancelled"
+          ? "badge-cancelled"
+          : slotMarking === "Booked"
+          ? "badge-booked"
+          : "badge-available";
       const canCancel = statusMeta.key === "pending";
       const notesBlock = b.notes
         ? `<div class="booking-card-notes">${escapeHtml(b.notes)}</div>`
         : "";
       return `
-      <article class="studio-card booking-item-card ${statusMeta.cardClass}" data-booking-id="${escapeHtml(b.id)}">
+      <article class="studio-card booking-item-card ${statusMeta.cardClass}" data-booking-id="${escapeHtml(b.id)}" data-booking-category="${escapeHtml(bkCatId)}">
+        <div class="booking-card-category-row">
+          <span class="cat-slot-summary-chip">${escapeHtml(bkCatLabel)}</span>
+          <span class="cat-slot-badge ${slotBadgeCls}">${escapeHtml(slotMarking)}</span>
+          <span style="color:var(--text-muted);font-family:monospace;">ID: ${escapeHtml(b.id)}</span>
+        </div>
         <div class="booking-card-header">
           <strong>${escapeHtml(b.serviceType)}</strong>
           ${badgeHtml}
@@ -1976,7 +2105,7 @@ async function loadAdminConsole() {
   syncAdminUiVisibility(document, { isAdmin: true, adminEmail: state.user?.email || "" });
 
   try {
-    const [dashData, weddingConfigs, alertSettings, alertLogs, proNetData, portalAdminData, payConfig, allPayments] = await Promise.all([
+    const [dashData, weddingConfigs, alertSettings, alertLogs, proNetData, portalAdminData, payConfig, allPayments, liveBookedSlots, newsletterSubs] = await Promise.all([
       adminFetchDashboardData(),
       fetchWeddingPackageConfigs(),
       adminFetchEmailAlertSettings(),
@@ -1992,9 +2121,12 @@ async function loadAdminConsole() {
         slots: []
       })),
       fetchPaymentSettings({ throwOnError: true }).catch(() => state.paymentConfig || { ...DEFAULT_PAYMENT_CONFIG }),
-      adminFetchAllBookingPayments().catch(() => [])
+      adminFetchAllBookingPayments().catch(() => []),
+      fetchStudioBookedSlots().catch(() => state.studioBookedSlots || []),
+      adminFetchNewsletterSubscribers().catch(() => [])
     ]);
     state.adminData = dashData;
+    state.studioBookedSlots = Array.isArray(liveBookedSlots) ? liveBookedSlots : [];
     state.adminProData = proNetData;
     state.adminPortalData = portalAdminData;
     state.paymentConfig = payConfig;
@@ -2002,6 +2134,7 @@ async function loadAdminConsole() {
     state.weddingPackageConfigs = weddingConfigs;
     state.adminEmailAlertSettings = normalizeAdminEmailAlertSettings(alertSettings);
     state.adminEmailAlerts = Array.isArray(alertLogs) ? alertLogs : [];
+    state.adminNewsletterSubscribers = Array.isArray(newsletterSubs) ? newsletterSubs : [];
     if (!(state._knownBookingIds instanceof Set)) {
       state._knownBookingIds = new Set((dashData.bookings || []).map((b) => String(b?.id || "")).filter(Boolean));
     }
@@ -2094,33 +2227,17 @@ function renderAdminConsole() {
       t,
       escapeHtml
     });
-    const bookingsCardsHtml = state.adminData.bookings.length
-      ? state.adminData.bookings
-          .map(
-            (b) => `
-      <div class="studio-card">
-        <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;align-items:center;">
-          <strong>${escapeHtml(b.clientName)} — ${escapeHtml(b.serviceType)}</strong>
-          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
-            ${renderBookingTimelineChipHtml(b, { lang: state.lang, t, escapeHtml })}
-            <span class="badge status-${String(b.status || "pending").toLowerCase()}">${escapeHtml(b.status)}</span>
-          </div>
-        </div>
-        <div style="font-size:0.86rem;color:var(--text-secondary);">${escapeHtml(b.preferredDate)} ${escapeHtml(b.preferredTime || "")} • ${escapeHtml(b.contactNumber)}</div>
-        <div style="display:flex;flex-wrap:wrap;gap:8px;">
-          <button type="button" class="chip-btn" data-adm-bk-id="${escapeHtml(b.id)}" data-adm-bk-st="Approved">Approve</button>
-          <button type="button" class="chip-btn" data-adm-bk-id="${escapeHtml(b.id)}" data-adm-bk-st="Confirmed">Confirm</button>
-          <button type="button" class="chip-btn" data-adm-bk-id="${escapeHtml(b.id)}" data-adm-bk-st="Rejected">Reject</button>
-          <button type="button" class="chip-btn" data-adm-bk-id="${escapeHtml(b.id)}" data-adm-bk-st="Completed">Complete</button>
-          <button type="button" class="chip-btn" data-adm-bk-id="${escapeHtml(b.id)}" data-adm-bk-st="Cancelled">Cancel</button>
-          <button type="button" class="chip-btn" data-open-email-preview-type="booking" data-open-email-preview-id="${escapeHtml(b.id)}">${escapeHtml(t("adminEmailPreviewQuickBtn"))}</button>
-          <button type="button" class="btn-danger" data-adm-bk-del="${escapeHtml(b.id)}">Delete</button>
-        </div>
-      </div>`
-          )
-          .join("")
-      : `<div class="studio-card"><p style="margin:0;color:var(--text-secondary);">${escapeHtml(t("adminNoBookingsDesc"))}</p></div>`;
-    body.innerHTML = `${toolbarHtml}${bookingsCardsHtml}`;
+    const categoryDashboardHtml = renderAdminCategoryBookingsSectionHtml({
+      bookings: state.adminData.bookings,
+      bookedSlots: state.studioBookedSlots,
+      selectedCategoryId: state.adminBookingCategory,
+      targetDate: state.adminBookingSlotDate,
+      lang: state.lang,
+      t,
+      renderTimelineChip: (b) => renderBookingTimelineChipHtml(b, { lang: state.lang, t, escapeHtml }),
+      escapeHtml
+    });
+    body.innerHTML = `${toolbarHtml}${categoryDashboardHtml}`;
   } else if (state.adminTab === "models") {
     const validIds = new Set((state.adminData.models || []).map((m) => String(m?.id || "")));
     state.adminSelectedModelIds = (state.adminSelectedModelIds || []).filter((id) => validIds.has(String(id)));
@@ -2172,17 +2289,23 @@ function renderAdminConsole() {
       escapeHtml
     });
   } else if (state.adminTab === "email-alerts") {
-    body.innerHTML = renderAdminEmailAlertsSectionHtml({
-      settings: state.adminEmailAlertSettings,
-      alerts: state.adminEmailAlerts,
-      recentBookings: state.adminData.bookings,
-      recentModels: state.adminData.models,
-      filter: state.adminEmailAlertFilter,
-      isSavingSettings: state.isSavingEmailAlertSettings,
-      dispatchingKey: state.dispatchingEmailAlertKey,
-      t,
-      escapeHtml
-    });
+    body.innerHTML =
+      renderAdminEmailAlertsSectionHtml({
+        settings: state.adminEmailAlertSettings,
+        alerts: state.adminEmailAlerts,
+        recentBookings: state.adminData.bookings,
+        recentModels: state.adminData.models,
+        filter: state.adminEmailAlertFilter,
+        isSavingSettings: state.isSavingEmailAlertSettings,
+        dispatchingKey: state.dispatchingEmailAlertKey,
+        t,
+        escapeHtml
+      }) +
+      renderAdminNewsletterSubscribersHtml({
+        subscribers: state.adminNewsletterSubscribers || [],
+        lang: state.lang,
+        escapeHtml
+      });
   } else if (state.adminTab === "email-preview") {
     body.innerHTML = renderAdminEmailPreviewSectionHtml({
       previewState: state.adminEmailPreview,
@@ -2650,12 +2773,22 @@ function populateBookingServicesDropdown() {
   const studioGroupHtml = `<optgroup label="Studio Photography, Modeling &amp; Cinema">${studioOptions
     .map((opt) => `<option value="${escapeHtml(opt.value)}">${escapeHtml(opt.label)}</option>`)
     .join("")}</optgroup>`;
+  const entertainmentGroupHtml = `<optgroup label="Entertainment Services (Singer, Orchestra, DJ &amp; Podcast)">${getEntertainmentBookingOptions()
+    .map((opt) => `<option value="${escapeHtml(opt.value)}">${escapeHtml(opt.label)}</option>`)
+    .join("")}</optgroup>`;
 
-  select.innerHTML = `${weddingGroupHtml}${studioGroupHtml}`;
+  select.innerHTML = `${weddingGroupHtml}${studioGroupHtml}${entertainmentGroupHtml}`;
   if (prevValue && Array.from(select.options).some((o) => o.value === prevValue)) {
     select.value = prevValue;
+  } else if (state.selectedBookingCategory) {
+    const matchedOpt = Array.from(select.options).find(
+      (o) => resolveBookingCategoryId(o.value) === state.selectedBookingCategory
+    );
+    if (matchedOpt) select.value = matchedOpt.value;
   }
+  state.selectedBookingCategory = resolveBookingCategoryId(select.value, state.selectedBookingCategory);
   renderBookingWeddingSummary();
+  renderBookingCategoryTabs();
 
   const dateEl = document.getElementById("bookingDate");
   if (dateEl && !dateEl.value) {
@@ -2852,9 +2985,33 @@ function wireEvents() {
       const select = document.getElementById("bookingService");
       if (select && svc) {
         select.value = svc;
+        state.selectedBookingCategory = resolveBookingCategoryId(svc);
         renderBookingWeddingSummary();
+        renderBookingCategoryTabs();
+        renderBookingSlotCalendar();
+        renderMyBookings();
       }
       navigateTo("booking");
+      return;
+    }
+
+    const openEntBtn = e.target.closest("[data-open-entertainment-service]");
+    if (openEntBtn) {
+      const serviceId = openEntBtn.getAttribute("data-open-entertainment-service") || "";
+      openEntertainmentDetailModal(serviceId);
+      return;
+    }
+
+    const closeEntBtn = e.target.closest("[data-close-entertainment-modal], #closeEntertainmentModalBtn");
+    if (closeEntBtn || e.target?.id === "entertainmentDetailModal") {
+      closeEntertainmentDetailModal();
+      return;
+    }
+
+    const bookEntBtn = e.target.closest("[data-book-entertainment-service]");
+    if (bookEntBtn) {
+      const serviceId = bookEntBtn.getAttribute("data-book-entertainment-service") || "";
+      bookEntertainmentService(serviceId);
       return;
     }
 
@@ -2981,6 +3138,12 @@ function wireEvents() {
         state.isSubmittingReview = false;
         renderCatalog();
       }
+      return;
+    }
+
+    const bookingCatBtn = e.target.closest("[data-booking-category-select]");
+    if (bookingCatBtn) {
+      selectBookingCategory(bookingCatBtn.getAttribute("data-booking-category-select") || "wedding");
       return;
     }
 
@@ -3510,14 +3673,46 @@ function wireEvents() {
       return;
     }
 
+    const admCatCard = e.target.closest("[data-adm-bk-cat]");
+    if (admCatCard) {
+      if (!hasVerifiedAdminSession()) {
+        showToast(t("adminAccessDeniedToast"));
+        return;
+      }
+      state.adminBookingCategory = resolveBookingCategoryId("", admCatCard.getAttribute("data-adm-bk-cat"));
+      renderAdminConsole();
+      return;
+    }
+
+    if (e.target.matches("[data-adm-bk-mark-id]")) {
+      if (!hasVerifiedAdminSession()) {
+        showToast(t("adminAccessDeniedToast"));
+        return;
+      }
+      try {
+        const bkId = e.target.getAttribute("data-adm-bk-mark-id");
+        const markVal = e.target.getAttribute("data-adm-bk-mark");
+        await adminMarkBookingSlotStatus(bkId, markVal);
+        showToast(`Booking marked ${markVal}.`);
+        await loadAdminConsole();
+      } catch (markErr) {
+        showToast(markErr?.message || "Could not update slot marking.");
+      }
+      return;
+    }
+
     if (e.target.matches("[data-adm-bk-id]")) {
       if (!hasVerifiedAdminSession()) {
         showToast(t("adminAccessDeniedToast"));
         return;
       }
-      await adminUpdateBookingStatus(e.target.getAttribute("data-adm-bk-id"), e.target.getAttribute("data-adm-bk-st"));
-      showToast("Booking status updated.");
-      await loadAdminConsole();
+      try {
+        await adminUpdateBookingStatus(e.target.getAttribute("data-adm-bk-id"), e.target.getAttribute("data-adm-bk-st"));
+        showToast("Booking status updated.");
+        await loadAdminConsole();
+      } catch (bkErr) {
+        showToast(bkErr?.message || "Could not update booking status.");
+      }
     } else if (e.target.matches("[data-adm-bk-del]")) {
       if (!hasVerifiedAdminSession()) {
         showToast(t("adminAccessDeniedToast"));
@@ -4564,6 +4759,35 @@ function wireEvents() {
 
   window.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
+      const entHelpTooltip = document.getElementById("portalEntServicesHelpTooltip");
+      if (entHelpTooltip && !entHelpTooltip.classList.contains("hidden")) {
+        e.preventDefault();
+        const entHelpBtn = document.getElementById("portalEntServicesHelpBtn");
+        setPortalEntHelpTooltipOpen(entHelpBtn, entHelpTooltip, false);
+        entHelpBtn?.focus?.();
+        return;
+      }
+      const statusInfoModal = document.getElementById("bookingStatusInfoModal");
+      if (statusInfoModal && !statusInfoModal.classList.contains("hidden")) {
+        e.preventDefault();
+        closeBookingStatusInfoModal();
+        return;
+      }
+      const chartInfoTooltip = document.getElementById("portalBookingStatusInfoTooltip");
+      if (chartInfoTooltip && !chartInfoTooltip.classList.contains("hidden")) {
+        e.preventDefault();
+        const chartInfoBtn = document.getElementById("portalBookingStatusInfoBtn");
+        const chartInfoBackdrop = document.getElementById("portalBookingStatusInfoBackdrop");
+        setBookingStatusInfoTooltipOpen(chartInfoBtn, chartInfoTooltip, false, chartInfoBackdrop);
+        chartInfoBtn?.focus?.();
+        return;
+      }
+      const entModal = document.getElementById("entertainmentDetailModal");
+      if (entModal && !entModal.classList.contains("hidden")) {
+        e.preventDefault();
+        closeEntertainmentDetailModal();
+        return;
+      }
       const payNowModal = document.getElementById("portalPayNowModal");
       if (payNowModal && !payNowModal.classList.contains("hidden")) {
         e.preventDefault();
@@ -4879,10 +5103,12 @@ function wireEvents() {
       ? buildWeddingBookingNotesWithPricing(rawNotes, weddingPricing)
       : rawNotes;
 
+    const selectedCategoryId = resolveBookingCategoryId(selectedServiceType, state.selectedBookingCategory);
     const payload = {
       clientName: document.getElementById("bookingName").value,
       contactNumber: document.getElementById("bookingPhone").value,
       serviceType: selectedServiceType,
+      categoryId: selectedCategoryId,
       preferredDate: document.getElementById("bookingDate").value,
       preferredTime: document.getElementById("bookingTime").value,
       location: document.getElementById("bookingLocation").value,
@@ -4895,12 +5121,19 @@ function wireEvents() {
       return;
     }
 
-    const bookedIndex = buildBookedSlotIndex(state.studioBookedSlots, state.myBookings);
-    if (isStudioSlotBooked(bookedIndex, payload.preferredDate, payload.preferredTime)) {
+    if (
+      hasCategorySlotConflict({
+        bookings: state.myBookings,
+        bookedSlots: state.studioBookedSlots,
+        categoryId: selectedCategoryId,
+        date: payload.preferredDate,
+        preferredTime: payload.preferredTime
+      })
+    ) {
       showToast(
         state.lang === "hi"
-          ? "यह तारीख और स्टूडियो स्लॉट पहले से बुक है। कृपया कोई अन्य उपलब्ध स्लॉट चुनें।"
-          : "This studio date and time slot is already booked. Please choose another available slot."
+          ? "इस श्रेणी की यह तारीख और स्लॉट पहले से बुक है। कृपया कोई अन्य उपलब्ध स्लॉट चुनें।"
+          : "This category date and time slot is already booked. Please choose another available slot."
       );
       renderBookingSlotCalendar();
       return;
@@ -5736,6 +5969,24 @@ function wireEvents() {
       return;
     }
 
+    let cloudAlreadySubscribed = false;
+    if (state.user && state.firebaseReady) {
+      const cloudRes = await saveNewsletterSubscriberToCloud({
+        email: emailVal,
+        lang: state.lang,
+        source: "footer_newsletter"
+      });
+      if (!cloudRes.ok) {
+        if (errorEl) {
+          errorEl.textContent = cloudRes.error || t("newsletterInvalidEmail");
+          errorEl.classList.remove("hidden");
+        }
+        showToast(cloudRes.error || t("newsletterInvalidEmail"));
+        return;
+      }
+      cloudAlreadySubscribed = Boolean(cloudRes.alreadySubscribed);
+    }
+
     const result = saveNewsletterSubscription({ email: emailVal, lang: state.lang });
     if (!result.ok) {
       if (errorEl) {
@@ -5747,11 +5998,8 @@ function wireEvents() {
       return;
     }
 
-    if (state.user && state.firebaseReady) {
-      syncWorkshopNewsletterOptIn();
-    }
-
-    const message = result.alreadySubscribed
+    const isAlreadySubscribed = Boolean(cloudAlreadySubscribed || result.alreadySubscribed);
+    const message = isAlreadySubscribed
       ? `${t("newsletterAlready")} (${result.entry.email})`
       : `${t("newsletterSuccess")} (${result.entry.email})`;
     if (errorEl) {
@@ -5787,8 +6035,64 @@ function wireEvents() {
 
   initFooterSupportSearch();
 
-  document.getElementById("bookingService")?.addEventListener("change", () => {
+  document.getElementById("bookingService")?.addEventListener("change", (e) => {
+    const val = e.target?.value || "";
+    state.selectedBookingCategory = resolveBookingCategoryId(val, state.selectedBookingCategory);
     renderBookingWeddingSummary();
+    renderBookingCategoryTabs();
+    renderBookingSlotCalendar();
+    renderMyBookings();
+  });
+
+  document.addEventListener("change", async (e) => {
+    if (e.target?.id === "adminCategorySlotDateInput") {
+      if (!hasVerifiedAdminSession()) return;
+      state.adminBookingSlotDate = e.target.value || "";
+      renderAdminConsole();
+      return;
+    }
+
+    if (e.target?.matches?.("[data-adm-slot-toggle]")) {
+      if (!hasVerifiedAdminSession()) {
+        showToast(t("adminAccessDeniedToast"));
+        return;
+      }
+      const el = e.target;
+      const markBooked = Boolean(el.checked);
+      try {
+        await adminToggleCategorySlotAvailability({
+          categoryId: el.getAttribute("data-adm-slot-category") || state.adminBookingCategory,
+          date: el.getAttribute("data-adm-slot-date") || "",
+          preferredTime: el.getAttribute("data-adm-slot-time") || "11:30 AM",
+          markBooked,
+          rawSlotDocId: el.getAttribute("data-adm-slot-raw-id") || ""
+        });
+        showToast(markBooked ? "Slot marked Booked." : "Slot marked Available.");
+        await loadAdminConsole();
+      } catch (slotErr) {
+        el.checked = !markBooked;
+        showToast(slotErr?.message || "Could not update slot availability.");
+      }
+      return;
+    }
+
+    if (e.target?.matches?.("[data-adm-bk-slot-check]")) {
+      if (!hasVerifiedAdminSession()) {
+        showToast(t("adminAccessDeniedToast"));
+        return;
+      }
+      const el = e.target;
+      const bkId = el.getAttribute("data-adm-bk-slot-check") || "";
+      const nextMarking = el.checked ? "Booked" : "Available";
+      try {
+        await adminMarkBookingSlotStatus(bkId, nextMarking);
+        showToast(`Booking marked ${nextMarking}.`);
+        await loadAdminConsole();
+      } catch (chkErr) {
+        el.checked = !el.checked;
+        showToast(chkErr?.message || "Could not update booking marking.");
+      }
+    }
   });
 
   document.getElementById("bookingWeddingSummary")?.addEventListener("change", (e) => {
@@ -6901,6 +7205,33 @@ function wireProNetworkEvents() {
 
   // Delegated click handlers for Professional Network, Customer Proposals, Private Chat & Admin Tabs
   document.addEventListener("click", async (e) => {
+    const openEntHelpTooltip = document.getElementById("portalEntServicesHelpTooltip");
+    if (
+      openEntHelpTooltip &&
+      !openEntHelpTooltip.classList.contains("hidden") &&
+      !e.target.closest(".portal-ent-help-wrap")
+    ) {
+      setPortalEntHelpTooltipOpen(
+        document.getElementById("portalEntServicesHelpBtn"),
+        openEntHelpTooltip,
+        false
+      );
+    }
+
+    const openChartInfoTooltip = document.getElementById("portalBookingStatusInfoTooltip");
+    if (
+      openChartInfoTooltip &&
+      !openChartInfoTooltip.classList.contains("hidden") &&
+      !e.target.closest(".bst-chart-info-wrap")
+    ) {
+      setBookingStatusInfoTooltipOpen(
+        document.getElementById("portalBookingStatusInfoBtn"),
+        openChartInfoTooltip,
+        false,
+        document.getElementById("portalBookingStatusInfoBackdrop")
+      );
+    }
+
     const proTabBtn = e.target.closest("[data-pro-tab]");
     if (proTabBtn) {
       state.proTab = proTabBtn.getAttribute("data-pro-tab") || "join";
@@ -7264,7 +7595,127 @@ function wireProNetworkEvents() {
         renderCustomerPortalView();
         if (nextTab === "payment-history") {
           loadCustomerPaymentHistory();
+        } else if (nextTab === "booking-status") {
+          loadCustomerBookingStatusTracker();
         }
+      }
+      return;
+    }
+
+    const trackerStatusBtn = e.target.closest("[data-tracker-status-filter]");
+    if (trackerStatusBtn) {
+      state.portalBookingStatusFilter =
+        trackerStatusBtn.getAttribute("data-tracker-status-filter") || "all";
+      renderCustomerPortalView();
+      return;
+    }
+
+    const trackerServiceBtn = e.target.closest("[data-tracker-service-filter]");
+    if (trackerServiceBtn) {
+      state.portalBookingServiceFilter =
+        trackerServiceBtn.getAttribute("data-tracker-service-filter") || "all";
+      renderCustomerPortalView();
+      return;
+    }
+
+    const resetTrackerFiltersBtn = e.target.closest("[data-reset-booking-tracker-filters]");
+    if (resetTrackerFiltersBtn) {
+      state.portalBookingStatusFilter = "all";
+      state.portalBookingServiceFilter = "all";
+      renderCustomerPortalView();
+      return;
+    }
+
+    const refreshBookingStatusBtn = e.target.closest("[data-refresh-booking-status]");
+    if (refreshBookingStatusBtn) {
+      loadCustomerBookingStatusTracker({ showFeedback: true });
+      return;
+    }
+
+    const entHelpToggleBtn = e.target.closest("[data-ent-status-help-toggle]");
+    if (entHelpToggleBtn) {
+      const modalEl = document.getElementById("bookingStatusInfoModal");
+      const tooltipEl = document.getElementById("portalEntServicesHelpTooltip");
+      if (modalEl) {
+        if (tooltipEl && !tooltipEl.classList.contains("hidden")) {
+          setPortalEntHelpTooltipOpen(entHelpToggleBtn, tooltipEl, false);
+        }
+        openBookingStatusInfoModal(entHelpToggleBtn);
+      } else if (tooltipEl) {
+        const shouldOpen = tooltipEl.classList.contains("hidden");
+        setPortalEntHelpTooltipOpen(entHelpToggleBtn, tooltipEl, shouldOpen);
+      }
+      return;
+    }
+
+    const entHelpCloseBtn = e.target.closest("[data-ent-status-help-close]");
+    if (entHelpCloseBtn) {
+      const triggerBtn = document.getElementById("portalEntServicesHelpBtn");
+      const tooltipEl = document.getElementById("portalEntServicesHelpTooltip");
+      setPortalEntHelpTooltipOpen(triggerBtn, tooltipEl, false);
+      triggerBtn?.focus?.();
+      return;
+    }
+
+    const entStatusInfoModalBtn = e.target.closest("[data-ent-status-info-modal-trigger]");
+    if (entStatusInfoModalBtn) {
+      const entHelpBtn = document.getElementById("portalEntServicesHelpBtn");
+      const entHelpTooltip = document.getElementById("portalEntServicesHelpTooltip");
+      if (entHelpTooltip && !entHelpTooltip.classList.contains("hidden")) {
+        setPortalEntHelpTooltipOpen(entHelpBtn, entHelpTooltip, false);
+      }
+      openBookingStatusInfoModal(entStatusInfoModalBtn);
+      return;
+    }
+
+    const bookingChartInfoToggleBtn = e.target.closest("[data-booking-chart-info-toggle]");
+    if (bookingChartInfoToggleBtn) {
+      const modalEl = document.getElementById("bookingStatusInfoModal");
+      if (modalEl) {
+        openBookingStatusInfoModal(bookingChartInfoToggleBtn);
+      } else {
+        const tooltipEl = document.getElementById("portalBookingStatusInfoTooltip");
+        const backdropEl = document.getElementById("portalBookingStatusInfoBackdrop");
+        if (tooltipEl) {
+          const shouldOpen = tooltipEl.classList.contains("hidden");
+          setBookingStatusInfoTooltipOpen(bookingChartInfoToggleBtn, tooltipEl, shouldOpen, backdropEl);
+        }
+      }
+      return;
+    }
+
+    const closeBookingStatusInfoModalBtn = e.target.closest("[data-close-booking-status-info-modal]");
+    if (closeBookingStatusInfoModalBtn || e.target?.id === "bookingStatusInfoModal") {
+      closeBookingStatusInfoModal();
+      return;
+    }
+
+    const bookingChartInfoCloseBtn = e.target.closest("[data-booking-chart-info-close]");
+    if (bookingChartInfoCloseBtn) {
+      const triggerBtn = document.getElementById("portalBookingStatusInfoBtn");
+      const tooltipEl = document.getElementById("portalBookingStatusInfoTooltip");
+      const backdropEl = document.getElementById("portalBookingStatusInfoBackdrop");
+      setBookingStatusInfoTooltipOpen(triggerBtn, tooltipEl, false, backdropEl);
+      triggerBtn?.focus?.();
+      return;
+    }
+
+    const bookingChartModeBtn = e.target.closest("[data-booking-chart-mode]");
+    if (bookingChartModeBtn) {
+      const nextMode =
+        bookingChartModeBtn.getAttribute("data-booking-chart-mode") === "distribution"
+          ? "distribution"
+          : "daily";
+      if (state.portalBookingChartMode !== nextMode) {
+        state.portalBookingChartMode = nextMode;
+        const chartSection = document.querySelector("[data-booking-status-chart-section]");
+        chartSection?.setAttribute("data-chart-mode", nextMode);
+        document.querySelectorAll("[data-booking-chart-mode]").forEach((btn) => {
+          const isActive = btn.getAttribute("data-booking-chart-mode") === nextMode;
+          btn.classList.toggle("active", isActive);
+          btn.setAttribute("aria-pressed", String(isActive));
+        });
+        renderPortalBookingStatusChart();
       }
       return;
     }
@@ -7949,7 +8400,7 @@ function wireProNetworkEvents() {
       const timeEl = document.getElementById("bookingTime");
       if (dateEl && pickedDate) {
         dateEl.value = pickedDate;
-        const slotIndex = buildBookedSlotIndex(state.studioBookedSlots, state.myBookings);
+        const slotIndex = buildCategoryBookedSlotIndex(state.selectedBookingCategory, state.studioBookedSlots, state.myBookings);
         if (timeEl && isStudioSlotBooked(slotIndex, pickedDate, timeEl.value)) {
           const openTime = getFirstAvailableTimeForDate(slotIndex, pickedDate);
           if (openTime) timeEl.value = openTime;
@@ -8020,14 +8471,20 @@ function wireProNetworkEvents() {
       return;
     }
 
-    const flashlightBtn = e.target.closest("#portalQrFlashlightBtn, #portalQrViewfinderTorchBtn");
+    const flashlightBtn = e.target.closest("#portalQrFlashlightBtn, #portalQrViewfinderTorchBtn, #portalQrLiveTorchToggleBtn, #portalQrManualTorchBtn, #portalQrMainViewTorchBtn");
     if (flashlightBtn) {
       const primaryBtn = document.getElementById("portalQrFlashlightBtn");
       const overlayBtn = document.getElementById("portalQrViewfinderTorchBtn");
+      const liveTorchBtn = document.getElementById("portalQrLiveTorchToggleBtn");
+      const manualTorchBtn = document.getElementById("portalQrManualTorchBtn");
+      const mainViewTorchBtn = document.getElementById("portalQrMainViewTorchBtn");
       if (
         flashlightBtn.disabled ||
         flashlightBtn.getAttribute("data-torch-busy") === "true" ||
-        primaryBtn?.getAttribute("data-torch-busy") === "true"
+        primaryBtn?.getAttribute("data-torch-busy") === "true" ||
+        liveTorchBtn?.getAttribute("data-torch-busy") === "true" ||
+        manualTorchBtn?.getAttribute("data-torch-busy") === "true" ||
+        mainViewTorchBtn?.getAttribute("data-torch-busy") === "true"
       ) {
         return;
       }
@@ -8037,6 +8494,10 @@ function wireProNetworkEvents() {
       }
       primaryBtn?.setAttribute("data-torch-busy", "true");
       overlayBtn?.setAttribute("data-torch-busy", "true");
+      liveTorchBtn?.setAttribute("data-torch-busy", "true");
+      manualTorchBtn?.setAttribute("data-torch-busy", "true");
+      mainViewTorchBtn?.setAttribute("data-torch-busy", "true");
+      mainViewTorchBtn?.classList?.add?.("is-toggling");
       portalQrScannerController
         .toggleTorch()
         .then((res) => {
@@ -8056,7 +8517,42 @@ function wireProNetworkEvents() {
         .finally(() => {
           primaryBtn?.setAttribute("data-torch-busy", "false");
           overlayBtn?.setAttribute("data-torch-busy", "false");
+          liveTorchBtn?.setAttribute("data-torch-busy", "false");
+          manualTorchBtn?.setAttribute("data-torch-busy", "false");
+          mainViewTorchBtn?.setAttribute("data-torch-busy", "false");
+          mainViewTorchBtn?.classList?.remove?.("is-toggling");
         });
+      return;
+    }
+
+    const autoZoomToggleBtn = e.target.closest("#portalQrAutoZoomToggleBtn, [data-auto-zoom-toggle]");
+    if (autoZoomToggleBtn) {
+      if (portalQrScannerController && typeof portalQrScannerController.toggleAutoZoom === "function") {
+        portalQrScannerController
+          .toggleAutoZoom()
+          .then((zoomState) => {
+            if (zoomState) setPortalQrAutoZoomState(zoomState);
+          })
+          .catch(() => {});
+      } else {
+        const nextEnabled = autoZoomToggleBtn.getAttribute("data-auto-zoom-enabled") !== "true";
+        setPortalQrAutoZoomState({ enabled: nextEnabled, currentZoom: 1, distanceState: nextEnabled ? "scanning" : "off" });
+      }
+      return;
+    }
+
+    const zoomResetBtn = e.target.closest("#portalQrZoomResetBtn, [data-zoom-reset]");
+    if (zoomResetBtn) {
+      if (portalQrScannerController && typeof portalQrScannerController.resetZoom === "function") {
+        portalQrScannerController
+          .resetZoom()
+          .then((zoomState) => {
+            if (zoomState) setPortalQrAutoZoomState(zoomState);
+          })
+          .catch(() => {});
+      } else {
+        setPortalQrAutoZoomState({ enabled: true, currentZoom: 1, distanceState: "scanning", panXPercent: 0, panYPercent: 0, displayScale: 1 });
+      }
       return;
     }
 
@@ -8960,18 +9456,21 @@ function compressPaymentImageFile(file) {
 
 function renderBookingSlotCalendar() {
   const host = document.getElementById("bookingSlotCalendar");
+  const catSlotHost = document.getElementById("customerCategorySlotList");
   if (!host) return;
   if (!isAuthenticatedMember(state.user)) {
     host.innerHTML = "";
+    if (catSlotHost) catSlotHost.innerHTML = "";
     return;
   }
   const dateEl = document.getElementById("bookingDate");
   const timeEl = document.getElementById("bookingTime");
   const selectedDate = dateEl?.value || "";
   const selectedTime = timeEl?.value || "11:30 AM";
-  const slotIndex = buildBookedSlotIndex(state.studioBookedSlots, state.myBookings);
+  const activeCatId = resolveBookingCategoryId("", state.selectedBookingCategory);
+  const slotIndex = buildCategoryBookedSlotIndex(activeCatId, state.studioBookedSlots, state.myBookings);
 
-  // Sync <select id="bookingTime"> option availability so booked slots are clearly disabled
+  // Sync <select id="bookingTime"> option availability so booked slots in this category are clearly disabled
   if (timeEl && selectedDate) {
     Array.from(timeEl.options).forEach((opt) => {
       const booked = isStudioSlotBooked(slotIndex, selectedDate, opt.value);
@@ -8994,6 +9493,17 @@ function renderBookingSlotCalendar() {
     t,
     escapeHtml
   });
+
+  if (catSlotHost) {
+    catSlotHost.innerHTML = renderCustomerCategorySlotListHtml({
+      categoryId: activeCatId,
+      date: selectedDate,
+      bookedSlots: state.studioBookedSlots,
+      ownBookings: state.myBookings,
+      lang: state.lang,
+      escapeHtml
+    });
+  }
 }
 
 let portalQrScannerController = null;
@@ -9004,6 +9514,7 @@ function closePortalQrScannerModal() {
   setPortalQrConfirmPaymentState({ enabled: false, verifiedQr: null });
   setPortalQrSuccessStateView({ active: false });
   setPortalQrScannerStatusDisplay("idle");
+  setPortalQrAutoZoomState({ enabled: true, currentZoom: 1, distanceState: "scanning", mode: "none", isCentered: false, panXPercent: 0, panYPercent: 0, displayScale: 1 });
   const modal = document.getElementById("portalQrScannerModal");
   if (modal) {
     modal.classList.add("hidden");
@@ -9366,6 +9877,181 @@ function setPortalQrFlashlightButtonState({ supported = false, enabled = false, 
     }
   }
 
+  const liveTorchBtn = document.getElementById("portalQrLiveTorchToggleBtn");
+  if (liveTorchBtn) {
+    liveTorchBtn.disabled = !isSupported;
+    liveTorchBtn.setAttribute?.("aria-disabled", isSupported ? "false" : "true");
+    liveTorchBtn.setAttribute?.("aria-pressed", isEnabled ? "true" : "false");
+    liveTorchBtn.setAttribute?.("aria-checked", isEnabled ? "true" : "false");
+    liveTorchBtn.setAttribute?.("data-torch-supported", isSupported ? "true" : "false");
+    liveTorchBtn.setAttribute?.("data-torch-enabled", isEnabled ? "true" : "false");
+    liveTorchBtn.setAttribute?.("data-torch-state", torchState);
+    liveTorchBtn.setAttribute?.("data-torch-busy", "false");
+    liveTorchBtn.classList?.toggle?.("is-active", isEnabled);
+    liveTorchBtn.classList?.toggle?.("is-unavailable", !isSupported);
+    if (isSupported) {
+      liveTorchBtn.removeAttribute?.("title");
+    } else {
+      liveTorchBtn.setAttribute?.(
+        "title",
+        translate("portalScanQrFlashlightUnavailableTitle", "Flashlight is not available on this camera")
+      );
+    }
+    const liveLabelKey = isEnabled ? "portalScanQrLiveTorchOnLabel" : "portalScanQrLiveTorchLabel";
+    const liveLabelText = isEnabled
+      ? translate("portalScanQrLiveTorchOnLabel", "LED Flashlight: On")
+      : translate("portalScanQrLiveTorchLabel", "LED Flashlight");
+    liveTorchBtn.setAttribute?.("aria-label", liveLabelText);
+    const liveLabelEl = liveTorchBtn.querySelector?.(".portal-qr-live-torch-label");
+    if (liveLabelEl) {
+      liveLabelEl.setAttribute?.("data-i18n", liveLabelKey);
+      liveLabelEl.textContent = liveLabelText;
+    }
+    const livePillKey = !isSupported
+      ? "portalScanQrLiveTorchStateUnavailable"
+      : isEnabled
+      ? "portalScanQrLiveTorchStateOn"
+      : "portalScanQrLiveTorchStateOff";
+    const livePillText = !isSupported
+      ? translate("portalScanQrLiveTorchStateUnavailable", "N/A")
+      : isEnabled
+      ? translate("portalScanQrLiveTorchStateOn", "ON")
+      : translate("portalScanQrLiveTorchStateOff", "OFF");
+    const livePillEl = liveTorchBtn.querySelector?.(".portal-qr-live-torch-pill");
+    if (livePillEl) {
+      livePillEl.setAttribute?.("data-i18n", livePillKey);
+      livePillEl.textContent = livePillText;
+    }
+  }
+
+  const manualTorchBtn = document.getElementById("portalQrManualTorchBtn");
+  if (manualTorchBtn) {
+    manualTorchBtn.setAttribute?.("aria-pressed", isEnabled ? "true" : "false");
+    manualTorchBtn.setAttribute?.("data-torch-supported", isSupported ? "true" : "false");
+    manualTorchBtn.setAttribute?.("data-torch-enabled", isEnabled ? "true" : "false");
+    manualTorchBtn.setAttribute?.("data-torch-state", isEnabled ? "on" : isSupported ? "off" : isChecked ? "unavailable" : "off");
+    manualTorchBtn.setAttribute?.("data-torch-busy", "false");
+    manualTorchBtn.classList?.toggle?.("is-active", isEnabled);
+    manualTorchBtn.classList?.toggle?.("is-supported", isSupported);
+    manualTorchBtn.classList?.toggle?.("is-unavailable", !isSupported && isChecked);
+    const manualAriaText = isEnabled
+      ? translate("portalScanQrManualTorchTurnOffAria", "Turn Off Torch / Flashlight")
+      : translate("portalScanQrManualTorchTurnOnAria", "Turn On Torch / Flashlight");
+    manualTorchBtn.setAttribute?.("aria-label", manualAriaText);
+    if (!isSupported && isChecked) {
+      manualTorchBtn.setAttribute?.(
+        "title",
+        translate("portalScanQrFlashlightUnavailableTitle", "Flashlight is not available on this camera")
+      );
+    } else {
+      manualTorchBtn.setAttribute?.("title", manualAriaText);
+    }
+    const manualLabelEl = manualTorchBtn.querySelector?.(".portal-qr-manual-torch-label");
+    if (manualLabelEl) {
+      manualLabelEl.setAttribute?.("data-i18n", "portalScanQrManualTorchLabel");
+      manualLabelEl.textContent = translate("portalScanQrManualTorchLabel", "Torch");
+    }
+    const manualStateKey = isEnabled
+      ? "portalScanQrLiveTorchStateOn"
+      : "portalScanQrLiveTorchStateOff";
+    const manualStateText = isEnabled
+      ? translate("portalScanQrLiveTorchStateOn", "ON")
+      : translate("portalScanQrLiveTorchStateOff", "OFF");
+    const manualStateEl = manualTorchBtn.querySelector?.(".portal-qr-manual-torch-state");
+    if (manualStateEl) {
+      manualStateEl.setAttribute?.("data-i18n", manualStateKey);
+      manualStateEl.textContent = manualStateText;
+    }
+  }
+
+  const mainViewTorchBtn = document.getElementById("portalQrMainViewTorchBtn");
+  if (mainViewTorchBtn) {
+    const mainFlashStatus = isEnabled
+      ? "on"
+      : !isSupported && isChecked
+      ? "unavailable"
+      : "off";
+    mainViewTorchBtn.setAttribute?.("aria-pressed", isEnabled ? "true" : "false");
+    mainViewTorchBtn.setAttribute?.("data-flash-status", mainFlashStatus);
+    mainViewTorchBtn.setAttribute?.("data-torch-supported", isSupported ? "true" : "false");
+    mainViewTorchBtn.setAttribute?.("data-torch-enabled", isEnabled ? "true" : "false");
+    mainViewTorchBtn.setAttribute?.("data-torch-state", mainFlashStatus);
+    mainViewTorchBtn.setAttribute?.("data-torch-busy", "false");
+    mainViewTorchBtn.classList?.remove?.("is-toggling");
+    mainViewTorchBtn.classList?.toggle?.("is-active", isEnabled);
+    mainViewTorchBtn.classList?.toggle?.("is-supported", isSupported);
+    mainViewTorchBtn.classList?.toggle?.("is-unavailable", !isSupported && isChecked);
+
+    const mainAriaText = isEnabled
+      ? translate("portalScanQrMainTorchOnAria", "Flashlight: ON — Tap to turn off torch")
+      : !isSupported && isChecked
+      ? translate("portalScanQrFlashlightUnavailableTitle", "Flashlight is not available on this camera")
+      : translate("portalScanQrMainTorchOffAria", "Flashlight: OFF — Tap to turn on torch");
+    mainViewTorchBtn.setAttribute?.("aria-label", mainAriaText);
+    mainViewTorchBtn.setAttribute?.("title", mainAriaText);
+
+    const mainLabelKey = isEnabled
+      ? "portalScanQrMainTorchOn"
+      : !isSupported && isChecked
+      ? "portalScanQrMainTorchUnavailable"
+      : "portalScanQrMainTorchOff";
+    const mainLabelText = isEnabled
+      ? translate("portalScanQrMainTorchOn", "Flashlight: ON")
+      : !isSupported && isChecked
+      ? translate("portalScanQrMainTorchUnavailable", "Flash: N/A")
+      : translate("portalScanQrMainTorchOff", "Flashlight: OFF");
+    const mainLabelEl = mainViewTorchBtn.querySelector?.(".portal-qr-main-torch-label");
+    if (mainLabelEl) {
+      mainLabelEl.setAttribute?.("data-i18n", mainLabelKey);
+      mainLabelEl.textContent = mainLabelText;
+    }
+
+    const mainPillKey = isEnabled
+      ? "portalScanQrLiveTorchStateOn"
+      : !isSupported && isChecked
+      ? "portalScanQrLiveTorchStateUnavailable"
+      : "portalScanQrLiveTorchStateOff";
+    const mainPillText = isEnabled
+      ? translate("portalScanQrLiveTorchStateOn", "ON")
+      : !isSupported && isChecked
+      ? translate("portalScanQrLiveTorchStateUnavailable", "N/A")
+      : translate("portalScanQrLiveTorchStateOff", "OFF");
+    const mainPillEl = mainViewTorchBtn.querySelector?.(".portal-qr-main-torch-pill");
+    if (mainPillEl) {
+      mainPillEl.setAttribute?.("data-i18n", mainPillKey);
+      mainPillEl.textContent = mainPillText;
+    }
+  }
+
+  const viewfinderEl = document.getElementById("portalQrViewfinder");
+  if (viewfinderEl) {
+    viewfinderEl.classList?.toggle?.("is-torch-on", isEnabled);
+    viewfinderEl.setAttribute?.("data-torch-active", isEnabled ? "true" : "false");
+  }
+
+  const flashlightStatusEl = document.getElementById("portalQrFlashlightStatusIndicator");
+  if (flashlightStatusEl) {
+    const statusValue = isEnabled ? "on" : "off";
+    const statusKey = isEnabled
+      ? "portalScanQrFlashlightStatusOn"
+      : "portalScanQrFlashlightStatusOff";
+    const statusText = isEnabled
+      ? translate("portalScanQrFlashlightStatusOn", "Flashlight: ON")
+      : translate("portalScanQrFlashlightStatusOff", "Flashlight: OFF");
+    flashlightStatusEl.setAttribute?.("data-flashlight-status", statusValue);
+    flashlightStatusEl.setAttribute?.("data-torch-supported", isSupported ? "true" : "false");
+    flashlightStatusEl.classList?.toggle?.("is-on", isEnabled);
+    flashlightStatusEl.classList?.toggle?.("is-off", !isEnabled);
+    flashlightStatusEl.classList?.toggle?.("is-unavailable", !isSupported && isChecked);
+    const statusTextEl = flashlightStatusEl.querySelector?.(".portal-qr-flashlight-status-text");
+    if (statusTextEl) {
+      statusTextEl.setAttribute?.("data-i18n", statusKey);
+      statusTextEl.textContent = statusText;
+    } else {
+      flashlightStatusEl.textContent = statusText;
+    }
+  }
+
   const hintEl = document.getElementById("portalQrFlashlightAvailability");
   if (hintEl) {
     if (isEnabled) {
@@ -9397,7 +10083,7 @@ function setPortalQrFlashlightButtonState({ supported = false, enabled = false, 
   }
 }
 
-function setPortalQrScannerStatusDisplay(statusState = "idle", customMessage = "") {
+function setPortalQrScannerStatusDisplay(statusState = "idle", customMessage = "", options = {}) {
   const displayEl = document.getElementById("portalQrScannerStatusDisplay");
   if (!displayEl) return "";
   const normalized = ["idle", "analyzing", "processing", "found", "error"].includes(statusState)
@@ -9431,6 +10117,59 @@ function setPortalQrScannerStatusDisplay(statusState = "idle", customMessage = "
   } else {
     displayEl.textContent = label;
   }
+
+  const realtimeEl = document.getElementById("portalQrRealtimeIndicator");
+  if (realtimeEl) {
+    const allowedRealtime = ["idle", "initializing", "scanning", "access-denied", "found", "error"];
+    const explicitRealtime = String(options?.realtimeState || "").trim().toLowerCase();
+    const errorContext = String(options?.errorMessage || customMessage || "");
+    const inferredAccessDenied =
+      normalized === "error" &&
+      /permission|denied|notallowed|access\s*denied/i.test(errorContext);
+    const realtimeState = allowedRealtime.includes(explicitRealtime)
+      ? explicitRealtime
+      : normalized === "processing"
+      ? "initializing"
+      : normalized === "analyzing"
+      ? "scanning"
+      : inferredAccessDenied
+      ? "access-denied"
+      : normalized;
+
+    const realtimeLabelMap = {
+      idle: translate("portalScanQrStatusReady", "Ready to scan"),
+      initializing: translate("portalScanQrRealtimeInitializing", "Camera Initializing..."),
+      scanning: translate("portalScanQrRealtimeScanning", "Scanning..."),
+      "access-denied": translate("portalScanQrRealtimeAccessDenied", "Error: Access Denied"),
+      found: translate("portalScanQrStatusFound", "QR Found"),
+      error: translate("portalScanQrStatusError", "Scan Failed")
+    };
+    const realtimeClasses = [
+      "is-idle",
+      "is-initializing",
+      "is-scanning",
+      "is-access-denied",
+      "is-found",
+      "is-error"
+    ];
+    for (const cls of realtimeClasses) {
+      realtimeEl.classList?.remove?.(cls);
+    }
+    realtimeEl.classList?.add?.(`is-${realtimeState}`);
+    realtimeEl.setAttribute?.("data-realtime-status", realtimeState);
+    realtimeEl.setAttribute?.(
+      "aria-busy",
+      realtimeState === "initializing" || realtimeState === "scanning" ? "true" : "false"
+    );
+    const realtimeText = realtimeLabelMap[realtimeState] || realtimeLabelMap.idle;
+    const realtimeTextNode = realtimeEl.querySelector?.(".portal-qr-realtime-text");
+    if (realtimeTextNode) {
+      realtimeTextNode.textContent = realtimeText;
+    } else {
+      realtimeEl.textContent = realtimeText;
+    }
+  }
+
   const isAnalyzing = normalized === "analyzing";
   const isProcessing = normalized === "processing";
   const isBusy = isAnalyzing || isProcessing;
@@ -9537,6 +10276,126 @@ function stopPortalQrCameraFeed() {
   }
   if (typeof setPortalQrFlashlightButtonState === "function") {
     setPortalQrFlashlightButtonState({ supported: false, enabled: false });
+  }
+}
+
+function setPortalQrAutoZoomState({
+  supported = true,
+  mode = "none",
+  enabled = true,
+  currentZoom = 1,
+  distanceState = "scanning",
+  isCentered = false,
+  panXPercent = 0,
+  panYPercent = 0,
+  displayScale = 1
+} = {}) {
+  const translate = (key, fallback) => {
+    const val = typeof t === "function" ? t(key) : "";
+    return val && val !== key ? val : fallback;
+  };
+  const isEnabled = Boolean(enabled);
+  const zoomNum = Number.isFinite(Number(currentZoom)) ? Math.max(1, Number(currentZoom)) : 1;
+  const zoomFormatted = `${zoomNum.toFixed(1)}×`;
+  const effectiveDistance = !isEnabled ? "off" : String(distanceState || "scanning");
+  const centeredFlag = Boolean(isEnabled && isCentered);
+
+  const stateLabel = !isEnabled
+    ? translate("portalScanQrAutoZoomOff", "OFF")
+    : effectiveDistance === "far"
+    ? translate("portalScanQrAutoZoomFar", "Zooming In")
+    : effectiveDistance === "close"
+    ? translate("portalScanQrAutoZoomClose", "Zooming Out")
+    : effectiveDistance === "optimal" && centeredFlag
+    ? translate("portalScanQrAutoZoomCentered", "Centered")
+    : effectiveDistance === "optimal"
+    ? translate("portalScanQrAutoZoomCentering", "Centering")
+    : translate("portalScanQrAutoZoomReady", "Scanning");
+
+  const toggleBtn = document.getElementById("portalQrAutoZoomToggleBtn");
+  if (toggleBtn) {
+    toggleBtn.setAttribute?.("aria-checked", isEnabled ? "true" : "false");
+    toggleBtn.setAttribute?.("aria-pressed", isEnabled ? "true" : "false");
+    toggleBtn.setAttribute?.("data-auto-zoom-enabled", isEnabled ? "true" : "false");
+    toggleBtn.setAttribute?.("data-zoom-mode", String(mode || "none"));
+    toggleBtn.classList?.toggle?.("is-active", isEnabled);
+    const labelText = translate("portalScanQrAutoZoomLabel", "Auto-Zoom");
+    const pillText = isEnabled
+      ? translate("portalScanQrLiveTorchStateOn", "ON")
+      : translate("portalScanQrLiveTorchStateOff", "OFF");
+    toggleBtn.setAttribute?.("aria-label", `${labelText}: ${pillText}`);
+    const pillEl = toggleBtn.querySelector?.(".portal-qr-auto-zoom-pill");
+    if (pillEl) {
+      pillEl.textContent = pillText;
+    }
+  }
+
+  const statusEl = document.getElementById("portalQrZoomStatusIndicator");
+  if (statusEl) {
+    statusEl.setAttribute?.("data-zoom-level", zoomNum.toFixed(1));
+    statusEl.setAttribute?.("data-distance-state", effectiveDistance);
+    statusEl.setAttribute?.("data-zoom-mode", String(mode || "none"));
+    statusEl.setAttribute?.("data-centered", centeredFlag ? "true" : "false");
+    statusEl.setAttribute?.("data-zoom-supported", supported ? "true" : "false");
+    statusEl.classList?.toggle?.("is-off", !isEnabled);
+    statusEl.classList?.toggle?.("is-far", isEnabled && effectiveDistance === "far");
+    statusEl.classList?.toggle?.("is-close", isEnabled && effectiveDistance === "close");
+    statusEl.classList?.toggle?.("is-optimal", isEnabled && effectiveDistance === "optimal");
+    statusEl.classList?.toggle?.("is-centered", centeredFlag);
+    statusEl.classList?.toggle?.("is-scanning", isEnabled && effectiveDistance === "scanning");
+    const prefix = translate("portalScanQrAutoZoomLabel", "Auto-Zoom");
+    const statusSummary = `${prefix}: ${zoomFormatted} • ${stateLabel}`;
+    const textEl = statusEl.querySelector?.(".portal-qr-zoom-status-text");
+    if (textEl) {
+      textEl.textContent = statusSummary;
+    } else {
+      statusEl.textContent = statusSummary;
+    }
+  }
+
+  const badgeEl = document.getElementById("portalQrZoomBadge");
+  if (badgeEl) {
+    badgeEl.setAttribute?.("data-zoom-level", zoomNum.toFixed(1));
+    badgeEl.setAttribute?.("data-distance-state", effectiveDistance);
+    badgeEl.setAttribute?.("data-auto-zoom-enabled", isEnabled ? "true" : "false");
+    badgeEl.classList?.toggle?.("is-zoomed", isEnabled && zoomNum > 1.05);
+    badgeEl.classList?.toggle?.("is-centered", centeredFlag);
+    badgeEl.classList?.toggle?.("is-off", !isEnabled);
+    const badgeTextEl = badgeEl.querySelector?.(".portal-qr-zoom-badge-text");
+    const badgeText = isEnabled
+      ? (effectiveDistance === "scanning" ? zoomFormatted : `${zoomFormatted} • ${stateLabel}`)
+      : `${zoomFormatted} • ${stateLabel}`;
+    if (badgeTextEl) {
+      badgeTextEl.textContent = badgeText;
+    } else {
+      badgeEl.textContent = badgeText;
+    }
+  }
+
+  const resetBtn = document.getElementById("portalQrZoomResetBtn");
+  if (resetBtn) {
+    const showReset = zoomNum > 1.05 || Math.abs(Number(panXPercent) || 0) >= 1 || Math.abs(Number(panYPercent) || 0) >= 1;
+    resetBtn.classList?.toggle?.("hidden", !showReset);
+    resetBtn.disabled = !showReset;
+  }
+
+  const reticleEl = document.getElementById("portalQrScannerReticle");
+  if (reticleEl) {
+    reticleEl.classList?.toggle?.("is-zooming", isEnabled && (effectiveDistance === "far" || effectiveDistance === "close"));
+    reticleEl.classList?.toggle?.("is-centered", centeredFlag);
+    reticleEl.setAttribute?.("data-zoom-state", effectiveDistance);
+  }
+
+  const videoEl = document.getElementById("portalQrScannerVideo");
+  if (videoEl && videoEl.style) {
+    const safeScale = Number.isFinite(Number(displayScale)) ? Math.max(1, Number(displayScale)) : 1;
+    const safePanX = Number.isFinite(Number(panXPercent)) ? Number(panXPercent) : 0;
+    const safePanY = Number.isFinite(Number(panYPercent)) ? Number(panYPercent) : 0;
+    if (!isEnabled || (safeScale <= 1.01 && Math.abs(safePanX) < 0.2 && Math.abs(safePanY) < 0.2)) {
+      videoEl.style.transform = "";
+    } else {
+      videoEl.style.transform = `scale(${safeScale.toFixed(2)}) translate(${safePanX.toFixed(1)}%, ${safePanY.toFixed(1)}%)`;
+    }
   }
 }
 
@@ -9745,7 +10604,8 @@ function startPortalQrLiveCamera() {
   setPortalQrConfirmPaymentState({ enabled: false, verifiedQr: null });
   setPortalQrSuccessStateView({ active: false });
   setPortalQrFlashlightButtonState({ supported: false, enabled: false });
-  setPortalQrScannerStatusDisplay("processing");
+  setPortalQrAutoZoomState({ enabled: true, currentZoom: 1, distanceState: "scanning", mode: "none", isCentered: false, panXPercent: 0, panYPercent: 0, displayScale: 1 });
+  setPortalQrScannerStatusDisplay("processing", "", { realtimeState: "initializing" });
 
   if (permissionEl) {
     permissionEl.classList.add("hidden");
@@ -9800,21 +10660,25 @@ function startPortalQrLiveCamera() {
     portalQrScannerController = createCameraQrScannerController({
       videoEl,
       canvasEl,
+      autoZoomEnabled: true,
       onTorchChange: ({ supported, enabled, checked }) => {
         setPortalQrFlashlightButtonState({ supported, enabled, checked });
       },
+      onZoomChange: (zoomState) => {
+        setPortalQrAutoZoomState(zoomState);
+      },
       onScanAttempt: () => {
         if (isPortalQrScannerInErrorCooldown()) return;
-        setPortalQrScannerStatusDisplay("analyzing");
+        setPortalQrScannerStatusDisplay("analyzing", "", { realtimeState: "scanning" });
       },
       onStatus: (msg) => {
         if (isPortalQrScannerInErrorCooldown()) return;
         const cleanStatus = String(msg || "");
         if (statusEl) statusEl.textContent = cleanStatus;
         if (/starting|initializing|requesting/i.test(cleanStatus)) {
-          setPortalQrScannerStatusDisplay("processing");
+          setPortalQrScannerStatusDisplay("processing", "", { realtimeState: "initializing" });
         } else if (cleanStatus) {
-          setPortalQrScannerStatusDisplay("analyzing");
+          setPortalQrScannerStatusDisplay("analyzing", "", { realtimeState: "scanning" });
         }
       },
       onError: (msg) => {
@@ -9840,7 +10704,11 @@ function startPortalQrLiveCamera() {
           canvas2dSupported,
           authenticated: isAuthenticatedMember(state.user)
         });
-        setPortalQrScannerStatusDisplay("error");
+        const isAccessDenied = /permission|denied|notallowed|access\s*denied/i.test(cleanMsg);
+        setPortalQrScannerStatusDisplay("error", "", {
+          realtimeState: isAccessDenied ? "access-denied" : "error",
+          errorMessage: cleanMsg
+        });
         if (errEl) {
           errEl.textContent = cleanMsg;
           errEl.classList.remove("hidden");
@@ -10266,6 +11134,105 @@ function openPortalPayNowModal({ paymentId = "" } = {}) {
   document.getElementById("payNowBookingSelect")?.focus?.();
 }
 
+function renderEntertainmentDetailModal() {
+  const modal = document.getElementById("entertainmentDetailModal");
+  const body = document.getElementById("entertainmentDetailModalBody");
+  const titleEl = document.getElementById("entertainmentDetailTitle");
+  if (!modal || !body) return;
+  const svc = getEntertainmentServiceById(state.activeEntertainmentServiceId);
+  if (!svc) return;
+  if (titleEl) {
+    titleEl.textContent = t(svc.titleKey);
+  }
+  body.innerHTML = renderEntertainmentDetailModalHtml(svc, {
+    t,
+    escapeHtml
+  });
+}
+
+function openEntertainmentDetailModal(serviceId) {
+  const svc = getEntertainmentServiceById(serviceId);
+  if (!svc) return;
+  state.activeEntertainmentServiceId = svc.id;
+  renderEntertainmentDetailModal();
+  const modal = document.getElementById("entertainmentDetailModal");
+  if (modal) {
+    modal.classList.remove("hidden");
+  }
+}
+
+function closeEntertainmentDetailModal() {
+  state.activeEntertainmentServiceId = "";
+  const modal = document.getElementById("entertainmentDetailModal");
+  if (modal) {
+    modal.classList.add("hidden");
+  }
+}
+
+let lastBookingStatusInfoTriggerBtn = null;
+
+function openBookingStatusInfoModal(triggerBtn = null) {
+  const modal = document.getElementById("bookingStatusInfoModal");
+  const body = document.getElementById("bookingStatusInfoModalBody");
+  const btn = triggerBtn || document.getElementById("portalBookingStatusInfoBtn");
+  lastBookingStatusInfoTriggerBtn = btn || null;
+  const inlineTooltip = document.getElementById("portalBookingStatusInfoTooltip");
+  const inlineBackdrop = document.getElementById("portalBookingStatusInfoBackdrop");
+  if (inlineTooltip) {
+    setBookingStatusInfoTooltipOpen(btn, inlineTooltip, false, inlineBackdrop);
+  }
+  if (body) {
+    body.innerHTML = renderBookingStatusInfoModalBodyHtml({
+      lang: state.lang,
+      t,
+      escapeHtml
+    });
+  }
+  setBookingStatusInfoModalOpen(modal, btn, true);
+  document.getElementById("closeBookingStatusInfoModalBtn")?.focus?.();
+}
+
+function closeBookingStatusInfoModal() {
+  const modal = document.getElementById("bookingStatusInfoModal");
+  const btn =
+    (lastBookingStatusInfoTriggerBtn && lastBookingStatusInfoTriggerBtn.isConnected !== false
+      ? lastBookingStatusInfoTriggerBtn
+      : null) ||
+    document.getElementById("portalEntServicesHelpBtn") ||
+    document.getElementById("portalEntServicesInfoBtn") ||
+    document.getElementById("portalBookingStatusInfoBtn");
+  for (const candidateBtn of [
+    document.getElementById("portalEntServicesHelpBtn"),
+    document.getElementById("portalEntServicesInfoBtn"),
+    document.getElementById("portalBookingStatusInfoBtn")
+  ]) {
+    if (candidateBtn && candidateBtn !== btn) {
+      candidateBtn.setAttribute?.("aria-expanded", "false");
+      candidateBtn.classList?.remove?.("is-open");
+    }
+  }
+  setBookingStatusInfoModalOpen(modal, btn, false);
+  lastBookingStatusInfoTriggerBtn = null;
+  btn?.focus?.();
+}
+
+function bookEntertainmentService(serviceId) {
+  const svc = getEntertainmentServiceById(serviceId);
+  closeEntertainmentDetailModal();
+  if (!svc) return;
+  populateBookingServicesDropdown();
+  const select = document.getElementById("bookingService");
+  if (select) {
+    select.value = svc.bookingServiceValue;
+    state.selectedBookingCategory = resolveBookingCategoryId(svc.bookingServiceValue);
+    renderBookingWeddingSummary();
+    renderBookingCategoryTabs();
+    renderBookingSlotCalendar();
+    renderMyBookings();
+  }
+  navigateTo("booking");
+}
+
 function closePortalPayNowModal() {
   const modal = document.getElementById("portalPayNowModal");
   if (modal) {
@@ -10500,6 +11467,7 @@ function triggerUtrSavedVisualConfirmation(paymentId, utrNumber) {
 function renderCustomerPortalView({ checkUrlDeepLink = false } = {}) {
   const host = document.getElementById("customerPortalBody");
   if (!host) return;
+  unmountBookingStatusChart(document.getElementById("portalBookingStatusChartMount"));
   if (!isAuthenticatedMember(state.user)) {
     host.innerHTML = "";
     return;
@@ -10515,6 +11483,8 @@ function renderCustomerPortalView({ checkUrlDeepLink = false } = {}) {
       state.portalTab = qp.tab;
       if (qp.tab === "payment-history") {
         queueMicrotask(() => loadCustomerPaymentHistory());
+      } else if (qp.tab === "booking-status") {
+        queueMicrotask(() => loadCustomerBookingStatusTracker());
       }
     }
     state.portalDeniedNotice = "";
@@ -10586,6 +11556,11 @@ function renderCustomerPortalView({ checkUrlDeepLink = false } = {}) {
     paymentHistoryEndDate: state.portalPaymentHistoryEndDate || "",
     isPaymentHistoryLoading: Boolean(state.portalPaymentHistoryLoading),
     paymentHistoryError: state.portalPaymentHistoryError || "",
+    bookingStatusFilter: state.portalBookingStatusFilter || "all",
+    bookingServiceFilter: state.portalBookingServiceFilter || "all",
+    bookingChartMode: state.portalBookingChartMode || "daily",
+    isBookingStatusLoading: Boolean(state.portalBookingStatusLoading),
+    bookingStatusError: state.portalBookingStatusError || "",
     activeTab: state.portalTab,
     deniedResourceNotice: state.portalDeniedNotice,
     highlightedBookingId: state.portalHighlightedBookingId,
@@ -10594,11 +11569,47 @@ function renderCustomerPortalView({ checkUrlDeepLink = false } = {}) {
     escapeHtml
   });
 
+  renderPortalBookingStatusChart();
+
   if (state.portalTab === "my-messages") {
     const timeline = document.getElementById("userPrivateChatTimeline");
     if (timeline) timeline.scrollTop = timeline.scrollHeight;
     syncVisibleChatReadReceipts({ asAdmin: false });
   }
+}
+
+function renderPortalBookingStatusChart() {
+  const chartHost = document.getElementById("portalBookingStatusChartMount");
+  if (!chartHost) return;
+  if (!isAuthenticatedMember(state.user)) {
+    unmountBookingStatusChart(chartHost);
+    return;
+  }
+  const portalSection = document.getElementById("view-portal");
+  if (state.route !== "portal" || portalSection?.classList?.contains("hidden")) {
+    return;
+  }
+  const uid = state.user.uid;
+  const ownBookings = (Array.isArray(state.myBookings) ? state.myBookings : []).filter(
+    (b) => String(b?.customerUid || b?.userId || "").trim() === uid
+  );
+  const serviceFilter =
+    state.portalTab === "booking-status" ? state.portalBookingServiceFilter || "all" : "all";
+  const serviceScopedBookings = filterTrackerBookings(ownBookings, {
+    statusFilter: "all",
+    serviceFilter
+  });
+  mountBookingStatusChart(chartHost, {
+    bookings: serviceScopedBookings,
+    metricsEl: document.getElementById("portalBookingStatusChartMetrics"),
+    statusEl: document.getElementById("portalBookingStatusChartStatus"),
+    days: BOOKING_STATUS_CHART_DAYS,
+    chartMode: state.portalBookingChartMode || "daily",
+    theme: state.theme,
+    lang: state.lang,
+    t,
+    escapeHtml
+  });
 }
 
 async function loadCustomerPaymentHistory({ showFeedback = false } = {}) {
@@ -10623,6 +11634,35 @@ async function loadCustomerPaymentHistory({ showFeedback = false } = {}) {
     }
   } finally {
     state.portalPaymentHistoryLoading = false;
+    if (state.route === "portal") {
+      renderCustomerPortalView();
+    }
+  }
+}
+
+async function loadCustomerBookingStatusTracker({ showFeedback = false } = {}) {
+  if (!isAuthenticatedMember(state.user)) return;
+  if (state.portalBookingStatusLoading) return;
+  state.portalBookingStatusLoading = true;
+  state.portalBookingStatusError = "";
+  if (state.route === "portal" && state.portalTab === "booking-status") {
+    renderCustomerPortalView();
+  }
+  try {
+    const freshBookings = await fetchMyBookings(state.user.uid);
+    state.myBookings = Array.isArray(freshBookings) ? freshBookings : [];
+    state.portalBookingStatusError = "";
+    renderMyBookings();
+    if (showFeedback) {
+      showToast(t("bstRefreshedToast"));
+    }
+  } catch (err) {
+    state.portalBookingStatusError = err?.message || t("bstLoadError");
+    if (showFeedback) {
+      showToast(state.portalBookingStatusError);
+    }
+  } finally {
+    state.portalBookingStatusLoading = false;
     if (state.route === "portal") {
       renderCustomerPortalView();
     }

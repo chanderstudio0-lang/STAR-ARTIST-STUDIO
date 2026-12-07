@@ -55,7 +55,9 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -87,11 +89,13 @@ import com.example.data.model.ServicePackage
 import com.example.data.model.ServiceReview
 import com.example.data.model.StudioAnnouncement
 import com.example.ui.components.ScrollToTopFab
+import com.example.ui.components.EntertainmentServicesSection
 import com.example.ui.components.ServicesOfferedGridSection
 import com.example.ui.components.StudioAddressMapCard
 import com.example.ui.components.StudioReviewsShowcaseCard
 import com.example.ui.components.makeStudioCall
 import com.example.ui.components.openWhatsApp
+import com.example.ui.theme.DarkStudioBlack
 import com.example.ui.theme.GoldContainer
 import com.example.ui.theme.GoldDark
 import com.example.ui.theme.GoldLight
@@ -102,6 +106,7 @@ import com.example.ui.theme.StudioElevatedSurface
 import com.example.ui.theme.StudioOutline
 import com.example.ui.theme.StudioTheme
 import com.example.ui.theme.TextPrimary
+import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.WhatsAppGreen
 import com.example.ui.viewmodel.StudioScreen
 import com.example.data.local.entity.StudioInfoEntity
@@ -411,7 +416,7 @@ fun HomeScreen(
 
                 // Direct WhatsApp Button
                 Button(
-                    onClick = { openWhatsApp(context, "https://wa.me/919541020948") },
+                    onClick = { openWhatsApp(context, "https://wa.me/919541024098") },
                     modifier = Modifier
                         .weight(1f)
                         .height(50.dp)
@@ -1123,6 +1128,145 @@ fun HomeScreen(
                     onNavigate(StudioScreen.ServiceCatalog)
                 }
             )
+        }
+
+        // =====================================================================
+        // 6A. ENTERTAINMENT SERVICES (Singer, Orchestra, DJ & Podcast)
+        // =====================================================================
+        item {
+            EntertainmentServicesSection(
+                language = language,
+                onBookService = onBookService
+            )
+        }
+
+        // =====================================================================
+        // 6A-2. STUDIO PORTAL HUB: UPI PAYMENT, CATEGORY SLOTS, PRODUCTION & PHOTOGRAPHERS
+        // =====================================================================
+        item {
+            val isHindi = language == AppLanguage.HINDI
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                    .border(1.dp, GoldPrimary.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                    .testTag("home_upi_payment_card"),
+                colors = CardDefaults.cardColors(containerColor = StudioCardSurface),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = if (isHindi) "आधिकारिक UPI भुगतान (9812890081@ybl)" else "Official UPI Payment (9812890081@ybl)",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = GoldPrimary
+                            )
+                            Text(
+                                text = if (isHindi) {
+                                    "आधिकारिक QR स्कैन करें, UPI ऐप खोलें और डुप्लीकेट-प्रूफ UTR सत्यापन सबमिट करें।"
+                                } else {
+                                    "Scan official studio QR, launch PhonePe/GPay/Paytm & submit duplicate-protected UTR."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary
+                            )
+                        }
+                        Button(
+                            onClick = { onNavigate(StudioScreen.UpiPayment) },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = GoldPrimary,
+                                contentColor = DarkStudioBlack
+                            ),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("home_open_upi_payment_button")
+                        ) {
+                            Text(
+                                text = if (isHindi) "भुगतान" else "Pay UPI",
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { onNavigate(StudioScreen.CategorySlotBooking) },
+                            border = BorderStroke(1.dp, GoldPrimary.copy(alpha = 0.65f)),
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .testTag("home_open_slot_booking_button")
+                        ) {
+                            Text(
+                                text = if (isHindi) "स्लॉट बुकिंग" else "Slot Booking",
+                                color = GoldPrimary,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = { onNavigate(StudioScreen.ProductionHouse) },
+                            border = BorderStroke(1.dp, GoldPrimary.copy(alpha = 0.65f)),
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .testTag("home_open_production_house_button")
+                        ) {
+                            Text(
+                                text = if (isHindi) "प्रोडक्शन हाउस" else "Production",
+                                color = GoldPrimary,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = { onNavigate(StudioScreen.PhotographerNetwork) },
+                            border = BorderStroke(1.dp, GoldPrimary.copy(alpha = 0.65f)),
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .testTag("home_open_photographer_network_button")
+                        ) {
+                            Text(
+                                text = if (isHindi) "फ़ोटोग्राफ़र" else "Crew Net",
+                                color = GoldPrimary,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
         }
 
         // =====================================================================

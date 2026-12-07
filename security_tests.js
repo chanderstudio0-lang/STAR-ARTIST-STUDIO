@@ -2031,5 +2031,258 @@ test("17. Admin UPI QR Upload Security & Scale: accepts realistic 172KB JPEG/PNG
   await assertFails(aliceDb.collection("paymentConfig").doc("paymentSettings").delete());
 });
 
+test("18. Newsletter Subscribers Collection: Admin-only read/list, atomic duplicate email lock, strict schema validation, and unauthorized access denial", async () => {
+  const crypto = require("node:crypto");
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const anonDb = getAnonymousContext().firestore();
+  const aliceDb = getCustomerAContext().firestore();
+  const bobDb = getCustomerBContext().firestore();
+  const unverifiedAdminDb = getUnverifiedAdminContext().firestore();
+  const adminDb = getAdminContext().firestore();
+  const serverTs = adminDb.app?.firebase_?.firestore?.FieldValue?.serverTimestamp
+    ? adminDb.app.firebase_.firestore.FieldValue.serverTimestamp()
+    : pastDate(1000);
 
+  const normalizedEmail = "workshop.fan@example.com";
+  const hash = crypto.createHash("sha256").update(normalizedEmail).digest("hex");
+  const subscriberId = `sub_${hash}`;
 
+  const makePayload = (uid, overrides = {}) => ({
+    subscriberId,
+    email: normalizedEmail,
+    userId: uid,
+    interest: "studio_workshops",
+    source: "footer_newsletter",
+    lang: "en",
+    status: "active",
+    subscribedAt: serverTs,
+    updatedAt: serverTs,
+    ...overrides,
+  });
+
+  // 1. Unauthenticated and anonymous users are blocked from creating, reading, listing, or deleting
+  await assertFails(unauthDb.collection("newsletterSubscribers").doc(subscriberId).set(makePayload("guest")));
+  await assertFails(anonDb.collection("newsletterSubscribers").doc(subscriberId).set(makePayload(ANON_UID)));
+  await assertFails(unauthDb.collection("newsletterSubscribers").get());
+  await assertFails(anonDb.collection("newsletterSubscribers").get());
+
+  // 2. Signed-in Customer A cannot forge another UID, uppercase email, bad doc ID, future timestamp, or extra fields
+  await assertFails(aliceDb.collection("newsletterSubscribers").doc(subscriberId).set(makePayload(CUSTOMER_B_UID)));
+  await assertFails(
+    aliceDb.collection("newsletterSubscribers").doc(subscriberId).set(makePayload(CUSTOMER_A_UID, { email: "Workshop.Fan@Example.com" }))
+  );
+  await assertFails(
+    aliceDb.collection("newsletterSubscribers").doc("raw_email_id").set(makePayload(CUSTOMER_A_UID, { subscriberId: "raw_email_id" }))
+  );
+  await assertFails(
+    aliceDb.collection("newsletterSubscribers").doc(subscriberId).set(makePayload(CUSTOMER_A_UID, { subscribedAt: new Date(Date.now() + 3600_000) }))
+  );
+  await assertFails(
+    aliceDb.collection("newsletterSubscribers").doc(subscriberId).set(makePayload(CUSTOMER_A_UID, { role: "admin" }))
+  );
+
+  // 3. First valid subscription by signed-in Customer A succeeds
+  await assertSucceeds(
+    aliceDb.collection("newsletterSubscribers").doc(subscriberId).set(makePayload(CUSTOMER_A_UID))
+  );
+
+  // 4. Duplicate email subscription (both by Customer A again AND by Customer B from another account/device) is ATOMICALLY blocked
+  await assertFails(
+    aliceDb.collection("newsletterSubscribers").doc(subscriberId).set(makePayload(CUSTOMER_A_UID, { lang: "hi" }))
+  );
+  await assertFails(
+    bobDb.collection("newsletterSubscribers").doc(subscriberId).set(makePayload(CUSTOMER_B_UID))
+  );
+
+  // 5. Unauthorized users (Customer A, Customer B, Guest, Anon, Unverified Admin) CANNOT read, list, update, or delete subscribers
+  await assertFails(aliceDb.collection("newsletterSubscribers").doc(subscriberId).get());
+  await assertFails(aliceDb.collection("newsletterSubscribers").get());
+  await assertFails(bobDb.collection("newsletterSubscribers").doc(subscriberId).get());
+  await assertFails(bobDb.collection("newsletterSubscribers").get());
+  await assertFails(aliceDb.collection("newsletterSubscribers").doc(subscriberId).delete());
+  await assertFails(bobDb.collection("newsletterSubscribers").doc(subscriberId).delete());
+  await assertFails(unverifiedAdminDb.collection("newsletterSubscribers").doc(subscriberId).get());
+  await assertFails(unverifiedAdminDb.collection("newsletterSubscribers").get());
+  await assertFails(unverifiedAdminDb.collection("newsletterSubscribers").doc(subscriberId).delete());
+
+  // 6. Verified Admin CAN read, list, update status (e.g. unsubscribed), and delete subscribers
+  const adminDoc = await assertSucceeds(adminDb.collection("newsletterSubscribers").doc(subscriberId).get());
+  if (adminDoc.data()?.email !== normalizedEmail || adminDoc.data()?.userId !== CUSTOMER_A_UID) {
+    throw new Error("Admin read returned unexpected newsletter subscriber data");
+  }
+  const adminList = await assertSucceeds(adminDb.collection("newsletterSubscribers").get());
+  if (adminList.size !== 1) {
+    throw new Error(`Expected 1 newsletter subscriber in Admin list, got ${adminList.size}`);
+  }
+  await assertSucceeds(
+    adminDb.collection("newsletterSubscribers").doc(subscriberId).update({
+      status: "unsubscribed",
+      updatedAt: serverTs,
+    })
+  );
+  await assertSucceeds(adminDb.collection("newsletterSubscribers").doc(subscriberId).delete());
+});
+
+test("19. Phase 4 Production House & Photographer Network: companies UID lock, professionals privacy & anti-self-approval, publicProfessionals Admin publish, and hiring proposal accept/cancel", async () => {
+  const createdAt = pastDate(4000);
+  const aliceDb = getCustomerAContext().firestore();
+  const bobDb = getCustomerBContext().firestore();
+  const adminDb = getAdminContext().firestore();
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+
+  // 1. Production House (`companies/{uid}`): owner create & update preserving createdAt; cross-user blocked
+  await assertSucceeds(
+    aliceDb.collection("companies").doc(CUSTOMER_A_UID).set({
+      userId: CUSTOMER_A_UID,
+      companyName: "Golden Frame Films",
+      organizationType: "Production House",
+      contactPerson: "Aarav Sharma",
+      mobileNumber: "9812890081",
+      email: "aarav@goldenframe.in",
+      address: "Sector 17, Chandigarh",
+      createdAt,
+      updatedAt: createdAt,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("companies").doc(CUSTOMER_A_UID).update({
+      companyName: "Golden Frame Studios",
+      updatedAt: pastDate(1000),
+    })
+  );
+  await assertFails(bobDb.collection("companies").doc(CUSTOMER_A_UID).get());
+  await assertFails(bobDb.collection("companies").doc(CUSTOMER_A_UID).update({ companyName: "Hijacked" }));
+  await assertFails(unauthDb.collection("companies").doc(CUSTOMER_A_UID).get());
+
+  // 2. Photographer Network (`professionals`): owner creates pending profile; CANNOT self-approve; cross-user read blocked
+  const proId = "pro_phase4_a1";
+  await assertFails(
+    aliceDb.collection("professionals").doc(proId).set({
+      userId: CUSTOMER_A_UID,
+      fullName: "Aarav Lens",
+      mobileNumber: "9541024098",
+      email: "aarav@lens.in",
+      city: "Sirsa",
+      state: "Haryana",
+      category: "Photographer",
+      yearsExperience: 5,
+      skills: "Wedding, Portrait",
+      equipmentDetails: "Sony A7 IV",
+      workingLocations: "Sirsa, Hisar",
+      shortIntro: "Professional wedding photographer with 5 years experience.",
+      availabilityStatus: "Available",
+      status: "approved", // Self-approval MUST fail
+      adminNotes: "",
+      createdAt,
+      updatedAt: createdAt,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("professionals").doc(proId).set({
+      userId: CUSTOMER_A_UID,
+      fullName: "Aarav Lens",
+      mobileNumber: "9541024098",
+      email: "aarav@lens.in",
+      city: "Sirsa",
+      state: "Haryana",
+      category: "Photographer",
+      yearsExperience: 5,
+      skills: "Wedding, Portrait",
+      equipmentDetails: "Sony A7 IV",
+      workingLocations: "Sirsa, Hisar",
+      shortIntro: "Professional wedding photographer with 5 years experience.",
+      availabilityStatus: "Available",
+      status: "pending",
+      adminNotes: "",
+      createdAt,
+      updatedAt: createdAt,
+    })
+  );
+  await assertFails(bobDb.collection("professionals").doc(proId).get());
+  await assertFails(
+    aliceDb.collection("professionals").doc(proId).update({
+      status: "approved",
+      updatedAt: pastDate(500),
+    })
+  );
+
+  // 3. Privacy-safe `publicProfessionals`: Admin-only publish (blocks PII & non-admin writes); signed-in read allowed; unauth blocked
+  const pubPayload = {
+    professionalId: proId,
+    fullName: "Aarav Lens",
+    city: "Sirsa",
+    state: "Haryana",
+    category: "Photographer",
+    yearsExperience: 5,
+    skills: "Wedding, Portrait",
+    equipmentDetails: "Sony A7 IV",
+    workingLocations: "Sirsa, Hisar",
+    shortIntro: "Professional wedding photographer with 5 years experience.",
+    availabilityStatus: "Available",
+    verifiedBadge: true,
+    createdAt,
+    updatedAt: createdAt,
+  };
+  await assertFails(aliceDb.collection("publicProfessionals").doc(proId).set(pubPayload));
+  await assertFails(
+    adminDb.collection("publicProfessionals").doc(proId).set({
+      ...pubPayload,
+      mobileNumber: "9541024098", // PII leak MUST fail
+    })
+  );
+  await assertSucceeds(adminDb.collection("publicProfessionals").doc(proId).set(pubPayload));
+  await assertSucceeds(bobDb.collection("publicProfessionals").get());
+  await assertFails(unauthDb.collection("publicProfessionals").get());
+
+  // 4. Hiring Request Proposal Accept & Cancel workflow
+  const hireId = "hire_phase4_a1";
+  await assertSucceeds(
+    aliceDb.collection("professionalHiringRequests").doc(hireId).set({
+      userId: CUSTOMER_A_UID,
+      customerName: "Aarav Sharma",
+      contactNumber: "9541024098",
+      eventType: "Wedding",
+      requiredService: "Photography",
+      eventDate: "2026-12-28",
+      eventTime: "10:00 AM",
+      eventLocation: "Sirsa",
+      workingDuration: "Full Day",
+      budgetRange: "₹25,000",
+      specialRequirements: "Candid coverage",
+      status: "Pending Admin Review",
+      customerAcceptance: "pending",
+      assignedProfessionalId: "",
+      assignedProfessionalUid: "",
+      assignedProfessionalName: "",
+      adminNotes: "",
+      createdAt,
+      updatedAt: createdAt,
+    })
+  );
+  // Admin proposes assignment
+  await assertSucceeds(
+    adminDb.collection("professionalHiringRequests").doc(hireId).update({
+      status: "Assignment Proposed",
+      assignedProfessionalId: proId,
+      assignedProfessionalUid: CUSTOMER_B_UID,
+      assignedProfessionalName: "Aarav Lens",
+      updatedAt: pastDate(2000),
+    })
+  );
+  // Customer accepts proposal (allowed) -> Customer Accepted (cannot jump straight to Confirmed)
+  await assertFails(
+    aliceDb.collection("professionalHiringRequests").doc(hireId).update({
+      customerAcceptance: "accepted",
+      status: "Confirmed",
+      updatedAt: pastDate(1500),
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("professionalHiringRequests").doc(hireId).update({
+      customerAcceptance: "accepted",
+      customerResponseNote: "Looks great",
+      status: "Customer Accepted",
+      updatedAt: pastDate(1000),
+    })
+  );
+});

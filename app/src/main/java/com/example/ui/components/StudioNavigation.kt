@@ -78,7 +78,7 @@ import com.example.util.StudioConstants
 import com.example.util.StudioContactDetails
 import com.example.util.StudioStrings
 
-fun openWhatsApp(context: Context, url: String = "https://wa.me/919541020948") {
+fun openWhatsApp(context: Context, url: String = "https://wa.me/919541024098") {
     try {
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

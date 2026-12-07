@@ -94,6 +94,13 @@ service cloud.firestore {
              data.clientName is string && data.clientName.size() >= 2 && data.clientName.size() <= 100 &&
              data.contactNumber is string && data.contactNumber.size() >= 8 && data.contactNumber.size() <= 20 &&
              data.serviceType is string && data.serviceType.size() > 0 && data.serviceType.size() <= 100 &&
+             (!('categoryId' in data) || (data.categoryId in [
+               'wedding', 'photography', 'modeling', 'production',
+               'entertainment_singer', 'entertainment_orchestra', 'entertainment_dj', 'entertainment_podcast'
+             ])) &&
+             (!('categoryLabel' in data) || (data.categoryLabel is string && data.categoryLabel.size() >= 2 && data.categoryLabel.size() <= 80)) &&
+             (!('slotKey' in data) || (data.slotKey is string && data.slotKey.size() >= 12 && data.slotKey.size() <= 120)) &&
+             (!('slotStatus' in data) || (data.slotStatus in ['Available', 'Booked', 'Cancelled'])) &&
              data.preferredDate is string && data.preferredDate.size() > 0 && data.preferredDate.size() <= 50 &&
              (!('preferredTime' in data) || (data.preferredTime is string && data.preferredTime.size() <= 50)) &&
              (!('location' in data) || (data.location is string && data.location.size() <= 200)) &&
@@ -532,15 +539,25 @@ service cloud.firestore {
 
     function isValidBookedSlot(data, slotKey) {
       return slotKey is string &&
-             slotKey.size() >= 12 && slotKey.size() <= 80 &&
-             slotKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}__[a-z0-9_]+$') &&
+             slotKey.size() >= 12 && slotKey.size() <= 120 &&
+             (
+               slotKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}__[a-z0-9_]+$') ||
+               slotKey.matches('^[a-z0-9_]+__[0-9]{4}-[0-9]{2}-[0-9]{2}__[a-z0-9_]+$')
+             ) &&
              data.keys().hasOnly([
-               'slotKey', 'date', 'slotCode', 'preferredTime', 'status', 'bookingId', 'createdAt', 'updatedAt'
+               'slotKey', 'categoryId', 'date', 'slotCode', 'preferredTime', 'status', 'bookingId', 'createdAt', 'updatedAt'
              ]) &&
              data.slotKey == slotKey &&
+             (!('categoryId' in data) || (data.categoryId in [
+               'wedding', 'photography', 'modeling', 'production',
+               'entertainment_singer', 'entertainment_orchestra', 'entertainment_dj', 'entertainment_podcast'
+             ])) &&
              data.date is string && data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
              data.slotCode is string && data.slotCode.size() >= 2 && data.slotCode.size() <= 40 &&
-             data.slotKey == data.date + '__' + data.slotCode &&
+             (
+               (!('categoryId' in data) && data.slotKey == data.date + '__' + data.slotCode) ||
+               (('categoryId' in data) && data.slotKey == data.categoryId + '__' + data.date + '__' + data.slotCode)
+             ) &&
              data.preferredTime is string && data.preferredTime.size() >= 2 && data.preferredTime.size() <= 60 &&
              data.status in ['reserved', 'confirmed'] &&
              (!('bookingId' in data) || isValidId(data.bookingId)) &&
@@ -831,8 +848,10 @@ service cloud.firestore {
                         existing().status == 'Pending' &&
                         incoming().userId == existing().userId &&
                         incoming().createdAt == existing().createdAt &&
+                        (!('categoryId' in existing()) || incoming().categoryId == existing().categoryId) &&
                         (incoming().status == existing().status || incoming().status == 'Cancelled') &&
-                        incoming().diff(existing()).affectedKeys().hasOnly(['clientName', 'contactNumber', 'preferredDate', 'preferredTime', 'location', 'notes', 'status', 'updatedAt']))
+                        (!('slotStatus' in incoming()) || incoming().status != 'Cancelled' || incoming().slotStatus == 'Cancelled') &&
+                        incoming().diff(existing()).affectedKeys().hasOnly(['clientName', 'contactNumber', 'preferredDate', 'preferredTime', 'location', 'notes', 'status', 'slotStatus', 'updatedAt']))
                      ) && isValidBooking(incoming());
       allow delete: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid && resource.data.status == 'Pending');
 
@@ -1177,7 +1196,7 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // Privacy-safe studio slot availability & atomic double-booking lock (ZERO customer PII; requires atomic Pending booking)
+    // Privacy-safe category-scoped studio slot availability & atomic double-booking lock (ZERO customer PII)
     match /bookedSlots/{slotKey} {
       allow get, list: if isSignedIn();
       allow create: if isSignedIn() &&
@@ -1189,11 +1208,20 @@ service cloud.firestore {
                            existsAfter(/databases/$(database)/documents/bookings/$(incoming().bookingId)) &&
                            getAfter(/databases/$(database)/documents/bookings/$(incoming().bookingId)).data.userId == request.auth.uid &&
                            getAfter(/databases/$(database)/documents/bookings/$(incoming().bookingId)).data.preferredDate == incoming().date &&
-                           getAfter(/databases/$(database)/documents/bookings/$(incoming().bookingId)).data.status == 'Pending'
+                           getAfter(/databases/$(database)/documents/bookings/$(incoming().bookingId)).data.status == 'Pending' &&
+                           (!('categoryId' in incoming()) || getAfter(/databases/$(database)/documents/bookings/$(incoming().bookingId)).data.categoryId == incoming().categoryId)
                          )
                        );
       allow update: if isAdmin() && isValidBookedSlot(incoming(), slotKey);
-      allow delete: if isAdmin();
+      allow delete: if isAdmin() || (
+                       isSignedIn() &&
+                       resource.data.status == 'reserved' &&
+                       'bookingId' in resource.data &&
+                       isValidId(resource.data.bookingId) &&
+                       exists(/databases/$(database)/documents/bookings/$(resource.data.bookingId)) &&
+                       get(/databases/$(database)/documents/bookings/$(resource.data.bookingId)).data.userId == request.auth.uid &&
+                       getAfter(/databases/$(database)/documents/bookings/$(resource.data.bookingId)).data.status == 'Cancelled'
+                     );
     }
 
     // ========================================================================
@@ -1313,6 +1341,63 @@ service cloud.firestore {
                        )
                      );
       allow update, delete: if isAdmin();
+    }
+
+    function isValidNewsletterSubscriberId(id) {
+      return id is string &&
+             id.size() == 68 &&
+             id.matches('^sub_[0-9a-f]{64}$');
+    }
+
+    function isValidNewsletterSubscriberCreate(data, subscriberId) {
+      return data.keys().hasOnly([
+               'subscriberId', 'email', 'userId', 'interest',
+               'source', 'lang', 'status', 'subscribedAt', 'updatedAt'
+             ]) &&
+             data.keys().hasAll([
+               'subscriberId', 'email', 'userId', 'interest',
+               'source', 'lang', 'status', 'subscribedAt', 'updatedAt'
+             ]) &&
+             data.subscriberId is string && data.subscriberId == subscriberId &&
+             data.email is string && data.email.size() >= 5 && data.email.size() <= 128 &&
+             data.email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$') &&
+             data.email == data.email.lower() &&
+             data.userId is string && data.userId.size() > 0 && data.userId.size() <= 128 &&
+             data.interest is string && data.interest == 'studio_workshops' &&
+             data.source is string && data.source.size() > 0 && data.source.size() <= 64 &&
+             data.lang is string && (data.lang == 'en' || data.lang == 'hi') &&
+             data.status is string && data.status == 'active' &&
+             data.subscribedAt is timestamp && data.subscribedAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidNewsletterSubscriberAdminUpdate(data, prev) {
+      return data.keys().hasOnly([
+               'subscriberId', 'email', 'userId', 'interest',
+               'source', 'lang', 'status', 'subscribedAt', 'updatedAt'
+             ]) &&
+             data.subscriberId == prev.subscriberId &&
+             data.email == prev.email &&
+             data.userId == prev.userId &&
+             data.subscribedAt == prev.subscribedAt &&
+             data.interest is string && data.interest.size() > 0 && data.interest.size() <= 64 &&
+             data.source is string && data.source.size() > 0 && data.source.size() <= 64 &&
+             data.lang is string && (data.lang == 'en' || data.lang == 'hi') &&
+             data.status is string && (data.status == 'active' || data.status == 'unsubscribed') &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    // Central Newsletter Subscribers Collection (Spark-free Firestore, hashed doc ID)
+    // - Strictly Admin-only get/list/update/delete (zero customer or public email exposure)
+    // - Atomic Duplicate Email Lock: deterministic SHA-256 doc ID + create-only for signed-in members
+    match /newsletterSubscribers/{subscriberId} {
+      allow get, list: if isAdmin();
+      allow create: if isSignedIn() &&
+                       isValidNewsletterSubscriberId(subscriberId) &&
+                       isValidNewsletterSubscriberCreate(incoming(), subscriberId) &&
+                       (incoming().userId == request.auth.uid || isAdmin());
+      allow update: if isAdmin() && isValidNewsletterSubscriberAdminUpdate(incoming(), existing());
+      allow delete: if isAdmin();
     }
   }
 }

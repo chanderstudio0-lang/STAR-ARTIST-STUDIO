@@ -65,12 +65,14 @@ class SessionReminderSchedulerTest {
         alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         shadowAlarmManager = shadowOf(alarmManager)
         ShadowAlarmManager.setCanScheduleExactAlarms(true)
+        SessionReminderScheduler.clockMillisProvider = { refNowMillis }
         SessionReminderScheduler.clearAllReminders(context)
     }
 
     @After
     fun tearDown() {
         SessionReminderScheduler.clearAllReminders(context)
+        SessionReminderScheduler.resetClock()
         ShadowAlarmManager.setCanScheduleExactAlarms(true)
     }
 

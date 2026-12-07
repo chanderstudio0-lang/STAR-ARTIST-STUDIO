@@ -13,7 +13,7 @@ export const STUDIO_CONTACT = {
   callUri: "tel:+919812890081",
   whatsappNumber: "9541024098",
   formattedWhatsapp: "+91 9541024098",
-  whatsappUrl: "https://wa.me/919541020948",
+  whatsappUrl: "https://wa.me/919541024098",
   mapsUrl:
     "https://www.google.com/maps/search/?api=1&query=" +
     encodeURIComponent("Star Artist Studio, Talwara Khurd, Tehsil Ellenabad, District Sirsa, Haryana, India - 125102."),

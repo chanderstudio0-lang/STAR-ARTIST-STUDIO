@@ -12141,4 +12141,2869 @@ test("Notifications center 'Mark All as Read' updates database status for all us
   assert.ok(i18nMod.TRANSLATIONS.hi.notifMarkAllReadBtn && i18nMod.TRANSLATIONS.hi.notifMarkingAllReadBtn);
 });
 
+test("Home view renders Entertainment Services section with 4 distinct cards (Singer, Orchestra, DJ, Podcast), unique icons, and View & Book actions", async () => {
+  const entMod = await import(pathToFileURL(path.join(webDir, "js/entertainment.js")).href);
+  const i18nMod = await import(pathToFileURL(path.join(webDir, "js/i18n.js")).href);
+  const html = fs.readFileSync(path.join(webDir, "index.html"), "utf8");
+  const css = fs.readFileSync(path.join(webDir, "styles.css"), "utf8");
+  const appJs = fs.readFileSync(path.join(webDir, "js/app.js"), "utf8");
+  const swJs = fs.readFileSync(path.join(webDir, "sw.js"), "utf8");
+
+  // 1. Module exports 4 distinct services with unique IDs, booking values, and unique SVG icons
+  const expectedIds = ["singer", "orchestra", "dj", "podcast"];
+  assert.deepEqual(
+    entMod.ENTERTAINMENT_SERVICES.map((s) => s.id),
+    expectedIds,
+    "ENTERTAINMENT_SERVICES must define Singer, Orchestra, DJ, and Podcast in order"
+  );
+  const uniqueIcons = new Set(entMod.ENTERTAINMENT_SERVICES.map((s) => s.iconSvg));
+  assert.equal(uniqueIcons.size, 4, "Each of the 4 entertainment services must have a unique SVG icon");
+  const bookingOpts = entMod.getEntertainmentBookingOptions();
+  assert.equal(bookingOpts.length, 4);
+  assert.equal(new Set(bookingOpts.map((o) => o.value)).size, 4);
+
+  // 2. #homeEntertainmentServicesSection is rendered inside #view-home in web/index.html
+  const homeStart = html.indexOf('id="view-home"');
+  const nextSectionIdx = html.indexOf('id="view-catalog"');
+  assert.ok(homeStart >= 0 && nextSectionIdx > homeStart, "Home view section boundaries must exist");
+  const homeHtml = html.slice(homeStart, nextSectionIdx);
+
+  assert.ok(homeHtml.includes('id="homeEntertainmentServicesSection"'), "Home view missing #homeEntertainmentServicesSection");
+  assert.ok(homeHtml.includes('id="homeEntertainmentHeading"'), "Home view missing #homeEntertainmentHeading");
+  assert.ok(homeHtml.includes("Entertainment Services"), "Home view missing Entertainment Services title");
+  assert.ok(homeHtml.includes('id="homeEntertainmentServicesGrid"'), "Home view missing #homeEntertainmentServicesGrid");
+
+  const renderedSvgBlocks = [];
+  for (const id of expectedIds) {
+    assert.ok(
+      homeHtml.includes(`data-entertainment-service="${id}"`),
+      `Home view missing card for entertainment service: ${id}`
+    );
+    assert.ok(
+      homeHtml.includes(`data-ent-icon="${id}"`),
+      `Home view missing unique icon attribute for entertainment service: ${id}`
+    );
+    assert.ok(
+      homeHtml.includes(`data-open-entertainment-service="${id}"`),
+      `Home view missing dedicated View & Book button for entertainment service: ${id}`
+    );
+    const svgMatch = homeHtml.match(new RegExp(`<svg[^>]*data-ent-icon="${id}"[\\s\\S]*?<\\/svg>`));
+    assert.ok(svgMatch, `Home view missing inline SVG icon for ${id}`);
+    renderedSvgBlocks.push(svgMatch[0].replace(`data-ent-icon="${id}"`, ""));
+  }
+  assert.equal(
+    new Set(renderedSvgBlocks).size,
+    4,
+    "All 4 cards in web/index.html must use distinct SVG icon geometry"
+  );
+  const viewBookMatches = homeHtml.match(/data-open-entertainment-service="[^"]+"/g) || [];
+  assert.equal(viewBookMatches.length, 4, "Home view must contain exactly 4 View & Book buttons");
+  assert.ok(html.includes('id="entertainmentDetailModal"'), "web/index.html missing #entertainmentDetailModal");
+
+  // 3. Detail modal renderer produces bilingual output with highlights, policies, and booking CTA
+  const tEn = (k) => i18nMod.TRANSLATIONS.en[k] || k;
+  const tHi = (k) => i18nMod.TRANSLATIONS.hi[k] || k;
+  for (const id of expectedIds) {
+    const svc = entMod.getEntertainmentServiceById(id);
+    assert.ok(svc, `getEntertainmentServiceById(${id}) must resolve`);
+    const modalEn = entMod.renderEntertainmentDetailModalHtml(svc, { t: tEn });
+    const modalHi = entMod.renderEntertainmentDetailModalHtml(svc, { t: tHi });
+    assert.ok(modalEn.includes(`data-book-entertainment-service="${id}"`), `Detail modal missing booking CTA for ${id}`);
+    assert.ok(modalEn.includes("Proceed to Book"), `English detail modal missing Proceed to Book CTA for ${id}`);
+    assert.ok(modalEn.includes("Age: Any"), `English detail modal missing Age: Any policy chip for ${id}`);
+    assert.ok(modalHi.includes("बुकिंग के लिए आगे बढ़ें"), `Hindi detail modal missing booking CTA for ${id}`);
+  }
+  assert.equal(entMod.getEntertainmentServiceById("unknown"), null);
+
+  // 4. App wiring, CSS, Service Worker cache, i18n, and Android parity
+  for (const token of [
+    "openEntertainmentDetailModal",
+    "closeEntertainmentDetailModal",
+    "bookEntertainmentService",
+    "data-open-entertainment-service",
+    "data-book-entertainment-service",
+    "getEntertainmentBookingOptions"
+  ]) {
+    assert.ok(appJs.includes(token), `web/js/app.js missing entertainment wiring: ${token}`);
+  }
+  for (const selector of [
+    ".entertainment-home-section",
+    ".ent-cards-grid",
+    ".ent-service-card",
+    ".ent-icon-badge",
+    ".ent-view-book-btn",
+    ".ent-detail-modal-card"
+  ]) {
+    assert.ok(css.includes(selector), `web/styles.css missing entertainment selector: ${selector}`);
+  }
+  assert.ok(swJs.includes('"/js/entertainment.js"'), "web/sw.js must pre-cache /js/entertainment.js");
+  assert.equal(i18nMod.TRANSLATIONS.en.entViewAndBookBtn, "View & Book");
+  assert.ok(i18nMod.TRANSLATIONS.hi.entViewAndBookBtn && i18nMod.TRANSLATIONS.hi.entSectionHeading);
+
+  const androidSectionPath = path.join(
+    rootDir,
+    "app/src/main/java/com/example/ui/components/EntertainmentServicesSection.kt"
+  );
+  const androidHomePath = path.join(rootDir, "app/src/main/java/com/example/ui/screens/HomeScreen.kt");
+  const androidSection = fs.readFileSync(androidSectionPath, "utf8");
+  const androidHome = fs.readFileSync(androidHomePath, "utf8");
+  for (const token of [
+    "Icons.Default.Mic",
+    "Icons.Default.MusicNote",
+    "Icons.Default.Headphones",
+    "Icons.Default.Podcasts",
+    '"View & Book"',
+    "entertainment_services_section"
+  ]) {
+    assert.ok(androidSection.includes(token), `Android EntertainmentServicesSection.kt missing: ${token}`);
+  }
+  assert.ok(androidHome.includes("EntertainmentServicesSection("), "Android HomeScreen.kt must render EntertainmentServicesSection");
+});
+
+test("My Portal Booking Status tracker pulls from bookings collection with Confirmed, Pending, and Completed badges for entertainment services", async () => {
+  const trackerMod = await import(pathToFileURL(path.join(webDir, "js/booking-status-tracker.js")).href);
+  const portalMod = await import(pathToFileURL(path.join(webDir, "js/customer-portal.js")).href);
+  const i18nMod = await import(pathToFileURL(path.join(webDir, "js/i18n.js")).href);
+  const appJs = fs.readFileSync(path.join(webDir, "js/app.js"), "utf8");
+  const firebaseJs = fs.readFileSync(path.join(webDir, "js/firebase.js"), "utf8");
+  const css = fs.readFileSync(path.join(webDir, "styles.css"), "utf8");
+  const swJs = fs.readFileSync(path.join(webDir, "sw.js"), "utf8");
+
+  const tEn = (k) => i18nMod.TRANSLATIONS.en[k] || k;
+  const tHi = (k) => i18nMod.TRANSLATIONS.hi[k] || k;
+
+  // 1. My Portal includes the dedicated 'booking-status' tab
+  assert.ok(
+    portalMod.CUSTOMER_PORTAL_TABS.includes("booking-status"),
+    "CUSTOMER_PORTAL_TABS must include booking-status"
+  );
+
+  const customerUid = "cust_ent_01";
+  const bookingsFixture = [
+    {
+      id: "bk_singer_1",
+      userId: customerUid,
+      clientName: "Aarav Mehta",
+      serviceType: "Entertainment: Singer Booking",
+      preferredDate: "2026-12-18",
+      preferredTime: "07:00 PM",
+      location: "Sirsa Grand Lawn",
+      status: "Confirmed",
+      adminNotes: "TOP_SECRET_ADMIN_NOTE_001"
+    },
+    {
+      id: "bk_dj_2",
+      userId: customerUid,
+      clientName: "Aarav Mehta",
+      serviceType: "Entertainment: DJ Booking",
+      preferredDate: "2026-12-20",
+      preferredTime: "08:00 PM",
+      location: "Ellenabad Club",
+      status: "Pending"
+    },
+    {
+      id: "bk_podcast_3",
+      userId: customerUid,
+      clientName: "Aarav Mehta",
+      serviceType: "Entertainment: Podcast Booking",
+      preferredDate: "2026-11-28",
+      preferredTime: "11:00 AM",
+      location: "Star Artist Studio",
+      status: "Completed"
+    },
+    {
+      id: "bk_orchestra_4",
+      userId: customerUid,
+      clientName: "Aarav Mehta",
+      serviceType: "Entertainment: Orchestra Booking",
+      preferredDate: "2026-12-25",
+      preferredTime: "06:30 PM",
+      location: "Royal Palace",
+      status: "Approved"
+    },
+    {
+      id: "bk_other_customer",
+      userId: "someone_else_uid",
+      clientName: "Hidden Customer",
+      serviceType: "Entertainment: Singer Booking",
+      preferredDate: "2026-12-30",
+      preferredTime: "07:00 PM",
+      location: "Private Venue",
+      status: "Confirmed"
+    }
+  ];
+
+  // 2. Category detection, status counts, filtering, and 3-step milestone progression
+  assert.equal(trackerMod.detectEntertainmentServiceCategory(bookingsFixture[0]), "singer");
+  assert.equal(trackerMod.detectEntertainmentServiceCategory(bookingsFixture[1]), "dj");
+  assert.equal(trackerMod.detectEntertainmentServiceCategory(bookingsFixture[2]), "podcast");
+  assert.equal(trackerMod.detectEntertainmentServiceCategory(bookingsFixture[3]), "orchestra");
+  assert.equal(trackerMod.detectEntertainmentServiceCategory({ serviceType: "Bridal Shoot" }), "studio");
+
+  const ownOnly = bookingsFixture.filter((b) => b.userId === customerUid);
+  const summary = trackerMod.summarizeBookingStatusTracker(ownOnly);
+  assert.equal(summary.total, 4);
+  assert.equal(summary.entertainmentCount, 4);
+  assert.equal(summary.confirmed, 2); // Confirmed + Approved
+  assert.equal(summary.pending, 1);
+  assert.equal(summary.completed, 1);
+
+  assert.equal(trackerMod.filterTrackerBookings(ownOnly, { statusFilter: "completed" }).length, 1);
+  assert.equal(trackerMod.filterTrackerBookings(ownOnly, { serviceFilter: "dj" }).length, 1);
+  assert.equal(trackerMod.filterTrackerBookings(ownOnly, { serviceFilter: "entertainment" }).length, 4);
+
+  assert.equal(trackerMod.getBookingTrackerProgress("Pending").stepIndex, 1);
+  assert.equal(trackerMod.getBookingTrackerProgress("Confirmed").stepIndex, 2);
+  assert.equal(trackerMod.getBookingTrackerProgress("Completed").stepIndex, 3);
+
+  // 3. Rendered My Portal HTML displays Booking Status tab, panel, Confirmed/Pending/Completed badges, and zero leakage
+  const portalHtmlEn = portalMod.renderCustomerPortalHtml({
+    user: { uid: customerUid, email: "aarav@example.com" },
+    bookings: bookingsFixture,
+    activeTab: "booking-status",
+    lang: "en",
+    t: tEn
+  });
+
+  for (const token of [
+    'data-portal-tab="booking-status"',
+    'id="portalBookingStatusTracker"',
+    'data-portal-panel="booking-status"',
+    'data-source-collection="bookings"',
+    'data-booking-status="confirmed"',
+    'data-booking-status="pending"',
+    'data-booking-status="completed"',
+    'data-tracker-booking-id="bk_singer_1"',
+    'data-tracker-booking-id="bk_dj_2"',
+    'data-tracker-booking-id="bk_podcast_3"',
+    'data-tracker-booking-id="bk_orchestra_4"',
+    'data-tracker-step="pending"',
+    'data-tracker-step="confirmed"',
+    'data-tracker-step="completed"',
+    'data-refresh-booking-status="true"',
+    "Confirmed",
+    "Pending",
+    "Completed"
+  ]) {
+    assert.ok(portalHtmlEn.includes(token), `My Portal Booking Status tracker missing token: ${token}`);
+  }
+
+  assert.equal(
+    portalHtmlEn.includes("bk_other_customer") || portalHtmlEn.includes("Hidden Customer"),
+    false,
+    "Booking Status tracker must strictly isolate bookings to the signed-in customer"
+  );
+  assert.equal(
+    portalHtmlEn.includes("TOP_SECRET_ADMIN_NOTE_001"),
+    false,
+    "Booking Status tracker must strip adminNotes from customer UI"
+  );
+
+  // Hindi localization renders cleanly
+  const portalHtmlHi = portalMod.renderCustomerPortalHtml({
+    user: { uid: customerUid, email: "aarav@example.com" },
+    bookings: bookingsFixture,
+    activeTab: "booking-status",
+    lang: "hi",
+    t: tHi
+  });
+  assert.ok(portalHtmlHi.includes("बुकिंग स्थिति"));
+  assert.ok(portalHtmlHi.includes("पुष्ट (Confirmed)"));
+  assert.ok(portalHtmlHi.includes("लंबित (Pending)"));
+  assert.ok(portalHtmlHi.includes("पूर्ण (Completed)"));
+
+  // 4. Firestore 'bookings' collection wiring, CSS, SW cache, and Android parity
+  assert.ok(firebaseJs.includes('fsMod.collection(db, "bookings")'), "firebase.js must query bookings collection");
+  for (const token of [
+    "loadCustomerBookingStatusTracker",
+    "fetchMyBookings(state.user.uid)",
+    "data-tracker-status-filter",
+    "data-tracker-service-filter",
+    "data-refresh-booking-status"
+  ]) {
+    assert.ok(appJs.includes(token), `web/js/app.js missing Booking Status tracker wiring: ${token}`);
+  }
+  for (const selector of [
+    ".booking-status-tracker",
+    ".bst-summary-grid",
+    ".bst-stepper",
+    ".bst-card-entertainment"
+  ]) {
+    assert.ok(css.includes(selector), `web/styles.css missing Booking Status tracker style: ${selector}`);
+  }
+  assert.ok(swJs.includes('"/js/booking-status-tracker.js"'), "web/sw.js must pre-cache /js/booking-status-tracker.js");
+
+  const androidTracker = fs.readFileSync(
+    path.join(rootDir, "app/src/main/java/com/example/ui/components/BookingStatusTrackerCard.kt"),
+    "utf8"
+  );
+  const androidProfile = fs.readFileSync(
+    path.join(rootDir, "app/src/main/java/com/example/ui/screens/UserProfileScreen.kt"),
+    "utf8"
+  );
+  for (const token of [
+    "portal_booking_status_tracker",
+    '"Confirmed"',
+    '"Pending"',
+    '"Completed"',
+    "tracker_status_badge_"
+  ]) {
+    assert.ok(androidTracker.includes(token), `Android BookingStatusTrackerCard.kt missing: ${token}`);
+  }
+  assert.ok(androidProfile.includes("BookingStatusTrackerCard("), "UserProfileScreen.kt must render BookingStatusTrackerCard");
+});
+
+test("My Portal Booking Status tracker renders a Recharts 30-day BarChart breaking down Confirmed, Pending, and Completed statuses", async () => {
+  const chartMod = await import(pathToFileURL(path.join(webDir, "js/booking-status-chart.js")).href);
+  const portalMod = await import(pathToFileURL(path.join(webDir, "js/customer-portal.js")).href);
+  const i18nMod = await import(pathToFileURL(path.join(webDir, "js/i18n.js")).href);
+  const appJs = fs.readFileSync(path.join(webDir, "js/app.js"), "utf8");
+  const css = fs.readFileSync(path.join(webDir, "styles.css"), "utf8");
+  const swJs = fs.readFileSync(path.join(webDir, "sw.js"), "utf8");
+
+  const tEn = (k) => i18nMod.TRANSLATIONS.en[k] || k;
+  const now = new Date("2026-12-05T12:00:00Z");
+
+  // 1. 30-day daily series aggregation across Confirmed, Pending, Completed, and out-of-window bookings
+  const bookings = [
+    { id: "b1", userId: "u1", status: "Confirmed", createdAt: "2026-12-05T09:00:00Z" },
+    { id: "b2", userId: "u1", status: "Approved", createdAt: "2026-12-05T10:30:00Z" }, // maps to Confirmed
+    { id: "b3", userId: "u1", status: "Pending", createdAt: "2026-12-05T11:00:00Z" },
+    { id: "b4", userId: "u1", status: "Completed", preferredDate: "2026-11-20" },
+    { id: "b5", userId: "u1", status: "Pending", createdAt: { seconds: Math.floor(Date.parse("2026-11-06T08:00:00Z") / 1000) } },
+    { id: "b6", userId: "u1", status: "Cancelled", createdAt: "2026-12-04T09:00:00Z" }, // excluded from 3-status breakdown
+    { id: "b7", userId: "u1", status: "Confirmed", createdAt: "2026-10-01T09:00:00Z" }  // outside 30-day window
+  ];
+
+  const series = chartMod.buildBookingStatus30DaySeries(bookings, {
+    days: 30,
+    now,
+    lang: "en",
+    utc: true
+  });
+  assert.equal(series.length, 30, "Series must contain exactly 30 daily buckets");
+  assert.equal(series[0].dateKey, "2026-11-06");
+  assert.equal(series[29].dateKey, "2026-12-05");
+
+  const todayBucket = series.find((d) => d.dateKey === "2026-12-05");
+  assert.equal(todayBucket.confirmed, 2);
+  assert.equal(todayBucket.pending, 1);
+  assert.equal(todayBucket.completed, 0);
+  assert.equal(todayBucket.total, 3);
+
+  const nov20Bucket = series.find((d) => d.dateKey === "2026-11-20");
+  assert.equal(nov20Bucket.completed, 1);
+
+  const nov06Bucket = series.find((d) => d.dateKey === "2026-11-06");
+  assert.equal(nov06Bucket.pending, 1);
+
+  const summary = chartMod.summarizeBookingStatus30DaySeries(series);
+  assert.equal(summary.days, 30);
+  assert.equal(summary.confirmed, 2);
+  assert.equal(summary.pending, 2);
+  assert.equal(summary.completed, 1);
+  assert.equal(summary.total, 5);
+  assert.equal(summary.confirmedPct, 40);
+  assert.equal(summary.pendingPct, 40);
+  assert.equal(summary.completedPct, 20);
+  assert.equal(summary.activeDays, 3);
+  assert.equal(summary.peakDay.dateKey, "2026-12-05");
+
+  const dist = chartMod.buildBookingStatus30DayDistribution(series, {
+    theme: "dark",
+    labels: { confirmed: "Confirmed", pending: "Pending", completed: "Completed" }
+  });
+  assert.deepEqual(
+    dist.map((d) => ({ key: d.key, count: d.count, sharePct: d.sharePct })),
+    [
+      { key: "confirmed", count: 2, sharePct: 40 },
+      { key: "pending", count: 2, sharePct: 40 },
+      { key: "completed", count: 1, sharePct: 20 }
+    ]
+  );
+
+  // 2. Recharts BarChart mounting with React.createElement & 3 stacked Bar series (confirmed, pending, completed)
+  let renderedTree = null;
+  let unmountedCount = 0;
+  const fakeReact = {
+    createElement: (type, props, ...children) => ({ type, props: props || {}, children })
+  };
+  const fakeRecharts = {
+    ResponsiveContainer: "ResponsiveContainer",
+    BarChart: "BarChart",
+    Bar: "Bar",
+    Cell: "Cell",
+    CartesianGrid: "CartesianGrid",
+    XAxis: "XAxis",
+    YAxis: "YAxis",
+    Tooltip: "Tooltip",
+    Legend: "Legend"
+  };
+  const fakeLoaders = {
+    react: async () => fakeReact,
+    reactDomClient: async () => ({
+      createRoot: () => ({
+        render: (el) => {
+          renderedTree = el;
+        },
+        unmount: () => {
+          unmountedCount += 1;
+        }
+      })
+    }),
+    recharts: async () => fakeRecharts
+  };
+
+  const chartHost = { innerHTML: "", isConnected: true };
+  const metricsEl = { innerHTML: "" };
+  const statusEl = { textContent: "" };
+  const mountResult = await chartMod.mountBookingStatusChart(chartHost, {
+    bookings,
+    metricsEl,
+    statusEl,
+    days: 30,
+    theme: "dark",
+    lang: "en",
+    now,
+    t: tEn,
+    loaders: fakeLoaders
+  });
+
+  assert.equal(mountResult.engine, "recharts");
+  assert.equal(mountResult.chartMode, "daily");
+  assert.equal(mountResult.series.length, 30);
+  assert.equal(mountResult.distribution.length, 3);
+  assert.ok(metricsEl.innerHTML.includes("bst-chart-kpi is-confirmed"));
+  assert.ok(metricsEl.innerHTML.includes("bst-chart-kpi is-pending"));
+  assert.ok(metricsEl.innerHTML.includes("bst-chart-kpi is-completed"));
+  assert.ok(metricsEl.innerHTML.includes("40%"));
+  assert.ok(metricsEl.innerHTML.includes("20%"));
+  assert.ok(metricsEl.innerHTML.includes("bst-chart-dist-bar"));
+  assert.ok(renderedTree, "Recharts root.render must be called");
+  const respContainer = renderedTree.children[0];
+  assert.equal(respContainer.type, "ResponsiveContainer");
+  const barChart = respContainer.children[0];
+  assert.equal(barChart.type, "BarChart");
+  assert.equal(barChart.props.data.length, 30);
+
+  const bars = barChart.children.filter((c) => c?.type === "Bar");
+  assert.deepEqual(
+    bars.map((b) => b.props.dataKey),
+    ["confirmed", "pending", "completed"],
+    "Recharts BarChart must render Confirmed, Pending, and Completed Bar series"
+  );
+  assert.ok(bars.every((b) => b.props.stackId === "bookingStatus"), "All 3 bars must be stacked cleanly");
+  assert.equal(statusEl.textContent, tEn("bstChartPoweredBy"));
+
+  // Distribution mode renders 3-bar status comparison with color-coded Recharts <Cell> children
+  const distMountResult = await chartMod.mountBookingStatusChart(chartHost, {
+    bookings,
+    metricsEl,
+    statusEl,
+    days: 30,
+    chartMode: "distribution",
+    theme: "dark",
+    lang: "en",
+    now,
+    t: tEn,
+    loaders: fakeLoaders
+  });
+  assert.equal(distMountResult.engine, "recharts");
+  assert.equal(distMountResult.chartMode, "distribution");
+  assert.equal(renderedTree.props["data-recharts-mode"], "distribution");
+  const distBarChart = renderedTree.children[0].children[0];
+  assert.equal(distBarChart.type, "BarChart");
+  assert.equal(distBarChart.props.data.length, 3);
+  const distBar = distBarChart.children.find((c) => c?.type === "Bar");
+  assert.equal(distBar.props.dataKey, "count");
+  assert.equal(distBar.children.filter((c) => c?.type === "Cell").length, 3);
+
+  // Superseded concurrent async mount aborts cleanly without overwriting the latest mode
+  let releaseSlowMount;
+  const slowLoaders = {
+    ...fakeLoaders,
+    recharts: () =>
+      new Promise((resolve) => {
+        releaseSlowMount = () => resolve(fakeRecharts);
+      })
+  };
+  const slowPromise = chartMod.mountBookingStatusChart(chartHost, {
+    bookings,
+    days: 30,
+    chartMode: "daily",
+    now,
+    t: tEn,
+    loaders: slowLoaders
+  });
+  const fastResult = await chartMod.mountBookingStatusChart(chartHost, {
+    bookings,
+    days: 30,
+    chartMode: "distribution",
+    now,
+    t: tEn,
+    loaders: fakeLoaders
+  });
+  releaseSlowMount();
+  const slowResult = await slowPromise;
+  assert.equal(fastResult.engine, "recharts");
+  assert.equal(slowResult.engine, "aborted");
+
+  // Detached node aborts cleanly after async load
+  const detachedResult = await chartMod.mountBookingStatusChart(
+    { innerHTML: "", isConnected: false },
+    { bookings, days: 30, now, t: tEn, loaders: fakeLoaders }
+  );
+  assert.equal(detachedResult.engine, "aborted");
+
+  // Clean unmount
+  chartMod.unmountBookingStatusChart(chartHost);
+  assert.equal(unmountedCount, 1);
+
+  // 3. Offline SVG fallback renders cleanly in both daily and distribution modes
+  const offlineLoaders = {
+    react: async () => {
+      throw new Error("Offline");
+    },
+    reactDomClient: async () => {
+      throw new Error("Offline");
+    },
+    recharts: async () => {
+      throw new Error("Offline");
+    }
+  };
+  const offlineHost = { innerHTML: "", isConnected: true };
+  const offlineStatus = { textContent: "" };
+  const offlineResult = await chartMod.mountBookingStatusChart(offlineHost, {
+    bookings,
+    statusEl: offlineStatus,
+    days: 30,
+    theme: "light",
+    lang: "en",
+    now,
+    t: tEn,
+    loaders: offlineLoaders
+  });
+  assert.equal(offlineResult.engine, "svg-fallback");
+  assert.ok(offlineHost.innerHTML.includes('data-recharts-fallback="booking-status-30d"'));
+  assert.ok(offlineHost.innerHTML.includes("<svg"));
+  assert.ok(offlineHost.innerHTML.includes("<rect"));
+  assert.equal(offlineStatus.textContent, tEn("bstChartOfflineFallback"));
+
+  const offlineDistHost = { innerHTML: "", isConnected: true };
+  const offlineDistResult = await chartMod.mountBookingStatusChart(offlineDistHost, {
+    bookings,
+    days: 30,
+    chartMode: "distribution",
+    theme: "dark",
+    lang: "en",
+    now,
+    t: tEn,
+    loaders: offlineLoaders
+  });
+  assert.equal(offlineDistResult.engine, "svg-fallback");
+  assert.ok(offlineDistHost.innerHTML.includes('data-recharts-mode="distribution"'));
+  assert.ok(offlineDistHost.innerHTML.includes("40%"));
+
+  // 4. My Portal (#view-portal) renders the 30-day Recharts bar chart with mode toggle & bookings source
+  const defaultPortalHtml = portalMod.renderCustomerPortalHtml({
+    user: { uid: "u1", email: "user@example.com" },
+    bookings,
+    activeTab: "my-catalog",
+    bookingChartMode: "distribution",
+    lang: "en",
+    t: tEn
+  });
+  assert.ok(defaultPortalHtml.includes('id="portalBookingStatusChartMetrics"'));
+  assert.ok(defaultPortalHtml.includes('id="portalBookingStatusChartMount"'));
+  assert.ok(defaultPortalHtml.includes('id="portalBookingStatusChartStatus"'));
+  assert.ok(defaultPortalHtml.includes('data-booking-status-chart-section="true"'));
+  assert.ok(defaultPortalHtml.includes('data-source-collection="bookings"'));
+  assert.ok(defaultPortalHtml.includes('data-booking-chart-mode="daily"'));
+  assert.ok(defaultPortalHtml.includes('data-booking-chart-mode="distribution"'));
+  assert.ok(defaultPortalHtml.includes('data-chart-mode="distribution"'));
+  assert.ok(defaultPortalHtml.includes("Last 30 Days"));
+
+  const portalHtml = portalMod.renderCustomerPortalHtml({
+    user: { uid: "u1", email: "user@example.com" },
+    bookings,
+    activeTab: "booking-status",
+    lang: "en",
+    t: tEn
+  });
+  assert.equal(
+    (portalHtml.match(/id="portalBookingStatusChartMount"/g) || []).length,
+    1,
+    "My Portal must render exactly one #portalBookingStatusChartMount element"
+  );
+
+  for (const token of [
+    "mountBookingStatusChart",
+    "unmountBookingStatusChart",
+    "renderPortalBookingStatusChart",
+    "portalBookingStatusChartMount",
+    "portalBookingChartMode",
+    "data-booking-chart-mode"
+  ]) {
+    assert.ok(appJs.includes(token), `web/js/app.js missing chart wiring: ${token}`);
+  }
+  for (const selector of [
+    ".bst-chart-card",
+    ".bst-chart-mount",
+    ".bst-recharts-wrap",
+    ".bst-chart-mode-toggle",
+    ".bst-chart-dist-bar"
+  ]) {
+    assert.ok(css.includes(selector), `web/styles.css missing chart selector: ${selector}`);
+  }
+  assert.ok(swJs.includes('"/js/booking-status-chart.js"'), "web/sw.js must cache /js/booking-status-chart.js");
+
+  const androidTracker = fs.readFileSync(
+    path.join(rootDir, "app/src/main/java/com/example/ui/components/BookingStatusTrackerCard.kt"),
+    "utf8"
+  );
+  assert.ok(androidTracker.includes("portal_booking_status_30d_chart"));
+  assert.ok(androidTracker.includes("BookingStatus30DayBarChart"));
+});
+
+test("My Portal Recharts booking status bar chart provides descriptive legend and interactive segment tooltips with exact counts and percentage breakdowns", async () => {
+  const chartMod = await import(pathToFileURL(path.join(webDir, "js/booking-status-chart.js")).href);
+  const i18nMod = await import(pathToFileURL(path.join(webDir, "js/i18n.js")).href);
+  const css = fs.readFileSync(path.join(webDir, "styles.css"), "utf8");
+
+  const tEn = (k) => i18nMod.TRANSLATIONS.en[k] || k;
+  const tHi = (k) => i18nMod.TRANSLATIONS.hi[k] || k;
+  const now = new Date("2026-12-05T12:00:00Z");
+
+  // 1. Bilingual EN & HI descriptive legend and tooltip copy present
+  for (const key of [
+    "bstLegendAria",
+    "bstLegendConfirmedDesc",
+    "bstLegendPendingDesc",
+    "bstLegendCompletedDesc",
+    "bstTooltipDayTotal",
+    "bstTooltipShareOf30d"
+  ]) {
+    assert.ok(i18nMod.TRANSLATIONS.en[key], `Missing EN key: ${key}`);
+    assert.ok(i18nMod.TRANSLATIONS.hi[key], `Missing HI key: ${key}`);
+  }
+
+  const bookings = [
+    { id: "b1", userId: "u1", status: "Confirmed", createdAt: "2026-12-05T08:00:00Z" },
+    { id: "b2", userId: "u1", status: "Confirmed", createdAt: "2026-12-05T10:00:00Z" },
+    { id: "b3", userId: "u1", status: "Pending", createdAt: "2026-12-05T11:00:00Z" },
+    { id: "b4", userId: "u1", status: "Completed", createdAt: "2026-11-28T11:00:00Z" }
+  ];
+  const series = chartMod.buildBookingStatus30DaySeries(bookings, { days: 30, now, lang: "en", utc: true });
+  const summary = chartMod.summarizeBookingStatus30DaySeries(series);
+  const labels = {
+    confirmed: tEn("bstBadgeConfirmed"),
+    pending: tEn("bstBadgePending"),
+    completed: tEn("bstBadgeCompleted"),
+    confirmedDesc: tEn("bstLegendConfirmedDesc"),
+    pendingDesc: tEn("bstLegendPendingDesc"),
+    completedDesc: tEn("bstLegendCompletedDesc"),
+    legendAria: tEn("bstLegendAria"),
+    tooltipDayTotal: tEn("bstTooltipDayTotal"),
+    tooltipShareOf30d: tEn("bstTooltipShareOf30d"),
+    countLabel: tEn("bstChartDistributionCountLabel")
+  };
+
+  // 2. Descriptive legend metadata includes exact 30-day counts, percentages, colors, and descriptions
+  const legendItems = chartMod.buildBookingStatusLegendItems(summary, { theme: "dark", labels });
+  assert.deepEqual(
+    legendItems.map((i) => ({ key: i.key, count: i.count, sharePct: i.sharePct })),
+    [
+      { key: "confirmed", count: 2, sharePct: 50 },
+      { key: "pending", count: 1, sharePct: 25 },
+      { key: "completed", count: 1, sharePct: 25 }
+    ]
+  );
+  assert.equal(legendItems[0].description, tEn("bstLegendConfirmedDesc"));
+  assert.equal(legendItems[1].description, tEn("bstLegendPendingDesc"));
+  assert.equal(legendItems[2].description, tEn("bstLegendCompletedDesc"));
+
+  // 3. Interactive tooltip data calculates exact segment counts & percentage breakdowns in daily & distribution modes
+  const todayPt = series.find((d) => d.dateKey === "2026-12-05");
+  const dailyTooltipData = chartMod.buildBookingStatusTooltipData({
+    active: true,
+    payload: [{ payload: todayPt }],
+    label: todayPt.label,
+    chartMode: "daily",
+    summary,
+    theme: "dark",
+    labels
+  });
+  assert.equal(dailyTooltipData.dayTotal, 3);
+  assert.deepEqual(
+    dailyTooltipData.rows.map((r) => ({ key: r.key, count: r.count, daySharePct: r.daySharePct })),
+    [
+      { key: "confirmed", count: 2, daySharePct: 67 },
+      { key: "pending", count: 1, daySharePct: 33 },
+      { key: "completed", count: 0, daySharePct: 0 }
+    ]
+  );
+
+  const dist = chartMod.buildBookingStatus30DayDistribution(series, { theme: "dark", labels });
+  const distTooltipData = chartMod.buildBookingStatusTooltipData({
+    active: true,
+    payload: [{ payload: dist[0], value: 2 }],
+    label: "Confirmed",
+    chartMode: "distribution",
+    summary,
+    theme: "dark",
+    labels
+  });
+  assert.equal(distTooltipData.rows[0].count, 2);
+  assert.equal(distTooltipData.rows[0].windowSharePct, 50);
+  assert.equal(distTooltipData.subtitle, tEn("bstLegendConfirmedDesc"));
+  assert.equal(chartMod.buildBookingStatusTooltipData({ active: false, payload: [] }), null);
+
+  // 4. Custom Recharts Tooltip & Legend renderers produce interactive trees in both daily & distribution modes
+  const flattenText = (node) => {
+    if (node == null || typeof node === "boolean") return "";
+    if (typeof node === "string" || typeof node === "number") return String(node);
+    if (Array.isArray(node)) return node.map(flattenText).join(" ");
+    return Array.isArray(node.children) ? node.children.map(flattenText).join(" ") : "";
+  };
+  const fakeReact = {
+    createElement: (type, props, ...children) => ({ type, props: props || {}, children })
+  };
+  const fakeRecharts = {
+    ResponsiveContainer: "ResponsiveContainer",
+    BarChart: "BarChart",
+    Bar: "Bar",
+    Cell: "Cell",
+    CartesianGrid: "CartesianGrid",
+    XAxis: "XAxis",
+    YAxis: "YAxis",
+    Tooltip: "Tooltip",
+    Legend: "Legend"
+  };
+
+  for (const mode of ["daily", "distribution"]) {
+    const tree = chartMod.createRechartsBookingStatusBarElement(fakeReact, fakeRecharts, {
+      series,
+      distribution: dist,
+      summary,
+      chartMode: mode,
+      theme: "dark",
+      labels
+    });
+    const barChart = tree.children[0].children[0];
+    const tooltipEl = barChart.children.find((c) => c?.type === "Tooltip");
+    const legendEl = barChart.children.find((c) => c?.type === "Legend");
+    assert.equal(typeof tooltipEl?.props?.content, "function", `${mode} Tooltip must supply custom content renderer`);
+    assert.equal(typeof legendEl?.props?.content, "function", `${mode} Legend must supply descriptive content renderer`);
+
+    const renderedLegend = legendEl.props.content();
+    const legendText = flattenText(renderedLegend);
+    assert.ok(legendText.includes("2 (50%)"));
+    assert.ok(legendText.includes("1 (25%)"));
+    assert.ok(legendText.includes(tEn("bstLegendConfirmedDesc")));
+    assert.ok(legendText.includes(tEn("bstLegendPendingDesc")));
+    assert.ok(legendText.includes(tEn("bstLegendCompletedDesc")));
+
+    const renderedTooltip = tooltipEl.props.content({
+      active: true,
+      payload: mode === "daily" ? [{ payload: todayPt }] : [{ payload: dist[0], value: 2 }],
+      label: mode === "daily" ? todayPt.label : "Confirmed"
+    });
+    const tooltipText = flattenText(renderedTooltip);
+    if (mode === "daily") {
+      assert.ok(tooltipText.includes("67%"));
+      assert.ok(tooltipText.includes("33%"));
+      assert.ok(tooltipText.includes("Day Total: 3"));
+    } else {
+      assert.ok(tooltipText.includes("2 Bookings"));
+      assert.ok(tooltipText.includes("50% of 30-day total"));
+    }
+  }
+
+  // 5. Stateful React hover spotlighting dims non-hovered segments cleanly
+  let hookState = "confirmed";
+  const statefulReact = {
+    createElement: (type, props, ...children) => ({ type, props: props || {}, children }),
+    useState: () => [hookState, (next) => { hookState = next; }]
+  };
+  const statefulWrapper = chartMod.createRechartsBookingStatusBarElement(statefulReact, fakeRecharts, {
+    series,
+    summary,
+    chartMode: "daily",
+    theme: "dark",
+    labels
+  });
+  assert.equal(typeof statefulWrapper.type, "function");
+  const interactiveTree = statefulWrapper.type();
+  const interactiveBars = interactiveTree.children[0].children[0].children.filter((c) => c?.type === "Bar");
+  assert.equal(interactiveBars.find((b) => b.props.dataKey === "confirmed").props.fillOpacity, 1);
+  assert.ok(interactiveBars.find((b) => b.props.dataKey === "pending").props.fillOpacity < 0.5);
+
+  // 6. Offline SVG fallback includes descriptive legend & native <title> hover tooltips with counts & percentages
+  const fallbackDailyHtml = chartMod.renderBookingStatusFallbackSvg(series, {
+    chartMode: "daily",
+    summary,
+    theme: "dark",
+    labels
+  });
+  assert.ok(fallbackDailyHtml.includes('data-bst-descriptive-legend="true"'));
+  assert.ok(fallbackDailyHtml.includes(tEn("bstLegendConfirmedDesc").replaceAll("&", "&amp;")));
+  assert.ok(fallbackDailyHtml.includes("<title>"));
+  assert.ok(fallbackDailyHtml.includes("67%"));
+
+  const fallbackDistHtml = chartMod.renderBookingStatusFallbackSvg(series, {
+    chartMode: "distribution",
+    distribution: dist,
+    summary,
+    theme: "dark",
+    labels: { ...labels, confirmedDesc: tHi("bstLegendConfirmedDesc") }
+  });
+  assert.ok(fallbackDistHtml.includes(tHi("bstLegendConfirmedDesc")));
+  assert.ok(fallbackDistHtml.includes("<title>Confirmed: 2 Bookings (50%)</title>"));
+
+  for (const selector of [".bst-descriptive-legend", ".bst-legend-card", ".bst-tooltip-card", ".bst-tooltip-row"]) {
+    assert.ok(css.includes(selector), `web/styles.css missing legend/tooltip selector: ${selector}`);
+  }
+});
+
+test("portalQrScannerModal real-time status indicator inside .portal-qr-live-pane displays Camera Initializing..., Scanning..., and Error: Access Denied", async () => {
+  const html = fs.readFileSync(path.join(webDir, "index.html"), "utf8");
+  const css = fs.readFileSync(path.join(webDir, "styles.css"), "utf8");
+  const appJs = fs.readFileSync(path.join(webDir, "js/app.js"), "utf8");
+  const i18nMod = await import(pathToFileURL(path.join(webDir, "js/i18n.js")).href);
+  const scannerMod = await import(pathToFileURL(path.join(webDir, "js/qr-pay-scanner.js")).href);
+
+  // 1. Markup verification inside #portalQrScannerModal -> .portal-qr-live-pane above #portalQrViewfinder
+  const modalMatch = html.match(/<div id="portalQrScannerModal"[\s\S]*?<\/div>\s*<\/div>\s*<!--\s*={3,}|<div id="portalQrScannerModal"[\s\S]*?<div id="portalQrLiveScannerPane" class="portal-qr-live-pane">([\s\S]*?)<div\s+id="portalQrSuccessState"/);
+  assert.ok(modalMatch, "Missing #portalQrScannerModal and .portal-qr-live-pane in web/index.html");
+  const livePaneMatch = html.match(/<div id="portalQrLiveScannerPane" class="portal-qr-live-pane">([\s\S]*?)<div\s+id="portalQrSuccessState"/);
+  assert.ok(livePaneMatch, "Missing #portalQrLiveScannerPane block in web/index.html");
+  const livePaneHtml = livePaneMatch[1];
+
+  const realtimeIdx = livePaneHtml.indexOf('id="portalQrRealtimeIndicator"');
+  const viewfinderIdx = livePaneHtml.indexOf('id="portalQrViewfinder"');
+  assert.ok(realtimeIdx > -1, "#portalQrRealtimeIndicator must exist inside .portal-qr-live-pane");
+  assert.ok(viewfinderIdx > realtimeIdx, "#portalQrRealtimeIndicator must appear above #portalQrViewfinder");
+  assert.ok(livePaneHtml.includes('class="portal-qr-realtime-indicator is-idle"'));
+  assert.ok(livePaneHtml.includes('data-realtime-status="idle"'));
+  assert.ok(livePaneHtml.includes('class="portal-qr-realtime-dot"'));
+  assert.ok(livePaneHtml.includes('class="portal-qr-realtime-text"'));
+
+  // 2. Bilingual EN & HI translations
+  assert.equal(i18nMod.TRANSLATIONS.en.portalScanQrRealtimeInitializing, "Camera Initializing...");
+  assert.equal(i18nMod.TRANSLATIONS.en.portalScanQrRealtimeScanning, "Scanning...");
+  assert.equal(i18nMod.TRANSLATIONS.en.portalScanQrRealtimeAccessDenied, "Error: Access Denied");
+  assert.ok(i18nMod.TRANSLATIONS.hi.portalScanQrRealtimeInitializing?.length > 0);
+  assert.ok(i18nMod.TRANSLATIONS.hi.portalScanQrRealtimeScanning?.length > 0);
+  assert.ok(i18nMod.TRANSLATIONS.hi.portalScanQrRealtimeAccessDenied?.length > 0);
+
+  // 3. CSS visual state selectors & light-theme overrides
+  for (const selector of [
+    ".portal-qr-realtime-indicator",
+    ".portal-qr-realtime-dot",
+    ".portal-qr-realtime-indicator.is-initializing",
+    ".portal-qr-realtime-indicator.is-scanning",
+    ".portal-qr-realtime-indicator.is-access-denied",
+    "@keyframes portalQrRealtimePulse",
+    '[data-theme="light"] .portal-qr-realtime-indicator'
+  ]) {
+    assert.ok(css.includes(selector), `web/styles.css missing real-time status indicator CSS: ${selector}`);
+  }
+
+  // 4. Real-time state transitions in startPortalQrLiveCamera()
+  const helperStart = appJs.indexOf("function getFriendlyQrProcessingErrorMessage(");
+  const helperEnd = appJs.indexOf("function setPortalQrConfirmPaymentState(");
+  const camStart = appJs.indexOf("function startPortalQrLiveCamera()");
+  const camEnd = appJs.indexOf("function openPortalQrScannerModal(");
+  assert.ok(helperStart > 0 && helperEnd > helperStart);
+  assert.ok(camStart > 0 && camEnd > camStart);
+
+  const makeEl = (hidden = true) => {
+    const cls = new Set(hidden ? ["hidden"] : []);
+    const attrs = {};
+    const statusTextSpan = { textContent: "" };
+    const realtimeTextSpan = { textContent: "" };
+    const analyzingTextSpan = { textContent: "" };
+    const initLabelSpan = { textContent: "" };
+    const torchLabelSpan = { textContent: "" };
+    return {
+      textContent: "",
+      innerHTML: "",
+      disabled: false,
+      srcObject: null,
+      videoWidth: 320,
+      videoHeight: 320,
+      readyState: 4,
+      attrs,
+      statusTextSpan,
+      realtimeTextSpan,
+      analyzingTextSpan,
+      initLabelSpan,
+      torchLabelSpan,
+      pause: () => {},
+      play: async () => {},
+      scrollIntoView: () => {},
+      setAttribute: (k, v) => {
+        attrs[k] = String(v);
+      },
+      getAttribute: (k) => attrs[k] ?? null,
+      querySelector: (sel) => {
+        if (sel === ".portal-qr-status-display-text") return statusTextSpan;
+        if (sel === ".portal-qr-realtime-text") return realtimeTextSpan;
+        if (sel === ".portal-qr-analyzing-text") return analyzingTextSpan;
+        if (sel === ".portal-qr-init-label") return initLabelSpan;
+        if (sel === ".portal-qr-torch-label") return torchLabelSpan;
+        return null;
+      },
+      classList: {
+        add: (c) => cls.add(c),
+        remove: (c) => cls.delete(c),
+        contains: (c) => cls.has(c),
+        toggle: (c, force) => {
+          if (typeof force === "boolean") {
+            if (force) cls.add(c);
+            else cls.delete(c);
+            return force;
+          }
+          if (cls.has(c)) {
+            cls.delete(c);
+            return false;
+          }
+          cls.add(c);
+          return true;
+        }
+      }
+    };
+  };
+
+  const els = {
+    portalQrPermissionNotice: makeEl(true),
+    portalQrLiveScannerPane: makeEl(false),
+    portalQrSuccessState: makeEl(true),
+    portalQrSuccessMeta: makeEl(false),
+    portalQrScannerVideo: makeEl(false),
+    portalQrScannerCanvas: { getContext: () => ({ drawImage: () => {}, getImageData: () => null }) },
+    portalQrScannerReticle: makeEl(false),
+    portalQrAnalyzingIndicator: makeEl(true),
+    portalQrCameraInitOverlay: makeEl(true),
+    portalQrScannerProgress: makeEl(true),
+    portalQrScannerModal: makeEl(false),
+    portalQrScannerStatus: makeEl(false),
+    portalQrScannerStatusDisplay: makeEl(false),
+    portalQrRealtimeIndicator: makeEl(false),
+    portalQrScannerError: makeEl(true),
+    portalQrFlashlightBtn: makeEl(true)
+  };
+
+  const state = { user: { uid: "u1", emailVerified: true }, portalScannedUpiPayment: null };
+  let pendingResolve = null;
+  let pendingReject = null;
+  let capturedStartPromise = null;
+  let activeController = null;
+
+  const harness = new Function(
+    "document",
+    "t",
+    "state",
+    "portalQrScannerController",
+    "isAuthenticatedMember",
+    "setPortalQrConfirmPaymentState",
+    "showToast",
+    "createCameraQrScannerController",
+    "handleScannedQrCodeInModal",
+    `${appJs.slice(helperStart, helperEnd)}\n${appJs.slice(camStart, camEnd)}\nreturn { startPortalQrLiveCamera, clearPortalQrErrorCooldown };`
+  );
+
+  const t = (k) => i18nMod.TRANSLATIONS.en[k] || k;
+  const { startPortalQrLiveCamera, clearPortalQrErrorCooldown } = harness(
+    { getElementById: (id) => els[id] || null },
+    t,
+    state,
+    null,
+    () => true,
+    () => {},
+    () => {},
+    (opts) => {
+      const controller = scannerMod.createCameraQrScannerController({
+        ...opts,
+        getUserMedia: () =>
+          new Promise((resolve, reject) => {
+            pendingResolve = resolve;
+            pendingReject = reject;
+          }),
+        customDecoder: () => null
+      });
+      activeController = controller;
+      return {
+        ...controller,
+        start: () => {
+          capturedStartPromise = controller.start();
+          return capturedStartPromise;
+        }
+      };
+    },
+    () => ({ valid: false, error: "Invalid QR" })
+  );
+
+  // State 1: Starting camera -> "Camera Initializing..."
+  startPortalQrLiveCamera();
+  assert.equal(els.portalQrRealtimeIndicator.attrs["data-realtime-status"], "initializing");
+  assert.equal(els.portalQrRealtimeIndicator.classList.contains("is-initializing"), true);
+  assert.equal(els.portalQrRealtimeIndicator.classList.contains("is-scanning"), false);
+  assert.equal(els.portalQrRealtimeIndicator.classList.contains("is-access-denied"), false);
+  assert.equal(els.portalQrRealtimeIndicator.attrs["aria-busy"], "true");
+  assert.equal(els.portalQrRealtimeIndicator.realtimeTextSpan.textContent, "Camera Initializing...");
+
+  // State 2: Stream granted -> "Scanning..."
+  const mockStream = {
+    getTracks: () => [{ stop: () => {}, getCapabilities: () => ({}) }],
+    getVideoTracks: () => [{ stop: () => {}, getCapabilities: () => ({}) }]
+  };
+  pendingResolve(mockStream);
+  const started = await capturedStartPromise;
+  assert.equal(started, true);
+  assert.equal(els.portalQrRealtimeIndicator.attrs["data-realtime-status"], "scanning");
+  assert.equal(els.portalQrRealtimeIndicator.classList.contains("is-scanning"), true);
+  assert.equal(els.portalQrRealtimeIndicator.classList.contains("is-initializing"), false);
+  assert.equal(els.portalQrRealtimeIndicator.classList.contains("is-access-denied"), false);
+  assert.equal(els.portalQrRealtimeIndicator.attrs["aria-busy"], "true");
+  assert.equal(els.portalQrRealtimeIndicator.realtimeTextSpan.textContent, "Scanning...");
+  activeController?.stop?.();
+
+  // State 3: Camera permission denied -> "Error: Access Denied"
+  for (const deniedName of ["NotAllowedError", "PermissionDeniedError"]) {
+    clearPortalQrErrorCooldown();
+    pendingResolve = null;
+    pendingReject = null;
+    capturedStartPromise = null;
+
+    startPortalQrLiveCamera();
+    assert.equal(els.portalQrRealtimeIndicator.realtimeTextSpan.textContent, "Camera Initializing...");
+
+    pendingReject(Object.assign(new Error("Permission denied"), { name: deniedName }));
+    const deniedResult = await capturedStartPromise;
+    assert.equal(deniedResult, false);
+    assert.equal(els.portalQrRealtimeIndicator.attrs["data-realtime-status"], "access-denied");
+    assert.equal(els.portalQrRealtimeIndicator.classList.contains("is-access-denied"), true);
+    assert.equal(els.portalQrRealtimeIndicator.classList.contains("is-initializing"), false);
+    assert.equal(els.portalQrRealtimeIndicator.classList.contains("is-scanning"), false);
+    assert.equal(els.portalQrRealtimeIndicator.attrs["aria-busy"], "false");
+    assert.equal(els.portalQrRealtimeIndicator.realtimeTextSpan.textContent, "Error: Access Denied");
+  }
+});
+
+test("portalQrScannerModal .portal-qr-live-pane includes dedicated LED flashlight toggle button wired to device LED torch on/off", async () => {
+  const html = fs.readFileSync(path.join(webDir, "index.html"), "utf8");
+  const css = fs.readFileSync(path.join(webDir, "styles.css"), "utf8");
+  const appJs = fs.readFileSync(path.join(webDir, "js/app.js"), "utf8");
+  const i18nMod = await import(pathToFileURL(path.join(webDir, "js/i18n.js")).href);
+  const scannerMod = await import(pathToFileURL(path.join(webDir, "js/qr-pay-scanner.js")).href);
+
+  // 1. Dedicated #portalQrLiveTorchToggleBtn sits directly inside #portalQrLiveScannerPane (.portal-qr-live-pane)
+  const livePaneMatch = html.match(/<div id="portalQrLiveScannerPane" class="portal-qr-live-pane">([\s\S]*?)<div\s+id="portalQrSuccessState"/);
+  assert.ok(livePaneMatch, "Missing #portalQrLiveScannerPane (.portal-qr-live-pane) in web/index.html");
+  const livePaneHtml = livePaneMatch[1];
+
+  const viewfinderIdx = livePaneHtml.indexOf('id="portalQrViewfinder"');
+  const liveTorchIdx = livePaneHtml.indexOf('id="portalQrLiveTorchToggleBtn"');
+  const fallbackRowIdx = livePaneHtml.indexOf('class="portal-qr-fallback-row"');
+  assert.ok(liveTorchIdx > viewfinderIdx && liveTorchIdx < fallbackRowIdx, "#portalQrLiveTorchToggleBtn must be placed directly inside .portal-qr-live-pane below the viewfinder");
+  assert.ok(livePaneHtml.includes('role="switch"'));
+  assert.ok(livePaneHtml.includes('data-torch-toggle="true"'));
+  assert.ok(livePaneHtml.includes('class="portal-qr-live-torch-icon"'));
+  assert.ok(livePaneHtml.includes('class="portal-qr-live-torch-label"'));
+  assert.ok(livePaneHtml.includes('class="portal-qr-live-torch-pill"'));
+
+  // 2. Event delegation includes #portalQrLiveTorchToggleBtn
+  assert.ok(
+    appJs.includes('#portalQrFlashlightBtn, #portalQrViewfinderTorchBtn, #portalQrLiveTorchToggleBtn'),
+    "Click delegation must include #portalQrLiveTorchToggleBtn"
+  );
+
+  // 3. EN & HI translations and CSS rules exist
+  for (const key of [
+    "portalScanQrLiveTorchLabel",
+    "portalScanQrLiveTorchOnLabel",
+    "portalScanQrLiveTorchStateOn",
+    "portalScanQrLiveTorchStateOff",
+    "portalScanQrLiveTorchStateUnavailable"
+  ]) {
+    assert.ok(i18nMod.TRANSLATIONS.en[key], `Missing EN key ${key}`);
+    assert.ok(i18nMod.TRANSLATIONS.hi[key], `Missing HI key ${key}`);
+  }
+  for (const selector of [
+    "#portalQrScannerModal .portal-qr-torch-control-bar",
+    "#portalQrScannerModal .portal-qr-live-torch-btn",
+    "#portalQrScannerModal .portal-qr-live-torch-btn.is-active",
+    "#portalQrScannerModal .portal-qr-live-torch-btn:disabled",
+    '[data-theme="light"] #portalQrScannerModal .portal-qr-live-torch-btn'
+  ]) {
+    assert.ok(css.includes(selector), `web/styles.css missing ${selector}`);
+  }
+
+  // 4. setPortalQrFlashlightButtonState synchronizes #portalQrLiveTorchToggleBtn across unavailable / off / on
+  const fnStart = appJs.indexOf("function setPortalQrFlashlightButtonState(");
+  const fnEnd = appJs.indexOf("function setPortalQrScannerStatusDisplay(", fnStart);
+  assert.ok(fnStart > 0 && fnEnd > fnStart);
+
+  const makeEl = (initialClasses = []) => {
+    const classes = new Set(initialClasses);
+    const attrs = {};
+    return {
+      disabled: true,
+      textContent: "",
+      attrs,
+      children: {},
+      classList: {
+        add: (...c) => c.forEach((x) => classes.add(x)),
+        remove: (...c) => c.forEach((x) => classes.delete(x)),
+        toggle: (c, force) => (force ? classes.add(c) : classes.delete(c)),
+        contains: (c) => classes.has(c)
+      },
+      setAttribute: (k, v) => {
+        attrs[k] = String(v);
+      },
+      removeAttribute: (k) => {
+        delete attrs[k];
+      },
+      querySelector(sel) {
+        return this.children[sel] || null;
+      }
+    };
+  };
+
+  const primaryBtn = makeEl(["portal-qr-flashlight-btn"]);
+  primaryBtn.children[".portal-qr-flashlight-label"] = makeEl();
+  const liveTorchBtn = makeEl(["portal-qr-live-torch-btn", "is-unavailable"]);
+  liveTorchBtn.children[".portal-qr-live-torch-label"] = makeEl();
+  liveTorchBtn.children[".portal-qr-live-torch-pill"] = makeEl();
+
+  const setFlashUi = new Function("document", "t", `${appJs.slice(fnStart, fnEnd)}\nreturn setPortalQrFlashlightButtonState;`)(
+    {
+      getElementById: (id) =>
+        ({
+          portalQrFlashlightBtn: primaryBtn,
+          portalQrLiveTorchToggleBtn: liveTorchBtn
+        }[id] || null)
+    },
+    (k) => i18nMod.TRANSLATIONS.en[k] || k
+  );
+
+  // Unavailable
+  setFlashUi({ supported: false, enabled: false, checked: true });
+  assert.equal(liveTorchBtn.disabled, true);
+  assert.equal(liveTorchBtn.attrs["aria-checked"], "false");
+  assert.equal(liveTorchBtn.attrs["data-torch-state"], "unavailable");
+  assert.equal(liveTorchBtn.classList.contains("is-unavailable"), true);
+  assert.equal(liveTorchBtn.children[".portal-qr-live-torch-pill"].textContent, "N/A");
+
+  // Ready (LED torch OFF)
+  setFlashUi({ supported: true, enabled: false, checked: true });
+  assert.equal(liveTorchBtn.disabled, false);
+  assert.equal(liveTorchBtn.attrs["aria-checked"], "false");
+  assert.equal(liveTorchBtn.attrs["aria-pressed"], "false");
+  assert.equal(liveTorchBtn.attrs["data-torch-enabled"], "false");
+  assert.equal(liveTorchBtn.classList.contains("is-active"), false);
+  assert.equal(liveTorchBtn.classList.contains("is-unavailable"), false);
+  assert.equal(liveTorchBtn.children[".portal-qr-live-torch-label"].textContent, "LED Flashlight");
+  assert.equal(liveTorchBtn.children[".portal-qr-live-torch-pill"].textContent, "OFF");
+
+  // Active (LED torch ON)
+  setFlashUi({ supported: true, enabled: true, checked: true });
+  assert.equal(liveTorchBtn.disabled, false);
+  assert.equal(liveTorchBtn.attrs["aria-checked"], "true");
+  assert.equal(liveTorchBtn.attrs["aria-pressed"], "true");
+  assert.equal(liveTorchBtn.attrs["data-torch-enabled"], "true");
+  assert.equal(liveTorchBtn.classList.contains("is-active"), true);
+  assert.equal(liveTorchBtn.children[".portal-qr-live-torch-label"].textContent, "LED Flashlight: On");
+  assert.equal(liveTorchBtn.children[".portal-qr-live-torch-pill"].textContent, "ON");
+
+  // 5. Hardware LED torch toggling via fillLightMode fallback when direct torch constraint throws
+  const fillLightApplied = [];
+  const fillLightTrack = {
+    kind: "video",
+    getCapabilities: () => ({ fillLightMode: ["off", "flash"] }),
+    applyConstraints: async (c) => {
+      const hasTorch = Boolean(c?.torch !== undefined || c?.advanced?.[0]?.torch !== undefined);
+      if (hasTorch) {
+        const err = new Error("torch unsupported");
+        err.name = "OverconstrainedError";
+        throw err;
+      }
+      fillLightApplied.push(c);
+    },
+    stop: () => {}
+  };
+  const fillController = scannerMod.createCameraQrScannerController({
+    videoEl: { play: async () => {}, pause: () => {}, setAttribute: () => {}, videoWidth: 0, videoHeight: 0 },
+    canvasEl: { getContext: () => ({}) },
+    getUserMedia: async () => ({ getVideoTracks: () => [fillLightTrack], getTracks: () => [fillLightTrack] }),
+    customDecoder: () => "",
+    onTorchChange: (st) => setFlashUi(st),
+    scanIntervalMs: 5000
+  });
+  await fillController.start();
+  assert.equal(fillController.isTorchSupported(), true);
+
+  const onFill = await fillController.toggleTorch();
+  assert.equal(onFill.ok, true);
+  assert.equal(onFill.enabled, true);
+  assert.deepEqual(fillLightApplied[0], { advanced: [{ fillLightMode: "flash" }] });
+  assert.equal(liveTorchBtn.attrs["aria-checked"], "true");
+  assert.equal(liveTorchBtn.children[".portal-qr-live-torch-pill"].textContent, "ON");
+
+  const offFill = await fillController.toggleTorch();
+  assert.equal(offFill.ok, true);
+  assert.equal(offFill.enabled, false);
+  assert.deepEqual(fillLightApplied[1], { advanced: [{ fillLightMode: "off" }] });
+  assert.equal(liveTorchBtn.attrs["aria-checked"], "false");
+  assert.equal(liveTorchBtn.children[".portal-qr-live-torch-pill"].textContent, "OFF");
+  fillController.stop();
+});
+
+test("portalQrScannerModal .portal-qr-live-pane displays dynamic Flashlight: ON/OFF status indicator synced to hardware torch state", async () => {
+  const html = fs.readFileSync(path.join(webDir, "index.html"), "utf8");
+  const css = fs.readFileSync(path.join(webDir, "styles.css"), "utf8");
+  const appJs = fs.readFileSync(path.join(webDir, "js/app.js"), "utf8");
+  const i18nMod = await import(pathToFileURL(path.join(webDir, "js/i18n.js")).href);
+  const scannerMod = await import(pathToFileURL(path.join(webDir, "js/qr-pay-scanner.js")).href);
+
+  // 1. Markup inside #portalQrLiveScannerPane (.portal-qr-live-pane)
+  const livePaneMatch = html.match(/<div id="portalQrLiveScannerPane" class="portal-qr-live-pane">([\s\S]*?)<div\s+id="portalQrSuccessState"/);
+  assert.ok(livePaneMatch, "Missing #portalQrLiveScannerPane (.portal-qr-live-pane) in web/index.html");
+  const livePaneHtml = livePaneMatch[1];
+
+  assert.ok(livePaneHtml.includes('id="portalQrFlashlightStatusIndicator"'));
+  assert.ok(livePaneHtml.includes('class="portal-qr-flashlight-status-indicator is-off"'));
+  assert.ok(livePaneHtml.includes('data-flashlight-status="off"'));
+  assert.ok(livePaneHtml.includes('class="portal-qr-flashlight-status-dot"'));
+  assert.ok(livePaneHtml.includes('class="portal-qr-flashlight-status-text"'));
+  assert.ok(livePaneHtml.includes("Flashlight: OFF"));
+
+  // 2. Bilingual EN & HI translations and CSS rules
+  assert.equal(i18nMod.TRANSLATIONS.en.portalScanQrFlashlightStatusOn, "Flashlight: ON");
+  assert.equal(i18nMod.TRANSLATIONS.en.portalScanQrFlashlightStatusOff, "Flashlight: OFF");
+  assert.ok(i18nMod.TRANSLATIONS.hi.portalScanQrFlashlightStatusOn?.length > 0);
+  assert.ok(i18nMod.TRANSLATIONS.hi.portalScanQrFlashlightStatusOff?.length > 0);
+
+  for (const selector of [
+    "#portalQrScannerModal .portal-qr-flashlight-status-indicator",
+    ".portal-qr-flashlight-status-dot",
+    ".portal-qr-flashlight-status-indicator.is-on",
+    '[data-theme="light"] #portalQrScannerModal .portal-qr-flashlight-status-indicator'
+  ]) {
+    assert.ok(css.includes(selector), `web/styles.css missing ${selector}`);
+  }
+
+  // 3. Real-time hardware torch state updates via createCameraQrScannerController -> setPortalQrFlashlightButtonState
+  const fnStart = appJs.indexOf("function setPortalQrFlashlightButtonState(");
+  const fnEnd = appJs.indexOf("function setPortalQrScannerStatusDisplay(", fnStart);
+  assert.ok(fnStart > 0 && fnEnd > fnStart);
+
+  const makeEl = (initialClasses = []) => {
+    const classes = new Set(initialClasses);
+    const attrs = {};
+    return {
+      disabled: true,
+      textContent: "",
+      attrs,
+      children: {},
+      classList: {
+        add: (...c) => c.forEach((x) => classes.add(x)),
+        remove: (...c) => c.forEach((x) => classes.delete(x)),
+        toggle: (c, force) => (force ? classes.add(c) : classes.delete(c)),
+        contains: (c) => classes.has(c)
+      },
+      setAttribute: (k, v) => {
+        attrs[k] = String(v);
+      },
+      removeAttribute: (k) => {
+        delete attrs[k];
+      },
+      querySelector(sel) {
+        return this.children[sel] || null;
+      }
+    };
+  };
+
+  const primaryBtn = makeEl(["portal-qr-flashlight-btn"]);
+  primaryBtn.children[".portal-qr-flashlight-label"] = makeEl();
+  const statusIndicator = makeEl(["portal-qr-flashlight-status-indicator", "is-off"]);
+  statusIndicator.children[".portal-qr-flashlight-status-text"] = makeEl();
+
+  const setFlashUi = new Function("document", "t", `${appJs.slice(fnStart, fnEnd)}\nreturn setPortalQrFlashlightButtonState;`)(
+    {
+      getElementById: (id) =>
+        ({
+          portalQrFlashlightBtn: primaryBtn,
+          portalQrFlashlightStatusIndicator: statusIndicator
+        }[id] || null)
+    },
+    (k) => i18nMod.TRANSLATIONS.en[k] || k
+  );
+
+  let hardwareTorchOn = false;
+  const hwTrack = {
+    kind: "video",
+    getCapabilities: () => ({ torch: true }),
+    getSettings: () => ({ torch: hardwareTorchOn }),
+    applyConstraints: async (c) => {
+      const next = c?.advanced?.[0]?.torch ?? c?.torch;
+      if (typeof next === "boolean") hardwareTorchOn = next;
+    },
+    stop: () => {
+      hardwareTorchOn = false;
+    }
+  };
+
+  const controller = scannerMod.createCameraQrScannerController({
+    videoEl: { play: async () => {}, pause: () => {}, setAttribute: () => {}, videoWidth: 0, videoHeight: 0 },
+    canvasEl: { getContext: () => ({}) },
+    getUserMedia: async () => ({ getVideoTracks: () => [hwTrack], getTracks: () => [hwTrack] }),
+    customDecoder: () => "",
+    onTorchChange: (st) => setFlashUi(st),
+    scanIntervalMs: 5000
+  });
+
+  // Start with hardware torch OFF -> "Flashlight: OFF"
+  await controller.start();
+  assert.equal(statusIndicator.attrs["data-flashlight-status"], "off");
+  assert.equal(statusIndicator.classList.contains("is-off"), true);
+  assert.equal(statusIndicator.classList.contains("is-on"), false);
+  assert.equal(statusIndicator.children[".portal-qr-flashlight-status-text"].textContent, "Flashlight: OFF");
+
+  // Toggle ON -> "Flashlight: ON"
+  await controller.toggleTorch();
+  assert.equal(hardwareTorchOn, true);
+  assert.equal(statusIndicator.attrs["data-flashlight-status"], "on");
+  assert.equal(statusIndicator.classList.contains("is-on"), true);
+  assert.equal(statusIndicator.classList.contains("is-off"), false);
+  assert.equal(statusIndicator.children[".portal-qr-flashlight-status-text"].textContent, "Flashlight: ON");
+
+  // Toggle OFF -> "Flashlight: OFF"
+  await controller.toggleTorch();
+  assert.equal(hardwareTorchOn, false);
+  assert.equal(statusIndicator.attrs["data-flashlight-status"], "off");
+  assert.equal(statusIndicator.classList.contains("is-off"), true);
+  assert.equal(statusIndicator.classList.contains("is-on"), false);
+  assert.equal(statusIndicator.children[".portal-qr-flashlight-status-text"].textContent, "Flashlight: OFF");
+
+  // External hardware state change reflected on refreshTorchSupport() -> "Flashlight: ON", then stop() -> "Flashlight: OFF"
+  hardwareTorchOn = true;
+  await controller.refreshTorchSupport();
+  assert.equal(statusIndicator.attrs["data-flashlight-status"], "on");
+  assert.equal(statusIndicator.children[".portal-qr-flashlight-status-text"].textContent, "Flashlight: ON");
+
+  controller.stop();
+  assert.equal(statusIndicator.attrs["data-flashlight-status"], "off");
+  assert.equal(statusIndicator.children[".portal-qr-flashlight-status-text"].textContent, "Flashlight: OFF");
+});
+
+test("My Portal Recharts bar chart title includes clickable info icon that opens Confirmed, Pending, and Completed status explanation tooltip", async () => {
+  const trackerMod = await import(pathToFileURL(path.join(webDir, "js/booking-status-tracker.js")).href);
+  const i18nMod = await import(pathToFileURL(path.join(webDir, "js/i18n.js")).href);
+  const appJs = fs.readFileSync(path.join(webDir, "js/app.js"), "utf8");
+  const css = fs.readFileSync(path.join(webDir, "styles.css"), "utf8");
+
+  const tEn = (k) => i18nMod.TRANSLATIONS.en[k] || k;
+  const tHi = (k) => i18nMod.TRANSLATIONS.hi[k] || k;
+
+  // 1. Rendered chart section HTML places #portalBookingStatusInfoBtn right next to #portalBookingStatusChartTitle
+  const chartHtmlEn = trackerMod.renderBookingStatusChartSectionHtml({ t: tEn });
+  const titleIdx = chartHtmlEn.indexOf('id="portalBookingStatusChartTitle"');
+  const infoBtnIdx = chartHtmlEn.indexOf('id="portalBookingStatusInfoBtn"');
+  const tooltipIdx = chartHtmlEn.indexOf('id="portalBookingStatusInfoTooltip"');
+  assert.ok(titleIdx > -1 && infoBtnIdx > titleIdx && tooltipIdx > infoBtnIdx);
+  assert.ok(chartHtmlEn.includes('data-booking-chart-info-toggle="true"'));
+  assert.ok(chartHtmlEn.includes('aria-haspopup="dialog"'));
+  assert.ok(chartHtmlEn.includes('aria-expanded="false"'));
+  assert.ok(chartHtmlEn.includes('aria-controls="portalBookingStatusInfoTooltip"'));
+  assert.ok(chartHtmlEn.includes('id="portalBookingStatusInfoBackdrop"'));
+  assert.ok(chartHtmlEn.includes('role="tooltip"'));
+  assert.ok(chartHtmlEn.includes('aria-hidden="true"'));
+  assert.ok(chartHtmlEn.includes('data-status-info="confirmed"'));
+  assert.ok(chartHtmlEn.includes('data-status-info="pending"'));
+  assert.ok(chartHtmlEn.includes('data-status-info="completed"'));
+  assert.ok(chartHtmlEn.includes(tEn("bstChartInfoTitle")));
+  assert.ok(chartHtmlEn.includes(tEn("bstChartInfoConfirmed")));
+  assert.ok(chartHtmlEn.includes(tEn("bstChartInfoPending")));
+  assert.ok(chartHtmlEn.includes(tEn("bstChartInfoCompleted")));
+
+  // 2. Bilingual Hindi support
+  const chartHtmlHi = trackerMod.renderBookingStatusChartSectionHtml({ t: tHi });
+  assert.ok(chartHtmlHi.includes(tHi("bstChartInfoTitle")));
+  assert.ok(chartHtmlHi.includes(tHi("bstChartInfoConfirmed")));
+  assert.ok(chartHtmlHi.includes(tHi("bstChartInfoPending")));
+  assert.ok(chartHtmlHi.includes(tHi("bstChartInfoCompleted")));
+
+  // 3. Toggle helper updates hidden, aria-hidden, aria-expanded, backdrop, and is-open cleanly
+  const makeEl = (initialClasses = []) => {
+    const cls = new Set(initialClasses);
+    const attrs = {};
+    return {
+      attrs,
+      classList: {
+        contains: (c) => cls.has(c),
+        toggle: (c, force) => {
+          if (typeof force === "boolean") {
+            if (force) cls.add(c);
+            else cls.delete(c);
+            return force;
+          }
+          if (cls.has(c)) {
+            cls.delete(c);
+            return false;
+          }
+          cls.add(c);
+          return true;
+        }
+      },
+      setAttribute: (k, v) => {
+        attrs[k] = String(v);
+      }
+    };
+  };
+  const triggerBtn = makeEl(["bst-chart-info-btn"]);
+  const tooltipEl = makeEl(["bst-chart-info-tooltip", "hidden"]);
+  const backdropEl = makeEl(["bst-chart-info-backdrop", "hidden"]);
+
+  assert.equal(trackerMod.setBookingStatusInfoTooltipOpen(triggerBtn, tooltipEl, true, backdropEl), true);
+  assert.equal(tooltipEl.classList.contains("hidden"), false);
+  assert.equal(tooltipEl.attrs["aria-hidden"], "false");
+  assert.equal(backdropEl.classList.contains("hidden"), false);
+  assert.equal(backdropEl.attrs["aria-hidden"], "false");
+  assert.equal(triggerBtn.attrs["aria-expanded"], "true");
+  assert.equal(triggerBtn.classList.contains("is-open"), true);
+
+  assert.equal(trackerMod.setBookingStatusInfoTooltipOpen(triggerBtn, tooltipEl, false, backdropEl), false);
+  assert.equal(tooltipEl.classList.contains("hidden"), true);
+  assert.equal(tooltipEl.attrs["aria-hidden"], "true");
+  assert.equal(backdropEl.classList.contains("hidden"), true);
+  assert.equal(backdropEl.attrs["aria-hidden"], "true");
+  assert.equal(triggerBtn.attrs["aria-expanded"], "false");
+  assert.equal(triggerBtn.classList.contains("is-open"), false);
+
+  // 4. App event delegation & CSS selectors exist
+  assert.ok(appJs.includes('e.target.closest("[data-booking-chart-info-toggle]")'));
+  assert.ok(appJs.includes('e.target.closest("[data-booking-chart-info-close]")'));
+  assert.ok(appJs.includes('!e.target.closest(".bst-chart-info-wrap")'));
+  assert.ok(appJs.includes('document.getElementById("portalBookingStatusInfoTooltip")'));
+  assert.ok(appJs.includes('document.getElementById("portalBookingStatusInfoBackdrop")'));
+
+  for (const selector of [
+    ".bst-chart-title-row",
+    ".bst-chart-info-btn",
+    ".bst-chart-info-backdrop",
+    ".bst-chart-info-tooltip",
+    ".bst-chart-info-list",
+    '[data-theme="light"] .bst-chart-info-tooltip'
+  ]) {
+    assert.ok(css.includes(selector), `web/styles.css missing ${selector}`);
+  }
+});
+
+test("Clicking the info icon in #view-portal opens #bookingStatusInfoModal defining Confirmed, Pending, and Completed entertainment booking statuses", async () => {
+  const trackerMod = await import(pathToFileURL(path.join(webDir, "js/booking-status-tracker.js")).href);
+  const i18nMod = await import(pathToFileURL(path.join(webDir, "js/i18n.js")).href);
+  const html = fs.readFileSync(path.join(webDir, "index.html"), "utf8");
+  const appJs = fs.readFileSync(path.join(webDir, "js/app.js"), "utf8");
+  const css = fs.readFileSync(path.join(webDir, "styles.css"), "utf8");
+
+  const tEn = (k) => i18nMod.TRANSLATIONS.en[k] || k;
+  const tHi = (k) => i18nMod.TRANSLATIONS.hi[k] || k;
+
+  // 1. Dedicated #bookingStatusInfoModal dialog markup exists in web/index.html
+  assert.ok(html.includes('id="bookingStatusInfoModal"'));
+  assert.ok(html.includes('data-booking-status-info-modal="true"'));
+  assert.ok(html.includes('role="dialog"'));
+  assert.ok(html.includes('aria-modal="true"'));
+  assert.ok(html.includes('id="bookingStatusInfoModalTitle"'));
+  assert.ok(html.includes('id="bookingStatusInfoModalBody"'));
+  assert.ok(html.includes('id="closeBookingStatusInfoModalBtn"'));
+  assert.ok(html.includes('id="bookingStatusInfoGotItBtn"'));
+
+  // 2. Modal body renderer defines Confirmed, Pending, and Completed for entertainment services in EN & HI
+  const bodyEn = trackerMod.renderBookingStatusInfoModalBodyHtml({ lang: "en", t: tEn });
+  assert.ok(bodyEn.includes('data-modal-status-definition="confirmed"'));
+  assert.ok(bodyEn.includes('data-modal-status-definition="pending"'));
+  assert.ok(bodyEn.includes('data-modal-status-definition="completed"'));
+  assert.ok(bodyEn.includes("Confirmed"));
+  assert.ok(bodyEn.includes("Pending"));
+  assert.ok(bodyEn.includes("Completed"));
+  assert.ok(bodyEn.includes(tEn("bstChartInfoConfirmed")));
+  assert.ok(bodyEn.includes(tEn("bstChartInfoPending")));
+  assert.ok(bodyEn.includes(tEn("bstChartInfoCompleted")));
+  assert.ok(bodyEn.includes(tEn("bstInfoModalNextConfirmed").replaceAll("&", "&amp;")));
+  assert.ok(bodyEn.includes(tEn("bstInfoModalNextPending")));
+  assert.ok(bodyEn.includes(tEn("bstInfoModalNextCompleted")));
+
+  const bodyHi = trackerMod.renderBookingStatusInfoModalBodyHtml({ lang: "hi", t: tHi });
+  assert.ok(bodyHi.includes(tHi("bstChartInfoConfirmed")));
+  assert.ok(bodyHi.includes(tHi("bstChartInfoPending")));
+  assert.ok(bodyHi.includes(tHi("bstChartInfoCompleted")));
+
+  // 3. setBookingStatusInfoModalOpen toggles modal visibility and ARIA attributes cleanly
+  const makeEl = (initialClasses = []) => {
+    const cls = new Set(initialClasses);
+    const attrs = {};
+    return {
+      attrs,
+      classList: {
+        contains: (c) => cls.has(c),
+        toggle: (c, force) => {
+          if (typeof force === "boolean") {
+            if (force) cls.add(c);
+            else cls.delete(c);
+            return force;
+          }
+          if (cls.has(c)) {
+            cls.delete(c);
+            return false;
+          }
+          cls.add(c);
+          return true;
+        }
+      },
+      setAttribute: (k, v) => {
+        attrs[k] = String(v);
+      }
+    };
+  };
+  const modalEl = makeEl(["modal-backdrop", "hidden"]);
+  const triggerBtn = makeEl(["bst-chart-info-btn"]);
+
+  assert.equal(trackerMod.setBookingStatusInfoModalOpen(modalEl, triggerBtn, true), true);
+  assert.equal(modalEl.classList.contains("hidden"), false);
+  assert.equal(modalEl.attrs["aria-hidden"], "false");
+  assert.equal(triggerBtn.attrs["aria-expanded"], "true");
+  assert.equal(triggerBtn.classList.contains("is-open"), true);
+
+  assert.equal(trackerMod.setBookingStatusInfoModalOpen(modalEl, triggerBtn, false), false);
+  assert.equal(modalEl.classList.contains("hidden"), true);
+  assert.equal(modalEl.attrs["aria-hidden"], "true");
+  assert.equal(triggerBtn.attrs["aria-expanded"], "false");
+  assert.equal(triggerBtn.classList.contains("is-open"), false);
+
+  // 4. App event delegation wires info icon -> openBookingStatusInfoModal and Escape/close/backdrop -> closeBookingStatusInfoModal
+  assert.ok(appJs.includes("function openBookingStatusInfoModal("));
+  assert.ok(appJs.includes("function closeBookingStatusInfoModal()"));
+  assert.ok(appJs.includes("openBookingStatusInfoModal(bookingChartInfoToggleBtn)"));
+  assert.ok(appJs.includes('e.target.closest("[data-close-booking-status-info-modal]")'));
+  assert.ok(appJs.includes('e.target?.id === "bookingStatusInfoModal"'));
+
+  // 5. CSS rules exist for dark and light themes
+  for (const selector of [
+    ".bst-info-modal-card",
+    ".bst-info-status-card",
+    ".bst-info-status-card.is-confirmed",
+    ".bst-info-status-card.is-pending",
+    ".bst-info-status-card.is-completed",
+    '[data-theme="light"] .bst-info-status-card'
+  ]) {
+    assert.ok(css.includes(selector), `web/styles.css missing ${selector}`);
+  }
+});
+
+test("Entertainment Services title in #view-portal includes a question-mark icon button that triggers an informative booking status tooltip", async () => {
+  const portalMod = await import(pathToFileURL(path.join(webDir, "js/customer-portal.js")).href);
+  const trackerMod = await import(pathToFileURL(path.join(webDir, "js/booking-status-tracker.js")).href);
+  const i18nMod = await import(pathToFileURL(path.join(webDir, "js/i18n.js")).href);
+  const appJs = fs.readFileSync(path.join(webDir, "js/app.js"), "utf8");
+  const css = fs.readFileSync(path.join(webDir, "styles.css"), "utf8");
+
+  const tEn = (k) => i18nMod.TRANSLATIONS.en[k] || k;
+  const tHi = (k) => i18nMod.TRANSLATIONS.hi[k] || k;
+
+  // 1. #view-portal HTML renders 'Entertainment Services' title with '?' help button & informative tooltip right next to it
+  const portalHtmlEn = portalMod.renderCustomerPortalHtml({
+    user: { uid: "cust-ent-help-1", email: "user@example.com", displayName: "Aarav" },
+    bookings: [],
+    activeTab: "bookings",
+    lang: "en",
+    t: tEn
+  });
+
+  const titleIdx = portalHtmlEn.indexOf('id="portalEntertainmentServicesTitle"');
+  const helpBtnIdx = portalHtmlEn.indexOf('id="portalEntServicesHelpBtn"');
+  const tooltipIdx = portalHtmlEn.indexOf('id="portalEntServicesHelpTooltip"');
+  assert.ok(titleIdx > -1 && helpBtnIdx > titleIdx && tooltipIdx > helpBtnIdx);
+  assert.ok(portalHtmlEn.includes(`>${tEn("portalEntServicesTitle")}<`));
+  assert.equal(tEn("portalEntServicesTitle"), "Entertainment Services");
+  assert.ok(portalHtmlEn.includes('data-ent-status-help-toggle="true"'));
+  assert.ok(portalHtmlEn.includes('aria-expanded="false"'));
+  assert.ok(portalHtmlEn.includes('aria-controls="portalEntServicesHelpTooltip"'));
+  assert.ok(portalHtmlEn.includes("M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"));
+  assert.ok(portalHtmlEn.includes('role="tooltip"'));
+  assert.ok(portalHtmlEn.includes('data-ent-status-help-tooltip="true"'));
+  assert.ok(portalHtmlEn.includes('aria-hidden="true"'));
+  assert.ok(portalHtmlEn.includes('data-ent-status-help-close="true"'));
+  assert.ok(portalHtmlEn.includes('data-ent-help-status="confirmed"'));
+  assert.ok(portalHtmlEn.includes('data-ent-help-status="pending"'));
+  assert.ok(portalHtmlEn.includes('data-ent-help-status="completed"'));
+  assert.ok(portalHtmlEn.includes(tEn("portalEntHelpTooltipTitle")));
+  assert.ok(portalHtmlEn.includes(tEn("bstChartInfoConfirmed")));
+  assert.ok(portalHtmlEn.includes(tEn("bstChartInfoPending")));
+  assert.ok(portalHtmlEn.includes(tEn("bstChartInfoCompleted")));
+
+  // 2. Hindi bilingual parity
+  const portalHtmlHi = portalMod.renderCustomerPortalHtml({
+    user: { uid: "cust-ent-help-1", email: "user@example.com", displayName: "Aarav" },
+    bookings: [],
+    activeTab: "bookings",
+    lang: "hi",
+    t: tHi
+  });
+  assert.ok(portalHtmlHi.includes(`>${tHi("portalEntServicesTitle")}<`));
+  assert.ok(portalHtmlHi.includes(tHi("portalEntHelpTooltipTitle")));
+  assert.ok(portalHtmlHi.includes(tHi("bstChartInfoConfirmed")));
+  assert.ok(portalHtmlHi.includes(tHi("bstChartInfoPending")));
+  assert.ok(portalHtmlHi.includes(tHi("bstChartInfoCompleted")));
+
+  // 3. Toggle helper synchronizes hidden, aria-hidden, aria-expanded, and is-open
+  const makeEl = (initialClasses = []) => {
+    const cls = new Set(initialClasses);
+    const attrs = {};
+    return {
+      attrs,
+      classList: {
+        contains: (c) => cls.has(c),
+        toggle: (c, force) => {
+          if (typeof force === "boolean") {
+            if (force) cls.add(c);
+            else cls.delete(c);
+            return force;
+          }
+          if (cls.has(c)) {
+            cls.delete(c);
+            return false;
+          }
+          cls.add(c);
+          return true;
+        }
+      },
+      setAttribute: (k, v) => {
+        attrs[k] = String(v);
+      }
+    };
+  };
+
+  const helpBtn = makeEl(["portal-ent-help-btn"]);
+  const tooltipEl = makeEl(["portal-ent-help-tooltip", "hidden"]);
+
+  assert.equal(trackerMod.setPortalEntHelpTooltipOpen(helpBtn, tooltipEl, true), true);
+  assert.equal(tooltipEl.classList.contains("hidden"), false);
+  assert.equal(tooltipEl.attrs["aria-hidden"], "false");
+  assert.equal(helpBtn.attrs["aria-expanded"], "true");
+  assert.equal(helpBtn.classList.contains("is-open"), true);
+
+  assert.equal(trackerMod.setPortalEntHelpTooltipOpen(helpBtn, tooltipEl, false), false);
+  assert.equal(tooltipEl.classList.contains("hidden"), true);
+  assert.equal(tooltipEl.attrs["aria-hidden"], "true");
+  assert.equal(helpBtn.attrs["aria-expanded"], "false");
+  assert.equal(helpBtn.classList.contains("is-open"), false);
+
+  // 4. App event delegation & Escape/outside-click handlers exist
+  assert.ok(appJs.includes('e.target.closest("[data-ent-status-help-toggle]")'));
+  assert.ok(appJs.includes('e.target.closest("[data-ent-status-help-close]")'));
+  assert.ok(appJs.includes('!e.target.closest(".portal-ent-help-wrap")'));
+  assert.ok(appJs.includes('document.getElementById("portalEntServicesHelpTooltip")'));
+  assert.ok(appJs.includes('document.getElementById("portalEntServicesHelpBtn")'));
+
+  // 5. CSS rules exist for dark, light, and responsive layouts
+  for (const selector of [
+    ".portal-ent-header-bar",
+    ".portal-ent-title-row",
+    ".portal-ent-title",
+    ".portal-ent-help-wrap",
+    ".portal-ent-help-btn",
+    ".portal-ent-help-tooltip",
+    ".portal-ent-help-list",
+    '[data-theme="light"] .portal-ent-help-tooltip'
+  ]) {
+    assert.ok(css.includes(selector), `web/styles.css missing ${selector}`);
+  }
+});
+
+test("Booking status badges in #view-portal include hover tooltips with concise status descriptions", async () => {
+  const statusMod = await import(pathToFileURL(path.join(webDir, "js/booking-status.js")).href);
+  const portalMod = await import(pathToFileURL(path.join(webDir, "js/customer-portal.js")).href);
+  const i18nMod = await import(pathToFileURL(path.join(webDir, "js/i18n.js")).href);
+  const css = fs.readFileSync(path.join(webDir, "styles.css"), "utf8");
+
+  const tEn = (k) => i18nMod.TRANSLATIONS.en[k] || k;
+  const tHi = (k) => i18nMod.TRANSLATIONS.hi[k] || k;
+
+  // 1. booking-status.js provides descriptive tooltips & renders data-status-tooltip + title + tabindex on badges
+  assert.equal(statusMod.getBookingStatusTooltip("Pending", "en"), "Pending: Awaiting Admin Approval");
+  assert.equal(statusMod.getBookingStatusTooltip("Confirmed", "en"), "Confirmed: Approved & Slot Reserved");
+  assert.equal(statusMod.getBookingStatusTooltip("Completed", "en"), "Completed: Session Successfully Finished");
+  assert.equal(statusMod.getBookingStatusTooltip("Cancelled", "en"), "Cancelled: Booking Cancelled or Inactive");
+  assert.ok(statusMod.getBookingStatusTooltip("Pending", "hi").includes("एडमिन स्वीकृति"));
+
+  const pendingBadgeHtml = statusMod.renderBookingStatusBadgeHtml("Pending", "en");
+  assert.ok(pendingBadgeHtml.includes('data-status-tooltip="Pending: Awaiting Admin Approval"'));
+  assert.ok(pendingBadgeHtml.includes('title="Pending: Awaiting Admin Approval"'));
+  assert.ok(pendingBadgeHtml.includes('tabindex="0"'));
+
+  // 2. #view-portal Booking Status tracker tab renders status badges with hover tooltips for user's bookings
+  const sampleBookings = [
+    {
+      id: "bk-pend-1",
+      customerUid: "cust-hover-1",
+      serviceType: "Live Singer Show",
+      status: "Pending",
+      preferredDate: "2026-12-20",
+      preferredTime: "19:00",
+      location: "Patna"
+    },
+    {
+      id: "bk-conf-2",
+      customerUid: "cust-hover-1",
+      serviceType: "DJ Night Setup",
+      status: "Confirmed",
+      preferredDate: "2026-12-22",
+      preferredTime: "20:00",
+      location: "Patna"
+    },
+    {
+      id: "bk-comp-3",
+      customerUid: "cust-hover-1",
+      serviceType: "Podcast Studio Session",
+      status: "Completed",
+      preferredDate: "2026-12-01",
+      preferredTime: "11:00",
+      location: "Studio A"
+    }
+  ];
+
+  const trackerHtmlEn = portalMod.renderCustomerPortalHtml({
+    user: { uid: "cust-hover-1", email: "user@example.com", displayName: "Riya" },
+    bookings: sampleBookings,
+    activeTab: "booking-status",
+    lang: "en",
+    t: tEn
+  });
+  assert.ok(trackerHtmlEn.includes('data-status-tooltip="Pending: Awaiting Admin Approval"'));
+  assert.ok(trackerHtmlEn.includes('data-status-tooltip="Confirmed: Approved &amp; Slot Reserved"'));
+  assert.ok(trackerHtmlEn.includes('data-status-tooltip="Completed: Session Successfully Finished"'));
+
+  // 3. #view-portal My Bookings & Approval Status tabs also render hover tooltips on .portal-status-pill badges (EN & HI)
+  const myBookingsHtmlEn = portalMod.renderCustomerPortalHtml({
+    user: { uid: "cust-hover-1", email: "user@example.com", displayName: "Riya" },
+    bookings: sampleBookings,
+    activeTab: "my-bookings",
+    lang: "en",
+    t: tEn
+  });
+  assert.ok(myBookingsHtmlEn.includes('class="portal-status-pill portal-status-pending" data-status-tooltip="Pending: Awaiting Admin Approval"'));
+  assert.ok(myBookingsHtmlEn.includes('class="portal-status-pill portal-status-confirmed" data-status-tooltip="Confirmed: Approved &amp; Slot Reserved"'));
+
+  const approvalHtmlHi = portalMod.renderCustomerPortalHtml({
+    user: { uid: "cust-hover-1", email: "user@example.com", displayName: "Riya" },
+    bookings: sampleBookings,
+    activeTab: "approval-status",
+    lang: "hi",
+    t: tHi
+  });
+  assert.ok(approvalHtmlHi.includes(portalMod.getPortalStatusTooltip("Pending", "hi")));
+  assert.ok(approvalHtmlHi.includes(portalMod.getPortalStatusTooltip("Approved", "hi")));
+  assert.ok(approvalHtmlHi.includes(portalMod.getPortalStatusTooltip("Confirmed", "hi")));
+  assert.ok(approvalHtmlHi.includes(portalMod.getPortalStatusTooltip("Rejected", "hi")));
+
+  // 4. CSS hover & focus-visible tooltip styling exists in dark and light themes
+  for (const selector of [
+    "#view-portal .status-badge[data-status-tooltip]",
+    "#view-portal .portal-status-pill[data-status-tooltip]",
+    "#view-portal .status-badge[data-status-tooltip]::after",
+    "#view-portal .portal-status-pill[data-status-tooltip]::after",
+    "#view-portal .status-badge[data-status-tooltip]:hover::after",
+    "#view-portal .portal-status-pill[data-status-tooltip]:hover::after",
+    '[data-theme="light"] #view-portal .status-badge[data-status-tooltip]::after'
+  ]) {
+    assert.ok(css.includes(selector), `web/styles.css missing ${selector}`);
+  }
+});
+
+test("123) #portalQrScannerModal auto-zoom detects QR distance, adjusts hardware/digital zoom, and centers QR in viewfinder", async () => {
+  const html = fs.readFileSync(path.join(webDir, "index.html"), "utf8");
+  const css = fs.readFileSync(path.join(webDir, "styles.css"), "utf8");
+  const appJs = fs.readFileSync(path.join(webDir, "js/app.js"), "utf8");
+  const i18nMod = await import("../js/i18n.js");
+  const qrMod = await import("../js/qr-pay-scanner.js");
+
+  // 1. Modal DOM structure contains zoom badge, auto-zoom toggle switch, real-time zoom status indicator, and reset button
+  const modalStart = html.indexOf('id="portalQrScannerModal"');
+  assert.ok(modalStart > -1, "Missing #portalQrScannerModal in web/index.html");
+  const modalSlice = html.slice(modalStart, modalStart + 12000);
+  for (const token of [
+    'id="portalQrViewfinder"',
+    'id="portalQrZoomBadge"',
+    'class="portal-qr-zoom-control-bar"',
+    'id="portalQrAutoZoomToggleBtn"',
+    'data-auto-zoom-toggle="true"',
+    'role="switch"',
+    'id="portalQrZoomStatusIndicator"',
+    'id="portalQrZoomResetBtn"',
+    'data-zoom-reset="true"'
+  ]) {
+    assert.ok(modalSlice.includes(token), `#portalQrScannerModal missing ${token}`);
+  }
+
+  // 2. Bilingual i18n keys exist in English and Hindi
+  for (const key of [
+    "portalScanQrAutoZoomLabel",
+    "portalScanQrAutoZoomScanning",
+    "portalScanQrAutoZoomReady",
+    "portalScanQrAutoZoomFar",
+    "portalScanQrAutoZoomClose",
+    "portalScanQrAutoZoomCentering",
+    "portalScanQrAutoZoomCentered",
+    "portalScanQrAutoZoomOff",
+    "portalScanQrAutoZoomResetBtn"
+  ]) {
+    assert.ok(i18nMod.TRANSLATIONS.en[key], `Missing EN i18n key ${key}`);
+    assert.ok(i18nMod.TRANSLATIONS.hi[key], `Missing HI i18n key ${key}`);
+  }
+
+  // 3. extractQrBoundsFromDetection normalizes BarcodeDetector (boundingBox & cornerPoints) and jsQR (location)
+  const fromBbox = qrMod.extractQrBoundsFromDetection(
+    { boundingBox: { x: 400, y: 260, width: 80, height: 80 } },
+    640,
+    480
+  );
+  assert.ok(fromBbox);
+  assert.ok(fromBbox.coverageRatio > 0.15 && fromBbox.coverageRatio < 0.2);
+  assert.ok(fromBbox.offsetX > 0.15, `Expected positive right offsetX, got ${fromBbox.offsetX}`);
+  assert.ok(fromBbox.offsetY > 0.1, `Expected positive bottom offsetY, got ${fromBbox.offsetY}`);
+
+  const fromCorners = qrMod.extractQrBoundsFromDetection(
+    {
+      cornerPoints: [
+        { x: 100, y: 60 },
+        { x: 340, y: 60 },
+        { x: 340, y: 300 },
+        { x: 100, y: 300 }
+      ]
+    },
+    640,
+    480
+  );
+  assert.ok(fromCorners);
+  assert.equal(fromCorners.coverageRatio, 0.5);
+
+  const fromJsQr = qrMod.extractQrBoundsFromDetection(
+    {
+      location: {
+        topLeftCorner: { x: 20, y: 20 },
+        topRightCorner: { x: 120, y: 20 },
+        bottomRightCorner: { x: 120, y: 120 },
+        bottomLeftCorner: { x: 20, y: 120 }
+      }
+    },
+    500,
+    500
+  );
+  assert.ok(fromJsQr);
+  assert.equal(fromJsQr.coverageRatio, 0.2);
+  assert.ok(fromJsQr.offsetX < -0.3 && fromJsQr.offsetY < -0.3);
+
+  // 4. Pure-JS finder pattern (1:1:3:1:1) detector locates a distant off-center QR code in raw RGBA ImageData
+  const imgW = 240;
+  const imgH = 180;
+  const rgba = new Uint8ClampedArray(imgW * imgH * 4);
+  rgba.fill(255); // white background
+  const drawFinder = (ox, oy, modulePx) => {
+    for (let gy = 0; gy < 7; gy += 1) {
+      for (let gx = 0; gx < 7; gx += 1) {
+        const isBorder = gx === 0 || gx === 6 || gy === 0 || gy === 6;
+        const isCenter = gx >= 2 && gx <= 4 && gy >= 2 && gy <= 4;
+        if (!isBorder && !isCenter) continue;
+        for (let py = 0; py < modulePx; py += 1) {
+          for (let px = 0; px < modulePx; px += 1) {
+            const x = ox + gx * modulePx + px;
+            const y = oy + gy * modulePx + py;
+            const idx = (y * imgW + x) * 4;
+            rgba[idx] = 10;
+            rgba[idx + 1] = 10;
+            rgba[idx + 2] = 10;
+            rgba[idx + 3] = 255;
+          }
+        }
+      }
+    }
+  };
+  // Draw 3 small QR finder squares in bottom-right quadrant (module=3 => 21px finder, ~57px QR)
+  drawFinder(150, 96, 3);
+  drawFinder(186, 96, 3);
+  drawFinder(150, 132, 3);
+
+  const candidateBounds = qrMod.detectQrCandidateBoundsFromImageData({
+    width: imgW,
+    height: imgH,
+    data: rgba
+  });
+  assert.ok(candidateBounds, "Expected pure-JS finder-pattern detector to locate distant QR");
+  assert.equal(candidateBounds.source, "finder-pattern");
+  assert.ok(candidateBounds.finderCount >= 2, `Expected >=2 finder clusters, got ${candidateBounds.finderCount}`);
+  assert.ok(candidateBounds.offsetX > 0.15, `Expected off-center right QR, got offsetX=${candidateBounds.offsetX}`);
+  assert.ok(candidateBounds.offsetY > 0.1, `Expected off-center lower QR, got offsetY=${candidateBounds.offsetY}`);
+
+  // 5. computeAutoZoomAdjustment zooms in for far QR, zooms out for close QR, and pans opposite to offset
+  const farAdj = qrMod.computeAutoZoomAdjustment({
+    bounds: { coverageRatio: 0.18, offsetX: 0.25, offsetY: -0.2 },
+    currentZoom: 1,
+    minZoom: 1,
+    maxZoom: 4,
+    step: 0.1,
+    mode: "hardware"
+  });
+  assert.equal(farAdj.distanceState, "far");
+  assert.equal(farAdj.changed, true);
+  assert.ok(farAdj.targetZoom > 1.5, `Expected zoom-in >1.5x for far QR, got ${farAdj.targetZoom}`);
+  assert.ok(farAdj.panXPercent < 0, "Expected negative X pan to center right-offset QR");
+  assert.ok(farAdj.panYPercent > 0, "Expected positive Y pan to center upper-offset QR");
+
+  const closeAdj = qrMod.computeAutoZoomAdjustment({
+    bounds: { coverageRatio: 0.85, offsetX: 0.02, offsetY: -0.01 },
+    currentZoom: 2.5,
+    minZoom: 1,
+    maxZoom: 4,
+    step: 0.1,
+    mode: "hardware"
+  });
+  assert.equal(closeAdj.distanceState, "close");
+  assert.equal(closeAdj.changed, true);
+  assert.ok(closeAdj.targetZoom < 2.5, `Expected zoom-out <2.5x for close QR, got ${closeAdj.targetZoom}`);
+  assert.equal(closeAdj.isCentered, true);
+
+  // 6. Hardware-zoom camera controller applies MediaStreamTrack zoom constraints, supports toggle & reset
+  const appliedConstraints = [];
+  let trackStopped = false;
+  const hwTrack = {
+    getCapabilities: () => ({ zoom: { min: 1, max: 4, step: 0.1 }, torch: true }),
+    getSettings: () => ({ zoom: 1 }),
+    applyConstraints: async (c) => {
+      appliedConstraints.push(c);
+    },
+    stop: () => {
+      trackStopped = true;
+    }
+  };
+  const hwVideoEl = {
+    readyState: 4,
+    videoWidth: 640,
+    videoHeight: 480,
+    style: { transform: "", transformOrigin: "" },
+    play: async () => {}
+  };
+  const zoomEvents = [];
+  const hwScanner = qrMod.createCameraQrScannerController({
+    videoEl: hwVideoEl,
+    autoZoomEnabled: true,
+    minAutoZoomIntervalMs: 0,
+    scanIntervalMs: 60000,
+    customDecoder: () => "",
+    getUserMedia: async () => ({
+      getTracks: () => [hwTrack],
+      getVideoTracks: () => [hwTrack]
+    }),
+    onZoomChange: (state) => zoomEvents.push(state)
+  });
+
+  try {
+    const startedHw = await hwScanner.start();
+    assert.equal(startedHw, true);
+    assert.equal(hwScanner.getZoomState().mode, "hardware");
+    assert.equal(hwScanner.getZoomState().maxZoom, 4);
+
+    const farRes = await hwScanner.applyAutoZoomForBounds({
+      coverageRatio: 0.2,
+      offsetX: 0.24,
+      offsetY: 0.18
+    });
+    assert.ok(farRes);
+    assert.equal(farRes.distanceState, "far");
+    assert.ok(farRes.targetZoom > 1.4, `Expected hardware zoom >1.4x, got ${farRes.targetZoom}`);
+    assert.ok(hwScanner.getZoomState().currentZoom > 1.4, `Expected currentZoom >1.4x, got ${hwScanner.getZoomState().currentZoom}`);
+    assert.ok(
+      appliedConstraints.some((c) => Number(c?.advanced?.[0]?.zoom) > 1.4),
+      "Expected track.applyConstraints({ advanced: [{ zoom }] }) to be called"
+    );
+    assert.ok(hwVideoEl.style.transform.includes("translate("), "Expected centering translate transform on video element");
+
+    // Toggle auto-zoom OFF resets zoom to 1x and disables automatic adjustments
+    const offState = await hwScanner.toggleAutoZoom();
+    assert.equal(offState.ok, true);
+    assert.equal(offState.enabled, false);
+    assert.equal(offState.currentZoom, 1);
+    assert.equal(hwVideoEl.style.transform, "");
+
+    const skippedWhileOff = await hwScanner.applyAutoZoomForBounds({
+      coverageRatio: 0.15,
+      offsetX: 0.3,
+      offsetY: 0.2
+    });
+    assert.equal(skippedWhileOff, null);
+  } finally {
+    hwScanner.stop();
+  }
+  assert.equal(trackStopped, true);
+  assert.ok(zoomEvents.length >= 2);
+
+  // 7. Digital-zoom fallback activates cleanly when camera track does not expose hardware zoom
+  const digitalTrack = {
+    getCapabilities: () => ({}),
+    getSettings: () => ({}),
+    stop: () => {}
+  };
+  const digitalVideoEl = {
+    readyState: 4,
+    videoWidth: 640,
+    videoHeight: 480,
+    style: { transform: "", transformOrigin: "" },
+    play: async () => {}
+  };
+  const digitalScanner = qrMod.createCameraQrScannerController({
+    videoEl: digitalVideoEl,
+    autoZoomEnabled: true,
+    minAutoZoomIntervalMs: 0,
+    scanIntervalMs: 60000,
+    customDecoder: () => "",
+    getUserMedia: async () => ({
+      getTracks: () => [digitalTrack],
+      getVideoTracks: () => [digitalTrack]
+    })
+  });
+
+  try {
+    const startedDigital = await digitalScanner.start();
+    assert.equal(startedDigital, true);
+    assert.equal(digitalScanner.getZoomState().mode, "digital");
+
+    const digitalZoomRes = await digitalScanner.applyAutoZoomForBounds({
+      coverageRatio: 0.2,
+      offsetX: -0.22,
+      offsetY: 0.15
+    });
+    assert.ok(digitalZoomRes);
+    assert.equal(digitalScanner.getZoomState().mode, "digital");
+    assert.ok(digitalZoomRes.targetZoom > 1.3, `Expected digital zoom >1.3x, got ${digitalZoomRes.targetZoom}`);
+    assert.ok(digitalScanner.getZoomState().currentZoom > 1.3);
+    assert.ok(digitalVideoEl.style.transform.includes("scale("), "Expected digital CSS scale transform");
+    assert.ok(digitalVideoEl.style.transform.includes("translate("), "Expected digital CSS centering translate");
+
+    await digitalScanner.resetZoom();
+    assert.equal(digitalScanner.getZoomState().currentZoom, 1);
+    assert.equal(digitalVideoEl.style.transform, "");
+  } finally {
+    digitalScanner.stop();
+  }
+
+  // 8. app.js and styles.css wire the auto-zoom controls and visual states
+  for (const token of [
+    "function setPortalQrAutoZoomState",
+    "portalQrAutoZoomToggleBtn",
+    "portalQrZoomStatusIndicator",
+    "portalQrZoomBadge",
+    "portalQrZoomResetBtn",
+    "autoZoomEnabled: true",
+    "onZoomChange: (zoomState) =>"
+  ]) {
+    assert.ok(appJs.includes(token), `web/js/app.js missing ${token}`);
+  }
+  for (const selector of [
+    "#portalQrScannerModal .portal-qr-zoom-badge",
+    "#portalQrScannerModal .portal-qr-reticle.is-zooming",
+    "#portalQrScannerModal .portal-qr-reticle.is-centered",
+    "#portalQrScannerModal .portal-qr-zoom-control-bar",
+    "#portalQrScannerModal .portal-qr-auto-zoom-btn",
+    "#portalQrScannerModal .portal-qr-zoom-status-indicator",
+    "#portalQrScannerModal .portal-qr-zoom-reset-btn",
+    '[data-theme="light"] #portalQrScannerModal .portal-qr-auto-zoom-btn',
+    '[data-theme="light"] #portalQrScannerModal .portal-qr-zoom-status-indicator'
+  ]) {
+    assert.ok(css.includes(selector), `web/styles.css missing ${selector}`);
+  }
+});
+
+test("124) #portalQrScannerModal includes a dedicated clearly labeled manual torch/flashlight toggle button matching studio black-and-gold theme", async () => {
+  const html = fs.readFileSync(path.join(webDir, "index.html"), "utf8");
+  const css = fs.readFileSync(path.join(webDir, "styles.css"), "utf8");
+  const appJs = fs.readFileSync(path.join(webDir, "js/app.js"), "utf8");
+  const i18nMod = await import("../js/i18n.js");
+
+  // 1. Dedicated #portalQrManualTorchBtn sits inside #portalQrScannerModal header actions with clear labeling and accessibility attributes
+  const modalStart = html.indexOf('id="portalQrScannerModal"');
+  assert.ok(modalStart > -1, "Missing #portalQrScannerModal in web/index.html");
+  const modalHeadSlice = html.slice(modalStart, modalStart + 2200);
+  for (const token of [
+    'class="portal-qr-scanner-head-actions"',
+    'id="portalQrManualTorchBtn"',
+    'class="portal-qr-manual-torch-btn"',
+    'data-manual-torch-toggle="true"',
+    'aria-pressed="false"',
+    'aria-label="Turn On Torch / Flashlight"',
+    'class="portal-qr-manual-torch-label"',
+    'data-i18n="portalScanQrManualTorchLabel"',
+    'class="portal-qr-manual-torch-state"'
+  ]) {
+    assert.ok(modalHeadSlice.includes(token), `#portalQrScannerModal header missing ${token}`);
+  }
+  assert.ok(!modalHeadSlice.includes('id="portalQrManualTorchBtn"\n            type="button"\n            class="portal-qr-manual-torch-btn"\n            disabled'), "Manual torch button must not be hard-disabled in markup");
+
+  // 2. Bilingual EN & HI translations exist
+  for (const key of [
+    "portalScanQrManualTorchLabel",
+    "portalScanQrManualTorchTurnOnAria",
+    "portalScanQrManualTorchTurnOffAria"
+  ]) {
+    assert.ok(i18nMod.TRANSLATIONS.en[key], `Missing EN i18n key ${key}`);
+    assert.ok(i18nMod.TRANSLATIONS.hi[key], `Missing HI i18n key ${key}`);
+  }
+
+  // 3. app.js click delegation and setPortalQrFlashlightButtonState sync #portalQrManualTorchBtn across OFF / ON / unavailable
+  assert.ok(
+    appJs.includes("#portalQrFlashlightBtn, #portalQrViewfinderTorchBtn, #portalQrLiveTorchToggleBtn, #portalQrManualTorchBtn"),
+    "app.js click delegation must handle #portalQrManualTorchBtn"
+  );
+  assert.ok(
+    appJs.includes('document.getElementById("portalQrManualTorchBtn")'),
+    "app.js must synchronize #portalQrManualTorchBtn state"
+  );
+
+  // Extract and run setPortalQrFlashlightButtonState directly to verify real DOM state synchronization
+  const fnStart = appJs.indexOf("function setPortalQrFlashlightButtonState(");
+  const fnEnd = appJs.indexOf("function setPortalQrAutoZoomState(");
+  assert.ok(fnStart > -1 && fnEnd > fnStart, "Could not locate setPortalQrFlashlightButtonState in app.js");
+  const fnSrc = appJs.slice(fnStart, fnEnd);
+
+  const makeMockEl = (children = {}) => {
+    const attrs = {};
+    const classes = new Set();
+    return {
+      disabled: false,
+      textContent: "",
+      attrs,
+      classes,
+      setAttribute(k, v) { attrs[k] = String(v); },
+      getAttribute(k) { return attrs[k] ?? null; },
+      removeAttribute(k) { delete attrs[k]; },
+      querySelector(sel) { return children[sel] || null; },
+      classList: {
+        add(c) { classes.add(c); },
+        remove(c) { classes.delete(c); },
+        toggle(c, force) {
+          if (force === undefined) {
+            if (classes.has(c)) classes.delete(c);
+            else classes.add(c);
+          } else if (force) classes.add(c);
+          else classes.delete(c);
+        },
+        contains(c) { return classes.has(c); }
+      }
+    };
+  };
+
+  const primaryBtn = makeMockEl({ ".portal-qr-flashlight-label": makeMockEl() });
+  const manualLabel = makeMockEl();
+  const manualState = makeMockEl();
+  const manualBtn = makeMockEl({
+    ".portal-qr-manual-torch-label": manualLabel,
+    ".portal-qr-manual-torch-state": manualState
+  });
+
+  const tFn = (k) => i18nMod.TRANSLATIONS.en[k] || k;
+  const mockDoc = {
+    getElementById: (id) => {
+      if (id === "portalQrFlashlightBtn") return primaryBtn;
+      if (id === "portalQrManualTorchBtn") return manualBtn;
+      return null;
+    }
+  };
+  const syncFn = new Function("document", "t", `${fnSrc}; return setPortalQrFlashlightButtonState;`)(mockDoc, tFn);
+
+  syncFn({ supported: true, enabled: false, checked: true });
+  assert.equal(manualBtn.attrs["aria-pressed"], "false");
+  assert.equal(manualBtn.attrs["aria-label"], "Turn On Torch / Flashlight");
+  assert.equal(manualBtn.attrs["data-torch-state"], "off");
+  assert.equal(manualBtn.classList.contains("is-active"), false);
+  assert.equal(manualLabel.textContent, "Torch");
+  assert.equal(manualState.textContent, "OFF");
+
+  syncFn({ supported: true, enabled: true, checked: true });
+  assert.equal(manualBtn.attrs["aria-pressed"], "true");
+  assert.equal(manualBtn.attrs["aria-label"], "Turn Off Torch / Flashlight");
+  assert.equal(manualBtn.attrs["data-torch-state"], "on");
+  assert.equal(manualBtn.classList.contains("is-active"), true);
+  assert.equal(manualState.textContent, "ON");
+
+  syncFn({ supported: false, enabled: false, checked: true });
+  assert.equal(manualBtn.attrs["aria-pressed"], "false");
+  assert.equal(manualBtn.attrs["data-torch-state"], "unavailable");
+  assert.equal(manualBtn.classList.contains("is-unavailable"), true);
+  assert.equal(manualBtn.disabled, false);
+
+  // 4. Studio black-and-gold CSS styling + light theme overrides exist
+  for (const selector of [
+    ".portal-qr-scanner-head-actions",
+    "#portalQrScannerModal .portal-qr-manual-torch-btn",
+    "#portalQrScannerModal .portal-qr-manual-torch-btn.is-active",
+    "#portalQrScannerModal .portal-qr-manual-torch-state",
+    '[data-theme="light"] #portalQrScannerModal .portal-qr-manual-torch-btn'
+  ]) {
+    assert.ok(css.includes(selector), `web/styles.css missing ${selector}`);
+  }
+});
+
+test("125) #portalQrScannerModal main viewfinder includes a dedicated clearly labeled golden torch/flashlight toggle button with immediate flash status feedback", async () => {
+  const html = fs.readFileSync(path.join(webDir, "index.html"), "utf8");
+  const css = fs.readFileSync(path.join(webDir, "styles.css"), "utf8");
+  const appJs = fs.readFileSync(path.join(webDir, "js/app.js"), "utf8");
+  const i18nMod = await import("../js/i18n.js");
+
+  // 1. Dedicated #portalQrMainViewTorchBtn lives directly inside #portalQrViewfinder (scanner's main view)
+  const vfStart = html.indexOf('id="portalQrViewfinder"');
+  const controlBarStart = html.indexOf('class="portal-qr-torch-control-bar"');
+  assert.ok(vfStart > -1 && controlBarStart > vfStart, "Missing #portalQrViewfinder before .portal-qr-torch-control-bar");
+  const viewfinderHtml = html.slice(vfStart, controlBarStart);
+  for (const token of [
+    'id="portalQrMainViewTorchBtn"',
+    'class="portal-qr-main-view-torch-btn"',
+    'data-main-view-torch-toggle="true"',
+    'data-flash-status="off"',
+    'aria-pressed="false"',
+    'class="portal-qr-main-torch-dot"',
+    'class="portal-qr-main-torch-label"',
+    'data-i18n="portalScanQrMainTorchOff"',
+    'class="portal-qr-main-torch-pill"'
+  ]) {
+    assert.ok(viewfinderHtml.includes(token), `#portalQrViewfinder missing ${token}`);
+  }
+
+  // 2. Bilingual EN & HI translations exist
+  for (const key of [
+    "portalScanQrMainTorchOff",
+    "portalScanQrMainTorchOn",
+    "portalScanQrMainTorchUnavailable",
+    "portalScanQrMainTorchOffAria",
+    "portalScanQrMainTorchOnAria"
+  ]) {
+    assert.ok(i18nMod.TRANSLATIONS.en[key], `Missing EN i18n key ${key}`);
+    assert.ok(i18nMod.TRANSLATIONS.hi[key], `Missing HI i18n key ${key}`);
+  }
+
+  // 3. app.js wires click delegation with instant is-toggling visual feedback and real-time flash status sync
+  assert.ok(
+    appJs.includes("#portalQrFlashlightBtn, #portalQrViewfinderTorchBtn, #portalQrLiveTorchToggleBtn, #portalQrManualTorchBtn, #portalQrMainViewTorchBtn"),
+    "app.js click delegation must include #portalQrMainViewTorchBtn"
+  );
+  assert.ok(appJs.includes('mainViewTorchBtn?.classList?.add?.("is-toggling")'), "Expected immediate is-toggling visual feedback on tap");
+
+  const fnStart = appJs.indexOf("function setPortalQrFlashlightButtonState(");
+  const fnEnd = appJs.indexOf("function setPortalQrAutoZoomState(");
+  assert.ok(fnStart > -1 && fnEnd > fnStart);
+  const fnSrc = appJs.slice(fnStart, fnEnd);
+
+  const makeMockEl = (children = {}) => {
+    const attrs = {};
+    const classes = new Set();
+    return {
+      disabled: false,
+      textContent: "",
+      attrs,
+      setAttribute(k, v) { attrs[k] = String(v); },
+      getAttribute(k) { return attrs[k] ?? null; },
+      removeAttribute(k) { delete attrs[k]; },
+      querySelector(sel) { return children[sel] || null; },
+      classList: {
+        add(c) { classes.add(c); },
+        remove(c) { classes.delete(c); },
+        toggle(c, force) {
+          if (force === undefined) {
+            if (classes.has(c)) classes.delete(c);
+            else classes.add(c);
+          } else if (force) classes.add(c);
+          else classes.delete(c);
+        },
+        contains(c) { return classes.has(c); }
+      }
+    };
+  };
+
+  const primaryBtn = makeMockEl({ ".portal-qr-flashlight-label": makeMockEl() });
+  const mainLabel = makeMockEl();
+  const mainPill = makeMockEl();
+  const mainBtn = makeMockEl({
+    ".portal-qr-main-torch-label": mainLabel,
+    ".portal-qr-main-torch-pill": mainPill
+  });
+  const viewfinderEl = makeMockEl();
+
+  const mockDoc = {
+    getElementById: (id) => {
+      if (id === "portalQrFlashlightBtn") return primaryBtn;
+      if (id === "portalQrMainViewTorchBtn") return mainBtn;
+      if (id === "portalQrViewfinder") return viewfinderEl;
+      return null;
+    }
+  };
+  const tFn = (k) => i18nMod.TRANSLATIONS.en[k] || k;
+  const syncFn = new Function("document", "t", `${fnSrc}; return setPortalQrFlashlightButtonState;`)(mockDoc, tFn);
+
+  syncFn({ supported: true, enabled: false, checked: true });
+  assert.equal(mainBtn.attrs["data-flash-status"], "off");
+  assert.equal(mainBtn.attrs["aria-pressed"], "false");
+  assert.equal(mainBtn.classList.contains("is-active"), false);
+  assert.equal(mainLabel.textContent, "Flashlight: OFF");
+  assert.equal(mainPill.textContent, "OFF");
+  assert.equal(viewfinderEl.classList.contains("is-torch-on"), false);
+
+  syncFn({ supported: true, enabled: true, checked: true });
+  assert.equal(mainBtn.attrs["data-flash-status"], "on");
+  assert.equal(mainBtn.attrs["aria-pressed"], "true");
+  assert.equal(mainBtn.classList.contains("is-active"), true);
+  assert.equal(mainLabel.textContent, "Flashlight: ON");
+  assert.equal(mainPill.textContent, "ON");
+  assert.equal(viewfinderEl.classList.contains("is-torch-on"), true);
+  assert.equal(viewfinderEl.attrs["data-torch-active"], "true");
+
+  syncFn({ supported: false, enabled: false, checked: true });
+  assert.equal(mainBtn.attrs["data-flash-status"], "unavailable");
+  assert.equal(mainBtn.classList.contains("is-unavailable"), true);
+  assert.equal(mainLabel.textContent, "Flash: N/A");
+  assert.equal(mainPill.textContent, "N/A");
+  assert.equal(viewfinderEl.classList.contains("is-torch-on"), false);
+
+  // 4. Golden studio aesthetic & viewfinder glow CSS selectors exist
+  for (const selector of [
+    "#portalQrScannerModal .portal-qr-viewfinder.is-torch-on",
+    "#portalQrScannerModal .portal-qr-main-view-torch-btn",
+    "#portalQrScannerModal .portal-qr-main-view-torch-btn.is-toggling",
+    "#portalQrScannerModal .portal-qr-main-view-torch-btn.is-active",
+    "#portalQrScannerModal .portal-qr-main-torch-dot",
+    "#portalQrScannerModal .portal-qr-main-torch-pill"
+  ]) {
+    assert.ok(css.includes(selector), `web/styles.css missing ${selector}`);
+  }
+});
+
+test("126) #view-portal Entertainment Services bar title includes an info icon button that opens #bookingStatusInfoModal defining Confirmed, Pending, and Completed statuses", async () => {
+  const html = fs.readFileSync(path.join(webDir, "index.html"), "utf8");
+  const css = fs.readFileSync(path.join(webDir, "styles.css"), "utf8");
+  const appJs = fs.readFileSync(path.join(webDir, "js/app.js"), "utf8");
+  const i18nMod = await import("../js/i18n.js");
+  const bstMod = await import("../js/booking-status-tracker.js");
+  const portalMod = await import("../js/customer-portal.js");
+
+  const tEn = (k) => i18nMod.TRANSLATIONS.en[k] || k;
+  const tHi = (k) => i18nMod.TRANSLATIONS.hi[k] || k;
+
+  // 1. Rendered #view-portal HTML places #portalEntServicesInfoBtn immediately next to #portalEntertainmentServicesTitle
+  const portalHtmlEn = portalMod.renderCustomerPortalHtml({
+    user: { uid: "cust-ent-info-1", email: "user@example.com", displayName: "Aarav" },
+    bookings: [],
+    activeTab: "booking-status",
+    lang: "en",
+    t: tEn
+  });
+  const titleIdx = portalHtmlEn.indexOf('id="portalEntertainmentServicesTitle"');
+  const infoBtnIdx = portalHtmlEn.indexOf('id="portalEntServicesInfoBtn"');
+  const helpBtnIdx = portalHtmlEn.indexOf('id="portalEntServicesHelpBtn"');
+  assert.ok(titleIdx > -1 && infoBtnIdx > titleIdx && infoBtnIdx < helpBtnIdx, "#portalEntServicesInfoBtn must appear right next to #portalEntertainmentServicesTitle");
+  for (const token of [
+    'id="portalEntServicesInfoBtn"',
+    'class="portal-ent-info-btn"',
+    'class="portal-ent-info-btn-label"',
+    'data-ent-status-info-modal-trigger="true"',
+    'aria-haspopup="dialog"',
+    'aria-controls="bookingStatusInfoModal"',
+    'aria-expanded="false"'
+  ]) {
+    assert.ok(portalHtmlEn.includes(token), `#view-portal missing ${token}`);
+  }
+  assert.ok(portalHtmlEn.includes(tEn("portalEntInfoBtnLabel")), "#portalEntServicesInfoBtn must render visible Status Info label");
+
+  // 2. Bilingual EN & HI ARIA labels exist and modal body clearly defines Confirmed, Pending, and Completed entertainment statuses
+  assert.ok(i18nMod.TRANSLATIONS.en.portalEntInfoBtnAria);
+  assert.ok(i18nMod.TRANSLATIONS.hi.portalEntInfoBtnAria);
+  const modalBodyEn = bstMod.renderBookingStatusInfoModalBodyHtml({ lang: "en", t: tEn });
+  const modalBodyHi = bstMod.renderBookingStatusInfoModalBodyHtml({ lang: "hi", t: tHi });
+  assert.ok(modalBodyEn.includes('class="bst-info-lifecycle-strip"'), "Modal body must render 3-step booking lifecycle overview");
+  assert.ok(modalBodyEn.includes(tEn("bstInfoModalNextPrefix")), "Modal body must include Next step guidance label");
+  assert.ok(modalBodyHi.includes(tHi("bstInfoModalNextPrefix")), "Hindi modal body must include localized Next step label");
+  for (const statusKey of ["confirmed", "pending", "completed"]) {
+    assert.ok(modalBodyEn.includes(`data-modal-status-definition="${statusKey}"`), `Modal body missing ${statusKey} definition`);
+  }
+  assert.ok(modalBodyEn.includes(tEn("bstChartInfoConfirmed")));
+  assert.ok(modalBodyEn.includes(tEn("bstChartInfoPending")));
+  assert.ok(modalBodyEn.includes(tEn("bstChartInfoCompleted")));
+  assert.ok(modalBodyHi.includes(tHi("bstChartInfoConfirmed")));
+  assert.ok(modalBodyHi.includes(tHi("bstChartInfoPending")));
+  assert.ok(modalBodyHi.includes(tHi("bstChartInfoCompleted")));
+  assert.ok(html.includes('id="bookingStatusInfoModal"'));
+
+  // 3. app.js wires [data-ent-status-info-modal-trigger] to openBookingStatusInfoModal and resets state on close
+  assert.ok(appJs.includes('e.target.closest("[data-ent-status-info-modal-trigger]")'));
+  assert.ok(appJs.includes("openBookingStatusInfoModal(entStatusInfoModalBtn)"));
+
+  const makeMockEl = (initialClasses = []) => {
+    const attrs = {};
+    const classes = new Set(initialClasses);
+    let focused = false;
+    return {
+      isConnected: true,
+      innerHTML: "",
+      attrs,
+      focus() { focused = true; },
+      wasFocused() { return focused; },
+      setAttribute(k, v) { attrs[k] = String(v); },
+      getAttribute(k) { return attrs[k] ?? null; },
+      classList: {
+        add(c) { classes.add(c); },
+        remove(c) { classes.delete(c); },
+        toggle(c, force) {
+          if (force === undefined) {
+            if (classes.has(c)) classes.delete(c);
+            else classes.add(c);
+          } else if (force) classes.add(c);
+          else classes.delete(c);
+        },
+        contains(c) { return classes.has(c); }
+      }
+    };
+  };
+
+  const modalEl = makeMockEl(["modal-backdrop", "hidden"]);
+  const entInfoBtn = makeMockEl(["portal-ent-info-btn"]);
+  bstMod.setBookingStatusInfoModalOpen(modalEl, entInfoBtn, true);
+  assert.equal(modalEl.classList.contains("hidden"), false);
+  assert.equal(modalEl.attrs["aria-hidden"], "false");
+  assert.equal(entInfoBtn.attrs["aria-expanded"], "true");
+  assert.equal(entInfoBtn.classList.contains("is-open"), true);
+
+  bstMod.setBookingStatusInfoModalOpen(modalEl, entInfoBtn, false);
+  assert.equal(modalEl.classList.contains("hidden"), true);
+  assert.equal(modalEl.attrs["aria-hidden"], "true");
+  assert.equal(entInfoBtn.attrs["aria-expanded"], "false");
+  assert.equal(entInfoBtn.classList.contains("is-open"), false);
+
+  // 4. CSS styles exist for both dark and light themes
+  for (const selector of [
+    ".portal-ent-info-btn",
+    ".portal-ent-info-btn:hover",
+    '[data-theme="light"] .portal-ent-info-btn'
+  ]) {
+    assert.ok(css.includes(selector), `web/styles.css missing ${selector}`);
+  }
+});
+
+test("All website WhatsApp links, buttons, and contact data consistently use 9541024098 and https://wa.me/919541024098", async () => {
+  const dataMod = await import(pathToFileURL(path.join(webDir, "js/data.js")).href);
+  const footerSearchMod = await import(pathToFileURL(path.join(webDir, "js/footer-search.js")).href);
+  const legalPagesMod = await import(pathToFileURL(path.join(webDir, "js/legal-pages.js")).href);
+  const html = fs.readFileSync(path.join(webDir, "index.html"), "utf8");
+  const css = fs.readFileSync(path.join(webDir, "styles.css"), "utf8");
+  const sw = fs.readFileSync(path.join(webDir, "sw.js"), "utf8");
+  const expectedUrl = "https://wa.me/919541024098";
+  const wrongDigits = ["9541", "0209", "48"].join("");
+
+  // 1. Central studio contact config matches verified WhatsApp number & link
+  assert.equal(dataMod.STUDIO_CONTACT.whatsappNumber, "9541024098");
+  assert.equal(dataMod.STUDIO_CONTACT.formattedWhatsapp, "+91 9541024098");
+  assert.equal(dataMod.STUDIO_CONTACT.whatsappUrl, expectedUrl);
+
+  // 2. Every wa.me link in index.html points to the verified URL (Home + About Desk + About CTA)
+  const htmlWaLinks = [...html.matchAll(/href="(https:\/\/wa\.me\/[^"]+)"/g)].map((m) => m[1]);
+  assert.equal(htmlWaLinks.length, 3, "Expected 3 WhatsApp links in web/index.html");
+  for (const href of htmlWaLinks) {
+    assert.equal(href, expectedUrl);
+  }
+  assert.ok(
+    html.includes('href="https://wa.me/919541024098" target="_blank" rel="noopener noreferrer" class="btn-whatsapp"'),
+    "Home WhatsApp Studio button must point to https://wa.me/919541024098"
+  );
+
+  // 3. Footer support search & Legal pages use the verified WhatsApp number and link
+  const waFooterItems = footerSearchMod.filterFooterSupportItems("whatsapp", "en");
+  const waDesk = waFooterItems.find((item) => item.id === "whatsapp-desk");
+  assert.ok(waDesk, "Footer WhatsApp support desk entry must exist");
+  assert.equal(waDesk.href, expectedUrl);
+  assert.ok(waDesk.en.subtitle.includes("+91 9541024098"));
+  assert.ok(waDesk.hi.subtitle.includes("+91 9541024098"));
+
+  const legalTermsEnHtml = legalPagesMod.renderTermsConditionsHtml("en");
+  const legalTermsHiHtml = legalPagesMod.renderTermsConditionsHtml("hi");
+  const legalPrivacyEnHtml = legalPagesMod.renderPrivacyPolicyHtml("en");
+  assert.ok(legalTermsEnHtml.includes(`href="${expectedUrl}"`), "English Terms page must link to verified WhatsApp URL");
+  assert.ok(legalTermsHiHtml.includes(`href="${expectedUrl}"`), "Hindi Terms page must link to verified WhatsApp URL");
+  assert.ok(legalPrivacyEnHtml.includes(`href="${expectedUrl}"`), "Privacy page must link to verified WhatsApp URL");
+
+  // 4. Zero occurrences of the incorrect number remain anywhere in web runtime files
+  const runtimeFiles = [
+    path.join(webDir, "index.html"),
+    path.join(webDir, "js/data.js"),
+    path.join(webDir, "js/footer-search.js"),
+    path.join(webDir, "js/legal-pages.js"),
+    path.join(webDir, "js/app.js")
+  ];
+  for (const filePath of runtimeFiles) {
+    const content = fs.readFileSync(filePath, "utf8");
+    assert.equal(content.includes(wrongDigits), false, `Incorrect WhatsApp number found in ${filePath}`);
+  }
+
+  // 5. Responsive button styles and bumped SW cache version exist for desktop & mobile refresh
+  assert.ok(css.includes(".btn-whatsapp"), "styles.css must keep .btn-whatsapp styling");
+  assert.ok(css.includes(".hero-cta-row"), "styles.css must keep .hero-cta-row layout");
+  assert.ok(css.includes(".about-cta-row"), "styles.css must keep .about-cta-row layout");
+  assert.ok(/CACHE_VERSION = "star-artist-pwa-v10[1-9]"/.test(sw), "sw.js cache version should be bumped to v101+");
+});
+
+test("Category-wise Booking Lists enforce strict multi-customer & multi-category isolation, double-booking lock, cancellation slot release, Admin controls, and Firestore rules", async () => {
+  const catMod = await import(pathToFileURL(path.join(webDir, "js/category-bookings.js")).href);
+  const rulesText = fs.readFileSync(path.resolve(webDir, "../firestore.rules"), "utf8");
+  const html = fs.readFileSync(path.join(webDir, "index.html"), "utf8");
+  const firebaseJs = fs.readFileSync(path.join(webDir, "js/firebase.js"), "utf8");
+  const appJs = fs.readFileSync(path.join(webDir, "js/app.js"), "utf8");
+  const swJs = fs.readFileSync(path.join(webDir, "sw.js"), "utf8");
+  const css = fs.readFileSync(path.join(webDir, "styles.css"), "utf8");
+
+  // 1. Canonical 8 existing service categories (Studio + Entertainment) & deterministic resolution
+  assert.equal(catMod.BOOKING_CATEGORIES.length, 8);
+  assert.equal(catMod.resolveBookingCategoryId("Wedding Packages — Royal Diamond"), "wedding");
+  assert.equal(catMod.resolveBookingCategoryId("High-Fashion Editorial — Pro"), "photography");
+  assert.equal(catMod.resolveBookingCategoryId("18+ Model Portfolio & Comp-Card"), "modeling");
+  assert.equal(catMod.resolveBookingCategoryId("4K Cinema & Music Video Production"), "production");
+  assert.equal(catMod.resolveBookingCategoryId("Singer Booking — Live Performance"), "entertainment_singer");
+  assert.equal(catMod.resolveBookingCategoryId("Orchestra Booking — Wedding Ensemble"), "entertainment_orchestra");
+  assert.equal(catMod.resolveBookingCategoryId("DJ Booking — Club & Sangeet"), "entertainment_dj");
+  assert.equal(catMod.resolveBookingCategoryId("Podcast Booking — Studio Recording"), "entertainment_podcast");
+
+  // 2. Multi-Customer (2 distinct customers) & Multi-Category (3 distinct categories) test dataset
+  const testDate = "2026-12-28";
+  const allBookings = [
+    {
+      id: "bk_alpha_wedding_1",
+      userId: "cust_alpha",
+      clientName: "Aarav Sharma",
+      contactNumber: "+91 9811100001",
+      serviceType: "Wedding Packages — Royal Gold",
+      categoryId: "wedding",
+      slotKey: "wedding__2026-12-28__main_bay",
+      slotStatus: "Booked",
+      preferredDate: testDate,
+      preferredTime: "11:30 AM",
+      location: "Sirsa Grand Palace",
+      status: "Confirmed"
+    },
+    {
+      id: "bk_beta_photo_1",
+      userId: "cust_beta",
+      clientName: "Meera Verma",
+      contactNumber: "+91 9822200002",
+      serviceType: "High-Fashion Editorial — Standard",
+      categoryId: "photography",
+      slotKey: "photography__2026-12-28__main_bay",
+      slotStatus: "Booked",
+      preferredDate: testDate,
+      preferredTime: "11:30 AM",
+      location: "Studio (Talwara Khurd)",
+      status: "Pending"
+    },
+    {
+      id: "bk_alpha_dj_cancelled",
+      userId: "cust_alpha",
+      clientName: "Aarav Sharma",
+      contactNumber: "+91 9811100001",
+      serviceType: "DJ Booking — Sangeet Night",
+      categoryId: "entertainment_dj",
+      slotKey: "entertainment_dj__2026-12-28__golden_hour",
+      slotStatus: "Cancelled",
+      preferredDate: testDate,
+      preferredTime: "04:30 PM",
+      location: "Hisar Banquet",
+      status: "Cancelled"
+    }
+  ];
+
+  const bookedSlots = [
+    {
+      id: "wedding__2026-12-28__main_bay",
+      slotKey: "wedding__2026-12-28__main_bay",
+      categoryId: "wedding",
+      date: testDate,
+      slotCode: "main_bay",
+      preferredTime: "11:30 AM",
+      status: "confirmed",
+      bookingId: "bk_alpha_wedding_1"
+    },
+    {
+      id: "photography__2026-12-28__main_bay",
+      slotKey: "photography__2026-12-28__main_bay",
+      categoryId: "photography",
+      date: testDate,
+      slotCode: "main_bay",
+      preferredTime: "11:30 AM",
+      status: "reserved",
+      bookingId: "bk_beta_photo_1"
+    }
+  ];
+
+  // 3. Strict Customer Privacy & Category Isolation
+  // Customer Alpha selecting Wedding sees ONLY their Wedding booking — never Beta's Photography booking
+  const alphaWedding = catMod.filterCustomerCategoryBookings({
+    bookings: allBookings,
+    customerUid: "cust_alpha",
+    categoryId: "wedding"
+  });
+  assert.equal(alphaWedding.length, 1);
+  assert.equal(alphaWedding[0].id, "bk_alpha_wedding_1");
+
+  // Customer Alpha selecting Photography sees 0 bookings — Beta's private booking is completely invisible
+  const alphaPhotography = catMod.filterCustomerCategoryBookings({
+    bookings: allBookings,
+    customerUid: "cust_alpha",
+    categoryId: "photography"
+  });
+  assert.equal(alphaPhotography.length, 0);
+
+  // Customer Beta selecting Photography sees ONLY their Photography booking — never Alpha's Wedding booking
+  const betaPhotography = catMod.filterCustomerCategoryBookings({
+    bookings: allBookings,
+    customerUid: "cust_beta",
+    categoryId: "photography"
+  });
+  assert.equal(betaPhotography.length, 1);
+  assert.equal(betaPhotography[0].id, "bk_beta_photo_1");
+
+  // Customer Beta selecting Wedding sees 0 bookings
+  const betaWedding = catMod.filterCustomerCategoryBookings({
+    bookings: allBookings,
+    customerUid: "cust_beta",
+    categoryId: "wedding"
+  });
+  assert.equal(betaWedding.length, 0);
+
+  // Customer slot availability view shows Booked/Available ONLY — ZERO customer PII (names, phones, booking IDs)
+  const customerSlotHtml = catMod.renderCustomerCategorySlotListHtml({
+    categoryId: "photography",
+    date: testDate,
+    bookedSlots,
+    ownBookings: [],
+    lang: "en"
+  });
+  assert.ok(customerSlotHtml.includes('data-cat-slot-code="main_bay" data-cat-slot-state="Booked"'));
+  assert.ok(customerSlotHtml.includes('data-cat-slot-code="morning_gold" data-cat-slot-state="Available"'));
+  assert.equal(customerSlotHtml.includes("Meera Verma"), false, "Must NEVER leak another customer's name");
+  assert.equal(customerSlotHtml.includes("9822200002"), false, "Must NEVER leak another customer's phone");
+  assert.equal(customerSlotHtml.includes("bk_beta_photo_1"), false, "Must NEVER leak another customer's booking ID");
+
+  // 4. Double-booking Lock within SAME category vs Independence across DIFFERENT categories
+  // Same category (wedding) + same date + same time => BLOCKED
+  assert.equal(
+    catMod.hasCategorySlotConflict({
+      bookings: allBookings,
+      bookedSlots,
+      categoryId: "wedding",
+      date: testDate,
+      preferredTime: "11:30 AM"
+    }),
+    true,
+    "Second booking on already-booked Wedding slot must be blocked"
+  );
+  // Different category (modeling) + same date + same time => ALLOWED (categories stay separate)
+  assert.equal(
+    catMod.hasCategorySlotConflict({
+      bookings: allBookings,
+      bookedSlots,
+      categoryId: "modeling",
+      date: testDate,
+      preferredTime: "11:30 AM"
+    }),
+    false,
+    "Modeling slot at same time must remain independent from Wedding slot"
+  );
+
+  // 5. Cancellation Slot Release + Preserved Booking History
+  assert.equal(catMod.resolveBookingSlotMarkingStatus(allBookings[2]), "Cancelled");
+  assert.equal(catMod.isBookingOccupyingSlot(allBookings[2]), false);
+  // Cancelled DJ slot (04:30 PM) is now Available again
+  assert.equal(
+    catMod.hasCategorySlotConflict({
+      bookings: allBookings,
+      bookedSlots,
+      categoryId: "entertainment_dj",
+      date: testDate,
+      preferredTime: "04:30 PM"
+    }),
+    false,
+    "Cancelled DJ slot must become Available again"
+  );
+  // Changing selected category in UI never mutates old booking records
+  const beforeCat = allBookings[0].categoryId;
+  catMod.renderCustomerCategoryTabsHtml({ selectedCategoryId: "entertainment_dj", myBookings: allBookings });
+  assert.equal(allBookings[0].categoryId, beforeCat, "Switching category tabs must never alter existing booking records");
+
+  // 6. Admin Category Summaries & 1-Click Booked/Available/Cancelled Dashboard HTML
+  const summaries = catMod.buildAdminCategoryBookingSummaries({
+    bookings: allBookings,
+    bookedSlots,
+    targetDate: testDate
+  });
+  const weddingSummary = summaries.find((s) => s.id === "wedding");
+  const photoSummary = summaries.find((s) => s.id === "photography");
+  const djSummary = summaries.find((s) => s.id === "entertainment_dj");
+
+  assert.equal(weddingSummary.totalBookings, 1);
+  assert.equal(weddingSummary.bookedSlotsCount, 1);
+  assert.equal(weddingSummary.availableSlotsCount, 4);
+  assert.equal(weddingSummary.bookings[0].id, "bk_alpha_wedding_1");
+
+  assert.equal(photoSummary.totalBookings, 1);
+  assert.equal(photoSummary.bookedSlotsCount, 1);
+  assert.equal(photoSummary.availableSlotsCount, 4);
+  assert.equal(photoSummary.bookings[0].id, "bk_beta_photo_1");
+
+  // Cancelled DJ booking history is preserved in DJ category totalBookings while all 5 slots are Available
+  assert.equal(djSummary.totalBookings, 1);
+  assert.equal(djSummary.cancelledCount, 1);
+  assert.equal(djSummary.bookedSlotsCount, 0);
+  assert.equal(djSummary.availableSlotsCount, 5);
+
+  // Admin HTML shows Booking ID, Customer ID, Category ID, slot toggle checkboxes, and 1-click Booked/Available/Cancelled buttons + XSS escaping
+  const xssBooking = {
+    ...allBookings[0],
+    clientName: '<img src=x onerror="alert(1)">'
+  };
+  const adminHtml = catMod.renderAdminCategoryBookingsSectionHtml({
+    bookings: [xssBooking, allBookings[1], allBookings[2]],
+    bookedSlots,
+    selectedCategoryId: "wedding",
+    targetDate: testDate,
+    lang: "en"
+  });
+  assert.ok(adminHtml.includes("Booking ID:</strong> bk_alpha_wedding_1"));
+  assert.ok(adminHtml.includes("Customer ID:</strong> cust_alpha"));
+  assert.ok(adminHtml.includes("Category ID:</strong> wedding"));
+  assert.ok(adminHtml.includes('data-adm-bk-mark="Booked"'));
+  assert.ok(adminHtml.includes('data-adm-bk-mark="Available"'));
+  assert.ok(adminHtml.includes('data-adm-bk-mark="Cancelled"'));
+  assert.ok(adminHtml.includes('data-adm-slot-toggle="true"'));
+  assert.equal(adminHtml.includes("bk_beta_photo_1"), false, "Admin Wedding list must NOT mix in Photography bookings");
+  assert.equal(adminHtml.includes("<img src=x"), false, "Admin booking HTML must escape unsafe characters");
+
+  // 7. Firestore Security Rules, HTML, Firebase, App, CSS, and SW Wiring Checks
+  assert.ok(rulesText.includes("'entertainment_podcast'"), "firestore.rules must allowlist all 8 booking categoryIds");
+  assert.ok(rulesText.includes("(!('categoryId' in existing()) || incoming().categoryId == existing().categoryId)"), "firestore.rules must make categoryId immutable on customer update");
+  assert.ok(rulesText.includes("getAfter(/databases/$(database)/documents/bookings/$(resource.data.bookingId)).data.status == 'Cancelled'"), "firestore.rules must allow atomic slot release on customer cancellation");
+  assert.ok(rulesText.includes("data.slotKey == data.categoryId + '__' + data.date + '__' + data.slotCode"), "firestore.rules must enforce category-scoped slot keys with zero PII");
+
+  assert.ok(html.includes('id="bookingCategoryTabs"'));
+  assert.ok(html.includes('id="customerCategorySlotList"'));
+  assert.ok(html.includes('id="myBookingsCategorySummary"'));
+  assert.ok(firebaseJs.includes("export async function adminMarkBookingSlotStatus"));
+  assert.ok(firebaseJs.includes("export async function adminToggleCategorySlotAvailability"));
+  assert.ok(appJs.includes("renderAdminCategoryBookingsSectionHtml"));
+  assert.ok(appJs.includes("filterCustomerCategoryBookings"));
+  assert.ok(swJs.includes("/js/category-bookings.js"));
+  assert.ok(css.includes(".admin-cat-cards-grid"));
+  assert.ok(css.includes(".cat-slot-badge.badge-booked"));
+});
+
+test("Question-mark icon button next to Entertainment Services in #view-portal opens #bookingStatusInfoModal with Confirmed, Pending, and Completed definitions", async () => {
+  const portalMod = await import(pathToFileURL(path.join(webDir, "js/customer-portal.js")).href);
+  const bstMod = await import(pathToFileURL(path.join(webDir, "js/booking-status-tracker.js")).href);
+  const i18nMod = await import(pathToFileURL(path.join(webDir, "js/i18n.js")).href);
+  const html = fs.readFileSync(path.join(webDir, "index.html"), "utf8");
+  const appJs = fs.readFileSync(path.join(webDir, "js/app.js"), "utf8");
+
+  const tEn = (k) => i18nMod.TRANSLATIONS.en[k] || k;
+  const portalHtml = portalMod.renderCustomerPortalHtml({
+    user: { uid: "cust-q-modal-1", email: "user@example.com", displayName: "Aarav" },
+    bookings: [],
+    activeTab: "booking-status",
+    lang: "en",
+    t: tEn
+  });
+
+  // Question-mark icon button sits next to Entertainment Services title with dialog semantics
+  assert.ok(portalHtml.includes('id="portalEntertainmentServicesTitle"'));
+  assert.ok(portalHtml.includes('id="portalEntServicesHelpBtn"'));
+  assert.ok(portalHtml.includes('data-ent-status-help-modal="bookingStatusInfoModal"'));
+  assert.ok(portalHtml.includes("M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"));
+
+  // Clicking [data-ent-status-help-toggle] opens #bookingStatusInfoModal in app.js
+  assert.ok(appJs.includes("openBookingStatusInfoModal(entHelpToggleBtn)"));
+  assert.ok(html.includes('id="bookingStatusInfoModal"'));
+
+  // Modal clearly defines Confirmed, Pending, and Completed statuses
+  const modalBody = bstMod.renderBookingStatusInfoModalBodyHtml({ lang: "en", t: tEn });
+  assert.ok(modalBody.includes('data-modal-status-definition="confirmed"'));
+  assert.ok(modalBody.includes('data-modal-status-definition="pending"'));
+  assert.ok(modalBody.includes('data-modal-status-definition="completed"'));
+  assert.ok(modalBody.includes(tEn("bstChartInfoConfirmed")));
+  assert.ok(modalBody.includes(tEn("bstChartInfoPending")));
+  assert.ok(modalBody.includes(tEn("bstChartInfoCompleted")));
+});
+
+test("Newsletter Central Firestore Persistence: deterministic SHA-256 doc ID, duplicate safety, Admin-only viewer, localStorage preservation, and rules wiring", async () => {
+  const nlMod = await import(pathToFileURL(path.join(webDir, "js/newsletter.js")).href);
+  const rulesText = fs.readFileSync(path.join(rootDir, "firestore.rules"), "utf8");
+  const firebaseJs = fs.readFileSync(path.join(webDir, "js/firebase.js"), "utf8");
+  const appJs = fs.readFileSync(path.join(webDir, "js/app.js"), "utf8");
+
+  // 1. Deterministic SHA-256 subscriberId normalizes case/whitespace and exposes zero raw email PII
+  const idLower = await nlMod.buildNewsletterSubscriberDocId("artist.fan@example.com");
+  const idUpper = await nlMod.buildNewsletterSubscriberDocId("  ARTIST.FAN@Example.COM ");
+  assert.equal(idLower, idUpper);
+  assert.match(idLower, /^sub_[0-9a-f]{64}$/);
+  assert.equal(idLower.includes("artist.fan"), false);
+
+  // 2. Existing localStorage subscribers stay preserved (never deleted or overwritten)
+  const memMap = new Map();
+  const fakeStorage = {
+    getItem: (k) => (memMap.has(k) ? memMap.get(k) : null),
+    setItem: (k, v) => memMap.set(k, String(v))
+  };
+  fakeStorage.setItem(
+    nlMod.NEWSLETTER_STORAGE_KEY,
+    JSON.stringify([{ email: "legacy@studio.com", subscribedAt: "2026-01-01T00:00:00.000Z" }])
+  );
+  const addRes = nlMod.saveNewsletterSubscription({
+    email: "new.member@studio.com",
+    lang: "en",
+    storage: fakeStorage
+  });
+  assert.equal(addRes.ok, true);
+  assert.equal(addRes.alreadySubscribed, false);
+  const storedAfter = nlMod.loadNewsletterSubscribers(fakeStorage);
+  assert.equal(storedAfter.length, 2);
+  assert.equal(storedAfter[0].email, "legacy@studio.com");
+
+  const dupRes = nlMod.saveNewsletterSubscription({
+    email: "NEW.MEMBER@STUDIO.COM",
+    lang: "en",
+    storage: fakeStorage
+  });
+  assert.equal(dupRes.ok, true);
+  assert.equal(dupRes.alreadySubscribed, true);
+
+  // 3. Admin-only subscribers HTML safely escapes untrusted values
+  const adminHtml = nlMod.renderAdminNewsletterSubscribersHtml({
+    subscribers: [{ email: 'user+<script>@example.com', status: "active", lang: "hi", source: "footer_newsletter" }],
+    lang: "hi",
+    escapeHtml: (v) => String(v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+  });
+  assert.ok(adminHtml.includes('id="adminNewsletterSubscribersSection"'));
+  assert.equal(adminHtml.includes("<script>"), false);
+  assert.ok(adminHtml.includes("&lt;script&gt;"));
+
+  // 4. Firestore rules, firebase.js, and app.js wiring verified
+  assert.ok(rulesText.includes("match /newsletterSubscribers/{subscriberId}"));
+  assert.ok(rulesText.includes("allow get, list: if isAdmin();"));
+  assert.ok(firebaseJs.includes("export async function saveNewsletterSubscriberToCloud"));
+  assert.ok(firebaseJs.includes("export async function adminFetchNewsletterSubscribers"));
+  assert.ok(appJs.includes("await saveNewsletterSubscriberToCloud("));
+  assert.ok(appJs.includes("renderAdminNewsletterSubscribersHtml"));
+});
+
+
 

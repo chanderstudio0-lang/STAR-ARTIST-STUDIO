@@ -30,7 +30,7 @@ object StudioContactDetails {
 
     const val WHATSAPP_NUMBER = "9541024098"
     const val FORMATTED_WHATSAPP = "+91 9541024098"
-    const val WHATSAPP_URL = "https://wa.me/919541020948"
+    const val WHATSAPP_URL = "https://wa.me/919541024098"
 
     // Administrative Details
     const val ADMIN_EMAIL = "chanderstudio0@gmail.com"
@@ -60,7 +60,7 @@ object StudioContactDetails {
         return if (message.isBlank()) {
             WHATSAPP_URL
         } else {
-            "https://wa.me/919541020948?text=${Uri.encode(message)}"
+            "https://wa.me/919541024098?text=${Uri.encode(message)}"
         }
     }
 

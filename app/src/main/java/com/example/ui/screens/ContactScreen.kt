@@ -617,7 +617,7 @@ fun ContactScreen(
 
                     Text(
                         text = if (language == AppLanguage.HINDI)
-                            "व्हाट्सएप चैट लिंक (https://wa.me/919541020948) पर तत्काल बातचीत करें।"
+                            "व्हाट्सएप चैट लिंक (https://wa.me/919541024098) पर तत्काल बातचीत करें।"
                         else
                             "Instant online consultation via verified WhatsApp link (${cachedStudioInfo.whatsappUrl}).",
                         style = MaterialTheme.typography.bodySmall,

@@ -145,7 +145,13 @@ object BookingScheduleHelper {
 
     private val datePatterns = listOf("yyyy-MM-dd", "yyyy/MM/dd", "dd-MM-yyyy", "dd/MM/yyyy")
 
-    fun todayMidnightMillis(nowMillis: Long = System.currentTimeMillis()): Long {
+    internal var clockMillisProvider: () -> Long = { System.currentTimeMillis() }
+
+    internal fun resetClock() {
+        clockMillisProvider = { System.currentTimeMillis() }
+    }
+
+    fun todayMidnightMillis(nowMillis: Long = clockMillisProvider()): Long {
         val cal = Calendar.getInstance().apply {
             timeInMillis = nowMillis
             set(Calendar.HOUR_OF_DAY, 0)

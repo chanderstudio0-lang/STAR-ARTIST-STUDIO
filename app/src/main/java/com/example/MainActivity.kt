@@ -44,8 +44,11 @@ import com.example.data.repository.MoodBoardRepository
 import com.example.data.repository.PortfolioProjectsRepository
 import com.example.data.repository.ServiceCatalogReferenceRepository
 import com.example.data.repository.StudioInfoRepository
+import com.example.data.repository.StudioPartnerNetworkRepository
 import com.example.data.repository.StudioRepository
 import com.example.data.repository.StudioSessionProjectsRepository
+import com.example.data.repository.StudioSlotBookingRepository
+import com.example.data.repository.StudioUpiPaymentRepository
 import com.example.ui.ai.AiStudioViewModel
 import com.example.ui.auth.AuthScreen
 import com.example.ui.auth.signOutUser
@@ -70,9 +73,13 @@ import com.example.ui.screens.PortfolioProjectsScreen
 import com.example.ui.screens.PortfolioScreen
 import com.example.ui.screens.PrivacyScreen
 import com.example.ui.screens.ProjectStatusTrackerScreen
+import com.example.ui.screens.CategorySlotBookingScreen
+import com.example.ui.screens.PhotographerNetworkScreen
+import com.example.ui.screens.ProductionHouseScreen
 import com.example.ui.screens.ServiceCatalogScreen
 import com.example.ui.screens.ShootBookingScreen
 import com.example.ui.screens.StudioAnalyticsScreen
+import com.example.ui.screens.UpiPaymentScreen
 import com.example.ui.screens.UserProfileScreen
 import com.example.notification.SessionReminderScheduler
 import com.example.notification.StudioNotificationManager
@@ -81,11 +88,14 @@ import com.example.ui.theme.StudioBlack
 import com.example.ui.viewmodel.MoodBoardOrganizerViewModel
 import com.example.ui.viewmodel.MoodBoardTile
 import com.example.ui.viewmodel.MoodBoardViewModel
+import com.example.ui.viewmodel.PartnerNetworkViewModel
 import com.example.ui.viewmodel.PhotoPreviewDestination
 import com.example.ui.viewmodel.ProjectStatusViewModel
 import com.example.ui.viewmodel.ProjectTrackerViewMode
+import com.example.ui.viewmodel.SlotBookingViewModel
 import com.example.ui.viewmodel.StudioScreen
 import com.example.ui.viewmodel.StudioViewModel
+import com.example.ui.viewmodel.UpiPaymentViewModel
 import com.example.util.configureAppCheck
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
@@ -427,6 +437,54 @@ fun StudioMainContent(
         }
     )
 
+    val upiPaymentViewModel: UpiPaymentViewModel = viewModel(
+        key = "upi_payment_$currentUserId",
+        factory = viewModelFactory {
+            initializer {
+                val app = checkNotNull(this[APPLICATION_KEY])
+                val namedDb = FirebaseFirestore.getInstance(
+                    app.applicationContext.getString(R.string.firestore_database_id)
+                )
+                UpiPaymentViewModel(
+                    repository = StudioUpiPaymentRepository(namedDb),
+                    currentUserId = currentUserId
+                )
+            }
+        }
+    )
+
+    val slotBookingViewModel: SlotBookingViewModel = viewModel(
+        key = "slot_booking_$currentUserId",
+        factory = viewModelFactory {
+            initializer {
+                val app = checkNotNull(this[APPLICATION_KEY])
+                val namedDb = FirebaseFirestore.getInstance(
+                    app.applicationContext.getString(R.string.firestore_database_id)
+                )
+                SlotBookingViewModel(
+                    repository = StudioSlotBookingRepository(namedDb),
+                    currentUserId = currentUserId
+                )
+            }
+        }
+    )
+
+    val partnerNetworkViewModel: PartnerNetworkViewModel = viewModel(
+        key = "partner_network_$currentUserId",
+        factory = viewModelFactory {
+            initializer {
+                val app = checkNotNull(this[APPLICATION_KEY])
+                val namedDb = FirebaseFirestore.getInstance(
+                    app.applicationContext.getString(R.string.firestore_database_id)
+                )
+                PartnerNetworkViewModel(
+                    repository = StudioPartnerNetworkRepository(namedDb),
+                    currentUserId = currentUserId
+                )
+            }
+        }
+    )
+
     var showProfileDialog by remember { mutableStateOf(false) }
     var showVoiceBookingDialog by remember { mutableStateOf(false) }
     val userProfile by studioViewModel.userProfile.collectAsState()
@@ -507,6 +565,44 @@ fun StudioMainContent(
         moodBoardOrgFeedback?.let {
             snackbarHostState.showSnackbar(it)
             moodBoardOrganizerViewModel.clearFeedback()
+        }
+    }
+
+    val upiPaymentSettings by upiPaymentViewModel.paymentSettings.collectAsStateWithLifecycle()
+    val myUpiPayments by upiPaymentViewModel.myPayments.collectAsStateWithLifecycle()
+    val isUpiSubmitting by upiPaymentViewModel.isSubmitting.collectAsStateWithLifecycle()
+    val duplicateUtrAlert by upiPaymentViewModel.duplicateUtrAlert.collectAsStateWithLifecycle()
+    val upiFeedback by upiPaymentViewModel.feedbackMessage.collectAsStateWithLifecycle()
+    LaunchedEffect(upiFeedback) {
+        upiFeedback?.let {
+            snackbarHostState.showSnackbar(it)
+            upiPaymentViewModel.clearFeedback()
+        }
+    }
+
+    val bookedSlots by slotBookingViewModel.bookedSlots.collectAsStateWithLifecycle()
+    val myCategoryBookings by slotBookingViewModel.myCategoryBookings.collectAsStateWithLifecycle()
+    val selectedSlotCategory by slotBookingViewModel.selectedCategory.collectAsStateWithLifecycle()
+    val isSlotSubmitting by slotBookingViewModel.isSubmitting.collectAsStateWithLifecycle()
+    val slotFeedback by slotBookingViewModel.feedbackMessage.collectAsStateWithLifecycle()
+    LaunchedEffect(slotFeedback) {
+        slotFeedback?.let {
+            snackbarHostState.showSnackbar(it)
+            slotBookingViewModel.clearFeedback()
+        }
+    }
+
+    val myCompanyProfile by partnerNetworkViewModel.myCompanyProfile.collectAsStateWithLifecycle()
+    val myCompanyBookings by partnerNetworkViewModel.myCompanyBookings.collectAsStateWithLifecycle()
+    val publicProfessionals by partnerNetworkViewModel.publicProfessionals.collectAsStateWithLifecycle()
+    val myProfessionalProfiles by partnerNetworkViewModel.myProfessionalProfiles.collectAsStateWithLifecycle()
+    val myHiringRequests by partnerNetworkViewModel.myHiringRequests.collectAsStateWithLifecycle()
+    val isPartnerSubmitting by partnerNetworkViewModel.isSubmitting.collectAsStateWithLifecycle()
+    val partnerFeedback by partnerNetworkViewModel.feedbackMessage.collectAsStateWithLifecycle()
+    LaunchedEffect(partnerFeedback) {
+        partnerFeedback?.let {
+            snackbarHostState.showSnackbar(it)
+            partnerNetworkViewModel.clearFeedback()
         }
     }
 
@@ -736,7 +832,14 @@ fun StudioMainContent(
                             }
                             studioViewModel.navigateTo(destination)
                         },
-                        onBookService = { service -> studioViewModel.navigateToBookingWithService(service) },
+                        onBookService = { service ->
+                            if (service.startsWith("Entertainment:", ignoreCase = true)) {
+                                slotBookingViewModel.selectCategoryByServiceType(service)
+                                studioViewModel.navigateTo(StudioScreen.CategorySlotBooking)
+                            } else {
+                                studioViewModel.navigateToBookingWithService(service)
+                            }
+                        },
                         onOpenVoiceBooking = { showVoiceBookingDialog = true },
                         cachedStudioInfo = cachedStudioInfo,
                         studioReviews = studioReviews,
@@ -1341,6 +1444,184 @@ fun StudioMainContent(
                                 onSignOutComplete = {},
                                 scope = coroutineScope
                             )
+                        }
+                    )
+                }
+                is StudioScreen.UpiPayment -> {
+                    UpiPaymentScreen(
+                        language = language,
+                        paymentSettings = upiPaymentSettings,
+                        myPayments = myUpiPayments,
+                        defaultCustomerName = userProfile?.displayName
+                            ?.ifBlank { Firebase.auth.currentUser?.displayName.orEmpty() }
+                            .orEmpty(),
+                        isSubmitting = isUpiSubmitting,
+                        duplicateUtrAlert = duplicateUtrAlert,
+                        onCreatePaymentRequest = { name, cat, svc, date ->
+                            upiPaymentViewModel.createPaymentRequest(
+                                customerName = name,
+                                paymentCategory = cat,
+                                serviceType = svc,
+                                shootDate = date,
+                                language = language
+                            )
+                        },
+                        onSubmitUtr = { paymentId, utr ->
+                            upiPaymentViewModel.submitUtr(
+                                paymentId = paymentId,
+                                rawUtr = utr,
+                                language = language
+                            )
+                        },
+                        onRequestRefund = { paymentId, reason ->
+                            upiPaymentViewModel.requestRefund(
+                                paymentId = paymentId,
+                                reason = reason,
+                                language = language
+                            )
+                        },
+                        onDismissDuplicateAlert = {
+                            upiPaymentViewModel.dismissDuplicateUtrAlert()
+                        },
+                        onBack = {
+                            studioViewModel.navigateTo(StudioScreen.Home)
+                        }
+                    )
+                }
+                is StudioScreen.CategorySlotBooking -> {
+                    CategorySlotBookingScreen(
+                        language = language,
+                        selectedCategory = selectedSlotCategory,
+                        bookedSlots = bookedSlots,
+                        myBookings = myCategoryBookings,
+                        defaultClientName = userProfile?.displayName
+                            ?.ifBlank { Firebase.auth.currentUser?.displayName.orEmpty() }
+                            .orEmpty(),
+                        defaultContactNumber = userProfile?.phoneNumber.orEmpty(),
+                        isSubmitting = isSlotSubmitting,
+                        onSelectCategory = { slotBookingViewModel.selectCategory(it) },
+                        onReserveSlot = { cat, date, slot, name, phone, loc, notes ->
+                            slotBookingViewModel.reserveSlot(
+                                category = cat,
+                                isoDate = date,
+                                timeSlot = slot,
+                                clientName = name,
+                                contactNumber = phone,
+                                location = loc,
+                                notes = notes,
+                                language = language
+                            )
+                        },
+                        onCancelBooking = { booking ->
+                            slotBookingViewModel.cancelBooking(booking, language)
+                        },
+                        onOpenUpiPayment = {
+                            studioViewModel.navigateTo(StudioScreen.UpiPayment)
+                        },
+                        onBack = {
+                            studioViewModel.navigateTo(StudioScreen.Home)
+                        }
+                    )
+                }
+                is StudioScreen.ProductionHouse -> {
+                    ProductionHouseScreen(
+                        language = language,
+                        myCompanyProfile = myCompanyProfile,
+                        myCompanyBookings = myCompanyBookings,
+                        defaultEmail = Firebase.auth.currentUser?.email.orEmpty(),
+                        defaultContactName = userProfile?.displayName
+                            ?.ifBlank { Firebase.auth.currentUser?.displayName.orEmpty() }
+                            .orEmpty(),
+                        isSubmitting = isPartnerSubmitting,
+                        onSaveCompanyProfile = { name, org, contact, mobile, emailAddr, addr ->
+                            partnerNetworkViewModel.saveCompanyProfile(
+                                companyName = name,
+                                organizationType = org,
+                                contactPerson = contact,
+                                mobileNumber = mobile,
+                                email = emailAddr,
+                                address = addr,
+                                language = language
+                            )
+                        },
+                        onSubmitCompanyBooking = { name, org, contact, mobile, emailAddr, addr, modelReq, count, evType, evDate, evLoc, budget, details ->
+                            partnerNetworkViewModel.submitCompanyBooking(
+                                companyName = name,
+                                organizationType = org,
+                                contactPerson = contact,
+                                mobileNumber = mobile,
+                                email = emailAddr,
+                                address = addr,
+                                modelRequirement = modelReq,
+                                modelsCount = count,
+                                eventType = evType,
+                                eventDate = evDate,
+                                eventLocation = evLoc,
+                                budget = budget,
+                                detailedRequirements = details,
+                                language = language
+                            )
+                        },
+                        onCancelCompanyBooking = { reqId ->
+                            partnerNetworkViewModel.cancelCompanyBooking(reqId, language)
+                        },
+                        onBack = {
+                            studioViewModel.navigateTo(StudioScreen.Home)
+                        }
+                    )
+                }
+                is StudioScreen.PhotographerNetwork -> {
+                    PhotographerNetworkScreen(
+                        language = language,
+                        publicProfessionals = publicProfessionals,
+                        myProfessionalProfiles = myProfessionalProfiles,
+                        myHiringRequests = myHiringRequests,
+                        defaultName = userProfile?.displayName
+                            ?.ifBlank { Firebase.auth.currentUser?.displayName.orEmpty() }
+                            .orEmpty(),
+                        defaultEmail = Firebase.auth.currentUser?.email.orEmpty(),
+                        isSubmitting = isPartnerSubmitting,
+                        onRegisterProfessional = { name, mobile, emailAddr, city, state, cat, exp, skills, gear, locs, charges, intro, avail ->
+                            partnerNetworkViewModel.registerProfessionalProfile(
+                                fullName = name,
+                                mobileNumber = mobile,
+                                email = emailAddr,
+                                city = city,
+                                state = state,
+                                category = cat,
+                                yearsExperience = exp,
+                                skills = skills,
+                                equipmentDetails = gear,
+                                workingLocations = locs,
+                                expectedCharges = charges,
+                                shortIntro = intro,
+                                availabilityStatus = avail,
+                                language = language
+                            )
+                        },
+                        onSubmitHiringRequest = { custName, contact, evType, svc, evDate, evTime, evLoc, dur, budget, reqNotes ->
+                            partnerNetworkViewModel.submitHiringRequest(
+                                customerName = custName,
+                                contactNumber = contact,
+                                eventType = evType,
+                                requiredService = svc,
+                                eventDate = evDate,
+                                eventTime = evTime,
+                                eventLocation = evLoc,
+                                workingDuration = dur,
+                                budgetRange = budget,
+                                specialRequirements = reqNotes,
+                                language = language
+                            )
+                        },
+                        onRespondToHiringProposal = { reqId, accept ->
+                            partnerNetworkViewModel.respondToHiringProposal(reqId, accept, language)
+                        },
+                        onCancelHiringRequest = { reqId ->
+                            partnerNetworkViewModel.cancelHiringRequest(reqId, language)
+                        },
+                        onBack = {
+                            studioViewModel.navigateTo(StudioScreen.Home)
                         }
                     )
                 }

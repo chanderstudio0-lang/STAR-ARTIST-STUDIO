@@ -11,7 +11,9 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -30,6 +32,7 @@ import com.example.data.local.entity.ProjectDraftEntity
 import com.example.data.model.AppLanguage
 import com.example.data.model.ShootBooking
 import com.example.data.model.UserProfile
+import com.example.ui.screens.BookingScheduleHelper
 import com.example.ui.screens.UserProfileScreen
 import com.example.ui.screens.buildArtistProfileSummaryText
 import com.example.ui.theme.StarArtistTheme
@@ -44,6 +47,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.util.Calendar
 import java.util.Date
 
 @RunWith(RobolectricTestRunner::class)
@@ -53,8 +57,14 @@ class UserProfileScreenTest {
     @get:Rule
     val composeTestRule = createComposeRule()
 
+    private val fixedTestNowMillis: Long = Calendar.getInstance().apply {
+        set(2026, Calendar.NOVEMBER, 25, 10, 0, 0)
+        set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
+
     @Before
     fun setUpCoil() {
+        BookingScheduleHelper.clockMillisProvider = { fixedTestNowMillis }
         val context = ApplicationProvider.getApplicationContext<Application>()
         val fakeLoader = ImageLoader.Builder(context)
             .components {
@@ -72,6 +82,7 @@ class UserProfileScreenTest {
 
     @After
     fun tearDownCoil() {
+        BookingScheduleHelper.resetClock()
         Coil.reset()
     }
 
@@ -307,12 +318,14 @@ class UserProfileScreenTest {
         composeTestRule.onNodeWithTag("profile_copy_summary_button").performClick()
         composeTestRule.onNodeWithTag("profile_save_success_banner").assertIsDisplayed()
 
-        // Switch to Activity tab & verify booking + draft are visible
+        // Switch to Activity tab & verify booking (in Upcoming section + status tracker) and draft are visible
         composeTestRule.onNodeWithTag("user_profile_list")
             .performScrollToNode(hasTestTag("user_profile_tabs"))
         composeTestRule.onNodeWithTag("profile_tab_activity").performClick()
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithText("Bridal Portrait Shoot").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNode(
+            hasText("Bridal Portrait Shoot") and hasAnyAncestor(hasTestTag("profile_upcoming_booking_bk_1"))
+        ).performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText("Gold Rim Light Series").performScrollTo().assertIsDisplayed()
 
         // Switch to Account tab & verify Sign Out / Delete Data controls exist
@@ -404,9 +417,15 @@ class UserProfileScreenTest {
         composeTestRule.onNodeWithTag("profile_tab_activity").performClick()
         composeTestRule.waitForIdle()
 
-        composeTestRule.onNodeWithTag("profile_appointments_summary_card").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("profile_upcoming_appointments_section").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("profile_upcoming_booking_bk_upcoming_1").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("profile_appointments_summary_card")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithTag("profile_upcoming_appointments_section")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithTag("profile_upcoming_booking_bk_upcoming_1")
+            .performScrollTo()
+            .assertIsDisplayed()
         composeTestRule.onNodeWithTag("profile_past_appointments_section")
             .performScrollTo()
             .assertIsDisplayed()

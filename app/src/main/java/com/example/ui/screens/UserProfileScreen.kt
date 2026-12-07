@@ -114,6 +114,7 @@ import com.example.ui.components.ArtistPortfolioLinksCard
 import com.example.ui.components.ArtistProfileTopBar
 import com.example.ui.components.BookingApprovalStageCard
 import com.example.ui.components.BookingReviewStatusBlock
+import com.example.ui.components.BookingStatusTrackerCard
 import com.example.ui.components.LanguageToggleComponent
 import com.example.ui.components.ProfilePhotoComponent
 import com.example.ui.components.ServiceReviewDialog
@@ -1210,6 +1211,12 @@ private fun ProfileActivityTabContent(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        // Live Booking Status Tracker (Confirmed, Pending, Completed)
+        BookingStatusTrackerCard(
+            bookings = myBookings,
+            language = language
+        )
+
         // Quick Appointments Summary & Action Bar
         Card(
             modifier = Modifier

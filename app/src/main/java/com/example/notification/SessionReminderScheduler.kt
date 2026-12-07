@@ -60,6 +60,12 @@ object SessionReminderScheduler {
 
     val REMINDER_LEAD_TIME_MILLIS: Long = TimeUnit.HOURS.toMillis(24)
 
+    internal var clockMillisProvider: () -> Long = { System.currentTimeMillis() }
+
+    internal fun resetClock() {
+        clockMillisProvider = { System.currentTimeMillis() }
+    }
+
     const val ACTION_SESSION_REMINDER = "com.example.action.SESSION_REMINDER_24H"
     const val EXTRA_BOOKING_ID = "extra_reminder_booking_id"
     const val EXTRA_SERVICE_TYPE = "extra_reminder_service_type"
@@ -160,7 +166,7 @@ object SessionReminderScheduler {
      */
     fun computeReminderTriggerAtMillis(
         booking: ShootBooking,
-        nowMillis: Long = System.currentTimeMillis()
+        nowMillis: Long = clockMillisProvider()
     ): Long? {
         if (booking.id.isBlank()) return null
         if (!booking.status.trim().equals("Confirmed", ignoreCase = true)) return null
@@ -180,7 +186,7 @@ object SessionReminderScheduler {
     fun evaluateUiState(
         context: Context,
         booking: ShootBooking,
-        nowMillis: Long = System.currentTimeMillis()
+        nowMillis: Long = clockMillisProvider()
     ): SessionReminderUiState {
         if (!booking.status.trim().equals("Confirmed", ignoreCase = true)) {
             return SessionReminderUiState.NotApplicable
@@ -240,7 +246,7 @@ object SessionReminderScheduler {
     fun scheduleReminder(
         context: Context,
         booking: ShootBooking,
-        nowMillis: Long = System.currentTimeMillis()
+        nowMillis: Long = clockMillisProvider()
     ): ReminderScheduleResult {
         val appContext = context.applicationContext
         val triggerAtMillis = computeReminderTriggerAtMillis(booking, nowMillis)
@@ -369,7 +375,7 @@ object SessionReminderScheduler {
     fun syncConfirmedSessionReminders(
         context: Context,
         bookings: List<ShootBooking>,
-        nowMillis: Long = System.currentTimeMillis()
+        nowMillis: Long = clockMillisProvider()
     ): ReminderSyncSummary {
         val appContext = context.applicationContext
         val existingIds = readPersistedRecords(appContext).keys.toSet()
@@ -425,7 +431,7 @@ object SessionReminderScheduler {
      */
     fun reschedulePersistedReminders(
         context: Context,
-        nowMillis: Long = System.currentTimeMillis()
+        nowMillis: Long = clockMillisProvider()
     ): Int {
         val appContext = context.applicationContext
         val stored = readPersistedRecords(appContext)

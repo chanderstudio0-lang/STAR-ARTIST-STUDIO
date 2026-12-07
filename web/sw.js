@@ -1,4 +1,4 @@
-const CACHE_VERSION = "star-artist-pwa-v82";
+const CACHE_VERSION = "star-artist-pwa-v104";
 const SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const MEDIA_CACHE = `${CACHE_VERSION}-media`;
 
@@ -32,10 +32,14 @@ const APP_SHELL_URLS = [
   "/js/auth-gate.js",
   "/js/booking-calendar.js",
   "/js/booking-status.js",
+  "/js/booking-status-chart.js",
+  "/js/booking-status-tracker.js",
   "/js/catalog-reviews.js",
+  "/js/category-bookings.js",
   "/js/company-booking.js",
   "/js/customer-portal.js",
   "/js/data.js",
+  "/js/entertainment.js",
   "/js/exif-reader.js",
   "/js/firebase.js",
   "/js/footer-search.js",

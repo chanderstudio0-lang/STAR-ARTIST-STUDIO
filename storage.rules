@@ -1,0 +1,78 @@
+rules_version = '2';
+
+// STAR ARTIST STUDIO — Zero-Trust Firebase Storage Security Rules
+//
+// Security Guarantees:
+//  - Explicitly blocks unauthenticated and anonymous users across the entire bucket.
+//  - Scopes client uploads strictly to `gallery_uploads/{userId}/{fileName}`
+//    matching `web/js/image-upload.js` (`buildStorageObjectPath`) and
+//    `web/js/firebase.js` (`uploadGalleryImageToStorage`).
+//  - Prevents cross-user read, list, upload, overwrite, or deletion of another user's files.
+//  - Enforces strict image MIME whitelist (blocks SVG/HTML/JS/binaries) and 15 MB limit.
+//  - Preserves verified Admin (`chanderstudio0@gmail.com` with `email_verified == true`)
+//    moderation permissions across `gallery_uploads/{userId}/{fileName}`.
+//  - Default deny-all rule blocks every other storage path.
+//  - Compatible with Firebase Spark Free Plan (gallery upload gracefully falls back to
+//    Firestore compressed Base64 when Storage is not active on Spark).
+
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function isSignedIn() {
+      return request.auth != null &&
+             request.auth.token.firebase.sign_in_provider != 'anonymous';
+    }
+
+    function isAdmin() {
+      return isSignedIn() &&
+             request.auth.token.email != null &&
+             request.auth.token.email.lower() == 'chanderstudio0@gmail.com' &&
+             request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidUserId(userId) {
+      return userId is string &&
+             userId.size() > 0 &&
+             userId.size() <= 128 &&
+             userId.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidGalleryFileName(fileName) {
+      return fileName is string &&
+             fileName.size() > 0 &&
+             fileName.size() <= 120 &&
+             fileName.matches('^[a-zA-Z0-9][a-zA-Z0-9._\\-]{0,119}$');
+    }
+
+    function isValidGalleryImageUpload() {
+      return request.resource != null &&
+             request.resource.size > 0 &&
+             request.resource.size <= 15 * 1024 * 1024 &&
+             request.resource.contentType != null &&
+             request.resource.contentType.matches('^image/(jpeg|jpg|png|webp|avif|gif|heic|heif)$');
+    }
+
+    // Authenticated member gallery uploads: strictly per-UID isolated, Admin-moderated
+    match /gallery_uploads/{userId}/{fileName} {
+      allow get, list: if isValidUserId(userId) && (isOwner(userId) || isAdmin());
+      allow create: if isValidUserId(userId) &&
+                       ((isOwner(userId) && resource == null) || isAdmin()) &&
+                       isValidGalleryFileName(fileName) &&
+                       isValidGalleryImageUpload();
+      allow update: if isValidUserId(userId) &&
+                       isAdmin() &&
+                       isValidGalleryFileName(fileName) &&
+                       isValidGalleryImageUpload();
+      allow delete: if isValidUserId(userId) && (isOwner(userId) || isAdmin());
+    }
+
+    // Default deny-all for every other path in the bucket
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

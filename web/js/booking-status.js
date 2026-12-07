@@ -26,6 +26,21 @@ const STATUS_LABELS = {
   }
 };
 
+const STATUS_TOOLTIPS = {
+  en: {
+    confirmed: "Confirmed: Approved & Slot Reserved",
+    pending: "Pending: Awaiting Admin Approval",
+    completed: "Completed: Session Successfully Finished",
+    cancelled: "Cancelled: Booking Cancelled or Inactive"
+  },
+  hi: {
+    confirmed: "पुष्ट (Confirmed): स्वीकृत और स्लॉट आरक्षित",
+    pending: "लंबित (Pending): एडमिन स्वीकृति की प्रतीक्षा में",
+    completed: "पूर्ण (Completed): सत्र सफलतापूर्वक पूर्ण हुआ",
+    cancelled: "रद्द (Cancelled): बुकिंग रद्द या निष्क्रिय"
+  }
+};
+
 function escapeAttr(value) {
   return String(value ?? "")
     .replaceAll("&", "&amp;")
@@ -51,11 +66,19 @@ export function normalizeBookingStatus(rawStatus) {
   return "Pending";
 }
 
+export function getBookingStatusTooltip(rawStatus, lang = "en") {
+  const canonical = normalizeBookingStatus(rawStatus);
+  const key = canonical.toLowerCase();
+  const locale = lang === "hi" ? "hi" : "en";
+  return STATUS_TOOLTIPS[locale][key] || STATUS_TOOLTIPS[locale].pending;
+}
+
 export function getBookingStatusMeta(rawStatus, lang = "en") {
   const canonical = normalizeBookingStatus(rawStatus);
   const key = canonical.toLowerCase();
   const locale = lang === "hi" ? "hi" : "en";
   const label = STATUS_LABELS[locale][key] || canonical;
+  const tooltip = STATUS_TOOLTIPS[locale][key] || STATUS_TOOLTIPS[locale].pending;
   const ariaLabel = locale === "hi" ? `सत्र स्थिति: ${label}` : `Session status: ${label}`;
   return {
     canonical,
@@ -63,6 +86,7 @@ export function getBookingStatusMeta(rawStatus, lang = "en") {
     cssClass: `status-${key}`,
     cardClass: `booking-card-${key}`,
     label,
+    tooltip,
     iconSvg: STATUS_ICONS[key] || STATUS_ICONS.pending,
     ariaLabel
   };
@@ -102,5 +126,5 @@ export function renderBookingStatusBadgeHtml(rawStatus, lang = "en") {
     meta.key === "pending"
       ? '<span class="status-dot-pulse" aria-hidden="true"></span>'
       : "";
-  return `<span class="badge status-badge ${meta.cssClass}" data-booking-status="${meta.key}" role="status" aria-label="${escapeAttr(meta.ariaLabel)}">${meta.iconSvg}${dotHtml}<span>${escapeAttr(meta.label)}</span></span>`;
+  return `<span class="badge status-badge ${meta.cssClass}" data-booking-status="${meta.key}" data-status-tooltip="${escapeAttr(meta.tooltip)}" title="${escapeAttr(meta.tooltip)}" tabindex="0" role="status" aria-label="${escapeAttr(meta.ariaLabel)}">${meta.iconSvg}${dotHtml}<span>${escapeAttr(meta.label)}</span></span>`;
 }

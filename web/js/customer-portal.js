@@ -7,12 +7,18 @@ import {
   renderCustomerPaymentsPortalHtml
 } from "./payment-system.js";
 import { renderScannedUpiPrefillPanelHtml } from "./qr-pay-scanner.js";
+import {
+  renderBookingStatusChartSectionHtml,
+  renderBookingStatusTrackerHtml,
+  renderPortalEntertainmentHeaderHtml
+} from "./booking-status-tracker.js";
 
 export const CUSTOMER_PORTAL_TABS = [
   "my-catalog",
   "my-slot",
   "my-registration",
   "approval-status",
+  "booking-status",
   "my-bookings",
   "my-payments",
   "payment-history",
@@ -129,6 +135,45 @@ export function getApprovalStatusBadgeClass(status) {
   if (norm === "Approved") return "portal-status-approved";
   if (norm === "Rejected") return "portal-status-rejected";
   return "portal-status-pending";
+}
+
+const PORTAL_STATUS_TOOLTIPS = {
+  en: {
+    pending: "Pending: Awaiting Admin Approval",
+    approved: "Approved: Verified by Studio Admin",
+    confirmed: "Confirmed: Approved & Slot Reserved",
+    completed: "Completed: Session Successfully Finished",
+    rejected: "Rejected: Request Declined — Contact Admin",
+    cancelled: "Cancelled: Booking Cancelled or Inactive"
+  },
+  hi: {
+    pending: "लंबित (Pending): एडमिन स्वीकृति की प्रतीक्षा में",
+    approved: "स्वीकृत (Approved): स्टूडियो एडमिन द्वारा सत्यापित",
+    confirmed: "पुष्ट (Confirmed): स्वीकृत और स्लॉट आरक्षित",
+    completed: "पूर्ण (Completed): सत्र सफलतापूर्वक पूर्ण हुआ",
+    rejected: "अस्वीकृत (Rejected): अनुरोध अस्वीकार — एडमिन से संपर्क करें",
+    cancelled: "रद्द (Cancelled): बुकिंग रद्द या निष्क्रिय"
+  }
+};
+
+export function getPortalStatusTooltip(rawStatus = "", lang = "en") {
+  const locale = lang === "hi" ? "hi" : "en";
+  const raw = String(rawStatus || "").trim().toLowerCase();
+  if (raw === "completed" || raw === "done") return PORTAL_STATUS_TOOLTIPS[locale].completed;
+  if (raw === "cancelled" || raw === "canceled") return PORTAL_STATUS_TOOLTIPS[locale].cancelled;
+  const normKey = normalizePortalApprovalStatus(rawStatus).toLowerCase();
+  return PORTAL_STATUS_TOOLTIPS[locale][normKey] || PORTAL_STATUS_TOOLTIPS[locale].pending;
+}
+
+export function renderPortalStatusPillHtml(
+  rawStatus,
+  { lang = "en", displayLabel = "", extraAttrs = "", escapeHtml = defaultEscapeHtml } = {}
+) {
+  const label = displayLabel || normalizePortalApprovalStatus(rawStatus);
+  const badgeClass = getApprovalStatusBadgeClass(rawStatus);
+  const tooltip = getPortalStatusTooltip(rawStatus, lang);
+  const attrs = extraAttrs ? ` ${extraAttrs}` : "";
+  return `<span class="portal-status-pill ${badgeClass}" data-status-tooltip="${escapeHtml(tooltip)}" title="${escapeHtml(tooltip)}" tabindex="0" aria-label="${escapeHtml(tooltip)}"${attrs}>${escapeHtml(label)}</span>`;
 }
 
 /**
@@ -451,6 +496,11 @@ export function renderCustomerPortalHtml({
   paymentHistoryNow = undefined,
   isPaymentHistoryLoading = false,
   paymentHistoryError = "",
+  bookingStatusFilter = "all",
+  bookingServiceFilter = "all",
+  bookingChartMode = "daily",
+  isBookingStatusLoading = false,
+  bookingStatusError = "",
   activeTab = "my-catalog",
   deniedResourceNotice = "",
   highlightedBookingId = "",
@@ -512,6 +562,10 @@ export function renderCustomerPortalHtml({
       <button type="button" class="chip-btn ${safeTab === "approval-status" ? "active" : ""}" role="tab" aria-selected="${safeTab === "approval-status"}" data-portal-tab="approval-status">
         <span>${escapeHtml(t("portalTabApprovalStatus"))}</span>
         <span class="filter-count-badge">${approvalList.length}</span>
+      </button>
+      <button type="button" class="chip-btn ${safeTab === "booking-status" ? "active" : ""}" role="tab" aria-selected="${safeTab === "booking-status"}" data-portal-tab="booking-status">
+        <span>${escapeHtml(t("portalTabBookingStatus"))}</span>
+        <span class="filter-count-badge">${ownBookings.length}</span>
       </button>
       <button type="button" class="chip-btn ${safeTab === "my-bookings" ? "active" : ""}" role="tab" aria-selected="${safeTab === "my-bookings"}" data-portal-tab="my-bookings">
         <span>${escapeHtml(t("portalTabMyBookings"))}</span>
@@ -608,7 +662,7 @@ export function renderCustomerPortalHtml({
                     (slot) => `
                   <article class="studio-card portal-item-card" data-portal-slot-id="${escapeHtml(slot.id || "")}">
                     <div class="portal-card-top">
-                      <span class="portal-status-pill ${getApprovalStatusBadgeClass(slot.approvalStatus)}">${escapeHtml(slot.approvalStatus)}</span>
+                      ${renderPortalStatusPillHtml(slot.approvalStatus, { lang, displayLabel: slot.approvalStatus, escapeHtml })}
                       <span class="portal-private-lock">🔒 ${escapeHtml(t("portalPrivateTag"))}</span>
                     </div>
                     <h4 style="margin:6px 0 4px;color:var(--gold-light);">${escapeHtml(slot.eventTitle)}</h4>
@@ -666,7 +720,7 @@ export function renderCustomerPortalHtml({
                       <strong>${escapeHtml(m.fullName || "")}</strong>
                       <div style="font-size:0.8rem;color:var(--text-secondary);">${escapeHtml(t("portalSubmissionDateLabel"))}: ${escapeHtml(formatNetworkTimestamp(m.createdAt, lang))}</div>
                     </div>
-                    <span class="portal-status-pill ${getApprovalStatusBadgeClass(m.status)}">${escapeHtml(normalizePortalApprovalStatus(m.status))}</span>
+                    ${renderPortalStatusPillHtml(m.status, { lang, escapeHtml })}
                   </div>`
                   )
                   .join("")}
@@ -682,10 +736,10 @@ export function renderCustomerPortalHtml({
           <p style="margin:4px 0 0;font-size:0.86rem;color:var(--text-secondary);">${escapeHtml(t("portalApprovalStatusDesc"))}</p>
         </div>
         <div class="portal-status-legend">
-          <span class="portal-status-pill portal-status-pending">Pending</span>
-          <span class="portal-status-pill portal-status-approved">Approved</span>
-          <span class="portal-status-pill portal-status-confirmed">Confirmed</span>
-          <span class="portal-status-pill portal-status-rejected">Rejected</span>
+          ${renderPortalStatusPillHtml("Pending", { lang, displayLabel: "Pending", escapeHtml })}
+          ${renderPortalStatusPillHtml("Approved", { lang, displayLabel: "Approved", escapeHtml })}
+          ${renderPortalStatusPillHtml("Confirmed", { lang, displayLabel: "Confirmed", escapeHtml })}
+          ${renderPortalStatusPillHtml("Rejected", { lang, displayLabel: "Rejected", escapeHtml })}
         </div>
         ${
           approvalList.length
@@ -696,7 +750,12 @@ export function renderCustomerPortalHtml({
                   <article class="studio-card portal-item-card">
                     <div class="portal-card-top">
                       <span class="badge">${escapeHtml(item.type)}</span>
-                      <span class="portal-status-pill ${getApprovalStatusBadgeClass(item.status)}" data-portal-approval-status="${escapeHtml(item.status)}">${escapeHtml(item.status)}</span>
+                      ${renderPortalStatusPillHtml(item.status, {
+                        lang,
+                        displayLabel: item.status,
+                        extraAttrs: `data-portal-approval-status="${escapeHtml(item.status)}"`,
+                        escapeHtml
+                      })}
                     </div>
                     <h4 style="margin:6px 0 4px;color:var(--gold-light);">${escapeHtml(item.title)}</h4>
                     ${item.dateLabel ? `<div style="font-size:0.85rem;color:var(--text-secondary);">${escapeHtml(item.dateLabel)}</div>` : ""}
@@ -712,6 +771,20 @@ export function renderCustomerPortalHtml({
               </div>`
         }
       </div>`;
+  } else if (safeTab === "booking-status") {
+    panelHtml = renderBookingStatusTrackerHtml({
+      bookings: ownBookings,
+      currentUid: uid,
+      statusFilter: bookingStatusFilter,
+      serviceFilter: bookingServiceFilter,
+      isLoading: isBookingStatusLoading,
+      errorMessage: bookingStatusError,
+      highlightedBookingId,
+      includeChartSection: false,
+      lang,
+      t,
+      escapeHtml
+    });
   } else if (safeTab === "my-bookings") {
     const hasAnyBookings = ownBookings.length > 0 || ownHiring.length > 0 || ownCompanyBookings.length > 0;
     panelHtml = `
@@ -731,7 +804,7 @@ export function renderCustomerPortalHtml({
                     <article class="studio-card portal-item-card ${isHighlighted ? "is-highlighted" : ""}" data-portal-booking-id="${escapeHtml(b.id || "")}">
                       <div class="portal-card-top">
                         <span class="badge">${escapeHtml(t("portalShootBookingType"))}</span>
-                        <span class="portal-status-pill ${getApprovalStatusBadgeClass(normStatus)}">${escapeHtml(normStatus)}</span>
+                        ${renderPortalStatusPillHtml(normStatus, { lang, displayLabel: normStatus, escapeHtml })}
                       </div>
                       <h4 style="margin:6px 0 4px;color:var(--gold-light);">${escapeHtml(b.serviceType || "Studio Shoot")}</h4>
                       <div class="portal-kv-list">
@@ -761,7 +834,7 @@ export function renderCustomerPortalHtml({
                     <article class="studio-card portal-item-card" data-portal-hiring-id="${escapeHtml(h.id || "")}">
                       <div class="portal-card-top">
                         <span class="badge">${escapeHtml(t("portalHiringBookingType"))}</span>
-                        <span class="portal-status-pill ${getApprovalStatusBadgeClass(normStatus)}">${escapeHtml(normStatus)}</span>
+                        ${renderPortalStatusPillHtml(normStatus, { lang, displayLabel: normStatus, escapeHtml })}
                       </div>
                       <h4 style="margin:6px 0 4px;color:var(--gold-light);">${escapeHtml(`${h.eventType || "Event"} • ${h.requiredService || "Shoot"}`)}</h4>
                       <div class="portal-kv-list">
@@ -790,7 +863,7 @@ export function renderCustomerPortalHtml({
                     <article class="studio-card portal-item-card" data-portal-company-booking-id="${escapeHtml(c.id || "")}">
                       <div class="portal-card-top">
                         <span class="badge">${escapeHtml(t("portalCompanyBookingType"))}</span>
-                        <span class="portal-status-pill ${getApprovalStatusBadgeClass(normStatus)}">${escapeHtml(normStatus)}</span>
+                        ${renderPortalStatusPillHtml(normStatus, { lang, displayLabel: normStatus, escapeHtml })}
                       </div>
                       <h4 style="margin:6px 0 4px;color:var(--gold-light);">${escapeHtml(`${c.companyName || "Company"} • ${c.eventType || "Event"}`)}</h4>
                       <div class="portal-kv-list">
@@ -896,6 +969,8 @@ export function renderCustomerPortalHtml({
       </div>
     </div>
     ${deniedBannerHtml}
+    ${renderPortalEntertainmentHeaderHtml({ lang, t, escapeHtml })}
+    ${renderBookingStatusChartSectionHtml({ chartMode: bookingChartMode, isLoading: isBookingStatusLoading, t, escapeHtml })}
     ${tabsHtml}
     ${panelHtml}
   `;

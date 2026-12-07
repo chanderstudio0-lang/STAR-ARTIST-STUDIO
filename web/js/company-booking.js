@@ -160,7 +160,7 @@ export const PUBLIC_MODEL_SHOWCASE_SEEDS = [
     bio: "High-energy bhangra & freestyle dancer, actor, and vocalist available for music video shoots and brand productions.",
     portfolioUrl: "https://gen-lang-client-0548683163.web.app/#gallery",
     photoConsent: true,
-    avatarUrl: "/images/studio-hero.jpg",
+    avatarUrl: "/images/hero-banner.jpg",
     status: "approved",
     isOfficialRoster: true
   }

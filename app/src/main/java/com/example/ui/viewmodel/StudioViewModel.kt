@@ -72,6 +72,10 @@ sealed interface StudioScreen {
     data object ProjectStatusTracker : StudioScreen
     data object MoodBoardGenerator : StudioScreen
     data object MoodBoard : StudioScreen
+    data object UpiPayment : StudioScreen
+    data object CategorySlotBooking : StudioScreen
+    data object ProductionHouse : StudioScreen
+    data object PhotographerNetwork : StudioScreen
 }
 
 enum class PhotoPreviewDestination {

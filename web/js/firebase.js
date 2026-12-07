@@ -1,5 +1,11 @@
 import { FIREBASE_PROJECT_DEFAULTS, STUDIO_CONTACT } from "./data.js";
 import { buildStorageObjectPath, computeUploadProgress } from "./image-upload.js";
+import {
+  buildNewsletterSubscriberDocId,
+  buildNewsletterCloudPayload,
+  normalizeSubscriberEmail,
+  validateSubscriberEmail
+} from "./newsletter.js";
 import { isAuthorizedAdminUser, validateAdminTokenClaims } from "./admin-guard.js";
 import { sanitizePublicModelProfile } from "./company-booking.js";
 import {
@@ -13,6 +19,12 @@ import {
   normalizeStudioSlotCode,
   isActiveBlockingBookingStatus
 } from "./booking-calendar.js";
+import {
+  resolveBookingCategoryId,
+  getBookingCategoryLabel,
+  buildCategorySlotKey,
+  parseSlotKeyMeta
+} from "./category-bookings.js";
 import {
   DEFAULT_PAYMENT_CONFIG,
   DUPLICATE_UTR_ERROR_MESSAGE,
@@ -486,6 +498,114 @@ export async function syncWorkshopNewsletterOptIn() {
   }
 }
 
+/**
+ * Persists a validated newsletter subscription centrally in Firestore (`newsletterSubscribers/{sub_<sha256>}`).
+ * - Uses a deterministic SHA-256 doc ID + create-only rule so duplicate emails are atomically blocked
+ *   across all devices without exposing existing subscriber emails to customers.
+ * - Never clears or transfers existing browser localStorage entries.
+ */
+export async function saveNewsletterSubscriberToCloud({
+  email,
+  lang = "en",
+  source = "footer_newsletter"
+} = {}) {
+  const cleanEmail = normalizeSubscriberEmail(email);
+  const validationErr = validateSubscriberEmail(cleanEmail, lang);
+  if (validationErr) {
+    return {
+      ok: false,
+      savedToCloud: false,
+      alreadySubscribed: false,
+      error: validationErr,
+      email: cleanEmail
+    };
+  }
+
+  const ctx = await initFirebaseClient();
+  const user = ctx?.auth?.currentUser;
+  if (!ctx.ready || !user || user.isAnonymous === true) {
+    return {
+      ok: false,
+      savedToCloud: false,
+      alreadySubscribed: false,
+      error:
+        lang === "hi"
+          ? "न्यूज़लेटर सदस्यता क्लाउड में सेव करने के लिए कृपया साइन इन करें।"
+          : "Please sign in to save your newsletter subscription to the cloud.",
+      email: cleanEmail
+    };
+  }
+
+  const subscriberId = await buildNewsletterSubscriberDocId(cleanEmail);
+  const { fsMod, db } = ctx;
+  const payload = {
+    ...buildNewsletterCloudPayload({
+      subscriberId,
+      email: cleanEmail,
+      userId: user.uid,
+      lang,
+      source
+    }),
+    subscribedAt: fsMod.serverTimestamp(),
+    updatedAt: fsMod.serverTimestamp()
+  };
+
+  try {
+    await fsMod.setDoc(fsMod.doc(db, "newsletterSubscribers", subscriberId), payload);
+    // Preserve backward-compatible user profile opt-in flag
+    syncWorkshopNewsletterOptIn().catch(() => {});
+    return {
+      ok: true,
+      savedToCloud: true,
+      alreadySubscribed: false,
+      subscriberId,
+      email: cleanEmail,
+      error: null
+    };
+  } catch (err) {
+    const code = String(err?.code || "").toLowerCase();
+    const msg = String(err?.message || "");
+    if (code.includes("permission-denied") || /missing or insufficient permissions/i.test(msg)) {
+      // Deterministic doc already exists -> create-only rule blocks non-admin overwrite atomically
+      syncWorkshopNewsletterOptIn().catch(() => {});
+      return {
+        ok: true,
+        savedToCloud: false,
+        alreadySubscribed: true,
+        duplicateBlockedByCloud: true,
+        subscriberId,
+        email: cleanEmail,
+        error: null
+      };
+    }
+    return {
+      ok: false,
+      savedToCloud: false,
+      alreadySubscribed: false,
+      subscriberId,
+      email: cleanEmail,
+      error:
+        lang === "hi"
+          ? "क्लाउड से कनेक्ट नहीं हो सका। कृपया इंटरनेट जाँचकर दोबारा प्रयास करें।"
+          : "Unable to save subscription to cloud right now. Please check your connection and try again."
+    };
+  }
+}
+
+export async function adminFetchNewsletterSubscribers() {
+  const ctx = await initFirebaseClient();
+  requireAuthorizedAdmin(ctx);
+  const { fsMod, db } = ctx;
+  const snap = await fsMod.getDocs(fsMod.collection(db, "newsletterSubscribers"));
+  const items = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  items.sort((a, b) => {
+    const ta = a?.subscribedAt?.toMillis?.() || 0;
+    const tb = b?.subscribedAt?.toMillis?.() || 0;
+    return tb - ta;
+  });
+  return items;
+}
+
 export async function signInWithGooglePopup({ mode = "login" } = {}) {
   const ctx = await initFirebaseClient();
   if (!ctx.ready) throw new Error("Unable to reach Star Artist Studio Cloud. Please check your internet connection.");
@@ -617,14 +737,21 @@ export async function createShootBooking(payload) {
   const { fsMod, db } = ctx;
   const cleanDate = String(payload.preferredDate || "").trim();
   const cleanTime = String(payload.preferredTime || "").trim() || "11:30 AM";
-  const slotKey = buildStudioSlotKey(cleanDate, cleanTime);
+  const cleanService = String(payload.serviceType || "").trim();
+  const categoryId = resolveBookingCategoryId(cleanService, payload.categoryId);
+  const categoryLabel = getBookingCategoryLabel(categoryId, "en");
+  const slotKey = buildCategorySlotKey(categoryId, cleanDate, cleanTime);
   const slotCode = normalizeStudioSlotCode(cleanTime);
 
   const docData = {
     userId: user.uid,
     clientName: payload.clientName.trim(),
     contactNumber: payload.contactNumber.trim(),
-    serviceType: payload.serviceType.trim(),
+    serviceType: cleanService,
+    categoryId,
+    categoryLabel,
+    ...(slotKey ? { slotKey } : {}),
+    slotStatus: "Booked",
     preferredDate: cleanDate,
     preferredTime: cleanTime,
     location: payload.location.trim() || "Studio (Talwara Khurd)",
@@ -640,6 +767,7 @@ export async function createShootBooking(payload) {
     const bookingRef = fsMod.doc(fsMod.collection(db, "bookings"));
     const slotDocData = {
       slotKey,
+      categoryId,
       date: cleanDate,
       slotCode,
       preferredTime: cleanTime.slice(0, 60),
@@ -652,7 +780,7 @@ export async function createShootBooking(payload) {
       await fsMod.runTransaction(db, async (tx) => {
         const existingSlot = await tx.get(slotRef);
         if (existingSlot.exists()) {
-          throw new Error("This studio date and time slot is already booked. Please select another available slot.");
+          throw new Error("This category date and time slot is already booked. Please select another available slot.");
         }
         tx.set(bookingRef, docData);
         tx.set(slotRef, slotDocData);
@@ -661,7 +789,7 @@ export async function createShootBooking(payload) {
     }
     const existingSlot = await fsMod.getDoc(slotRef);
     if (existingSlot.exists()) {
-      throw new Error("This studio date and time slot is already booked. Please select another available slot.");
+      throw new Error("This category date and time slot is already booked. Please select another available slot.");
     }
     await fsMod.setDoc(bookingRef, docData);
     await fsMod.setDoc(slotRef, slotDocData);
@@ -693,8 +821,39 @@ export async function cancelMyBooking(bookingId) {
   const ctx = await initFirebaseClient();
   if (!ctx.ready || !ctx.auth.currentUser) throw new Error("Sign in required.");
   const { fsMod, db } = ctx;
-  await fsMod.updateDoc(fsMod.doc(db, "bookings", bookingId), {
+  const bookingRef = fsMod.doc(db, "bookings", bookingId);
+  const existingSnap = await fsMod.getDoc(bookingRef).catch(() => null);
+  const existing = existingSnap?.exists() ? existingSnap.data() : null;
+  const derivedCategoryId = existing
+    ? resolveBookingCategoryId(existing.serviceType, existing.categoryId)
+    : "";
+  const candidateSlotKey = existing?.slotKey ||
+    (existing?.preferredDate
+      ? buildCategorySlotKey(derivedCategoryId, existing.preferredDate, existing.preferredTime || "11:30 AM")
+      : "");
+
+  if (candidateSlotKey && typeof fsMod.runTransaction === "function") {
+    const slotRef = fsMod.doc(db, "bookedSlots", candidateSlotKey);
+    await fsMod.runTransaction(db, async (tx) => {
+      const slotSnap = await tx.get(slotRef);
+      tx.update(bookingRef, {
+        status: "Cancelled",
+        slotStatus: "Cancelled",
+        updatedAt: fsMod.serverTimestamp()
+      });
+      if (slotSnap.exists()) {
+        const sData = slotSnap.data();
+        if (sData?.status === "reserved" && sData?.bookingId === bookingId) {
+          tx.delete(slotRef);
+        }
+      }
+    });
+    return;
+  }
+
+  await fsMod.updateDoc(bookingRef, {
     status: "Cancelled",
+    slotStatus: "Cancelled",
     updatedAt: fsMod.serverTimestamp()
   });
 }
@@ -1303,7 +1462,7 @@ export async function adminFetchDashboardData() {
   };
 }
 
-export async function adminUpdateBookingStatus(bookingId, status) {
+export async function adminUpdateBookingStatus(bookingId, status, { slotStatusOverride = "" } = {}) {
   const ctx = await initFirebaseClient();
   requireAuthorizedAdmin(ctx);
   const { fsMod, db } = ctx;
@@ -1311,38 +1470,156 @@ export async function adminUpdateBookingStatus(bookingId, status) {
   const existingSnap = await fsMod.getDoc(bookingRef).catch(() => null);
   const existingData = existingSnap?.exists() ? existingSnap.data() : null;
 
-  await fsMod.updateDoc(bookingRef, {
-    status,
-    updatedAt: fsMod.serverTimestamp()
-  });
+  const categoryId = existingData
+    ? resolveBookingCategoryId(existingData.serviceType, existingData.categoryId)
+    : "";
+  const categoryLabel = categoryId ? getBookingCategoryLabel(categoryId, "en") : "";
+  const cleanDate = String(existingData?.preferredDate || "").trim();
+  const cleanTime = String(existingData?.preferredTime || "11:30 AM").trim() || "11:30 AM";
+  const slotKey = existingData?.slotKey ||
+    (cleanDate && categoryId ? buildCategorySlotKey(categoryId, cleanDate, cleanTime) : "");
+  const parsedKey = parseSlotKeyMeta(slotKey, categoryId);
 
-  if (existingData?.preferredDate) {
-    const slotKey = buildStudioSlotKey(existingData.preferredDate, existingData.preferredTime || "11:30 AM");
-    if (slotKey) {
-      const slotRef = fsMod.doc(db, "bookedSlots", slotKey);
-      try {
-        if (!isActiveBlockingBookingStatus(status)) {
-          await fsMod.deleteDoc(slotRef);
-        } else {
-          await fsMod.setDoc(
-            slotRef,
-            {
-              slotKey,
-              date: String(existingData.preferredDate).trim(),
-              slotCode: normalizeStudioSlotCode(existingData.preferredTime || "11:30 AM"),
-              preferredTime: String(existingData.preferredTime || "11:30 AM").trim().slice(0, 60),
-              status: status === "Confirmed" || status === "Approved" ? "confirmed" : "reserved",
-              createdAt: existingData.createdAt || fsMod.serverTimestamp(),
-              updatedAt: fsMod.serverTimestamp()
-            },
-            { merge: true }
-          );
-        }
-      } catch {
-        // Non-blocking slot sync cleanup
+  const normalizedStatus = String(status || "Pending").trim();
+  const isCancelledOrRejected = normalizedStatus === "Cancelled" || normalizedStatus === "Rejected";
+  const nextSlotStatus = slotStatusOverride
+    ? slotStatusOverride
+    : isCancelledOrRejected
+    ? "Cancelled"
+    : "Booked";
+
+  const shouldOccupySlot = !isCancelledOrRejected && nextSlotStatus === "Booked";
+
+  if (slotKey && shouldOccupySlot) {
+    const slotRef = fsMod.doc(db, "bookedSlots", slotKey);
+    const slotSnap = await fsMod.getDoc(slotRef).catch(() => null);
+    if (slotSnap?.exists()) {
+      const existingSlot = slotSnap.data();
+      if (existingSlot?.bookingId && existingSlot.bookingId !== bookingId) {
+        throw new Error("Another confirmed booking already occupies this category slot. Free that slot first before confirming.");
       }
     }
   }
+
+  const updatePayload = {
+    status: normalizedStatus,
+    slotStatus: nextSlotStatus,
+    ...(categoryId && !existingData?.categoryId ? { categoryId, categoryLabel } : {}),
+    ...(slotKey && !existingData?.slotKey ? { slotKey } : {}),
+    updatedAt: fsMod.serverTimestamp()
+  };
+
+  await fsMod.updateDoc(bookingRef, updatePayload);
+
+  if (slotKey && cleanDate) {
+    const slotRef = fsMod.doc(db, "bookedSlots", slotKey);
+    try {
+      if (!shouldOccupySlot || !isActiveBlockingBookingStatus(normalizedStatus)) {
+        const slotSnap = await fsMod.getDoc(slotRef).catch(() => null);
+        if (slotSnap?.exists()) {
+          const sData = slotSnap.data();
+          if (!sData?.bookingId || sData.bookingId === bookingId) {
+            await fsMod.deleteDoc(slotRef);
+          }
+        }
+        // Clean up legacy unscoped slot doc if this booking originally created one
+        const legacyKey = buildStudioSlotKey(cleanDate, cleanTime);
+        if (legacyKey && legacyKey !== slotKey) {
+          const legacyRef = fsMod.doc(db, "bookedSlots", legacyKey);
+          const legacySnap = await fsMod.getDoc(legacyRef).catch(() => null);
+          if (legacySnap?.exists() && legacySnap.data()?.bookingId === bookingId) {
+            await fsMod.deleteDoc(legacyRef);
+          }
+        }
+      } else {
+        const slotDoc = {
+          slotKey,
+          ...(parsedKey?.isCategoryScoped && categoryId ? { categoryId } : {}),
+          date: cleanDate,
+          slotCode: normalizeStudioSlotCode(cleanTime),
+          preferredTime: cleanTime.slice(0, 60),
+          status: normalizedStatus === "Confirmed" || normalizedStatus === "Approved" ? "confirmed" : "reserved",
+          bookingId,
+          createdAt: existingData?.createdAt || fsMod.serverTimestamp(),
+          updatedAt: fsMod.serverTimestamp()
+        };
+        await fsMod.setDoc(slotRef, slotDoc);
+      }
+    } catch {
+      // Non-blocking slot sync cleanup
+    }
+  }
+}
+
+export async function adminMarkBookingSlotStatus(bookingId, marking) {
+  const ctx = await initFirebaseClient();
+  requireAuthorizedAdmin(ctx);
+  const { fsMod, db } = ctx;
+  const cleanMarking = String(marking || "").trim();
+  if (!["Booked", "Available", "Cancelled"].includes(cleanMarking)) {
+    throw new Error("Invalid slot marking status.");
+  }
+  const bookingRef = fsMod.doc(db, "bookings", bookingId);
+  const snap = await fsMod.getDoc(bookingRef);
+  if (!snap.exists()) throw new Error("Booking record not found.");
+  const current = snap.data();
+
+  if (cleanMarking === "Booked") {
+    const nextBookingStatus = current.status === "Completed" ? "Completed" : "Confirmed";
+    await adminUpdateBookingStatus(bookingId, nextBookingStatus, { slotStatusOverride: "Booked" });
+    return;
+  }
+  if (cleanMarking === "Cancelled") {
+    await adminUpdateBookingStatus(bookingId, "Cancelled", { slotStatusOverride: "Cancelled" });
+    return;
+  }
+  // Marking slot Available preserves booking record & history while freeing the calendar slot
+  const nextBookingStatus = current.status === "Completed" ? "Completed" : "Pending";
+  await adminUpdateBookingStatus(bookingId, nextBookingStatus, { slotStatusOverride: "Available" });
+}
+
+export async function adminToggleCategorySlotAvailability({
+  categoryId,
+  date,
+  preferredTime,
+  markBooked,
+  rawSlotDocId = ""
+} = {}) {
+  const ctx = await initFirebaseClient();
+  requireAuthorizedAdmin(ctx);
+  const { fsMod, db } = ctx;
+  const cleanCategoryId = resolveBookingCategoryId("", categoryId);
+  const cleanDate = String(date || "").trim();
+  const cleanTime = String(preferredTime || "11:30 AM").trim() || "11:30 AM";
+  const slotKey = buildCategorySlotKey(cleanCategoryId, cleanDate, cleanTime);
+  if (!slotKey) throw new Error("Invalid category, date, or time slot.");
+
+  const targetRef = fsMod.doc(db, "bookedSlots", slotKey);
+  if (markBooked) {
+    const existing = await fsMod.getDoc(targetRef).catch(() => null);
+    if (existing?.exists()) {
+      throw new Error("This category slot is already marked Booked.");
+    }
+    await fsMod.setDoc(targetRef, {
+      slotKey,
+      categoryId: cleanCategoryId,
+      date: cleanDate,
+      slotCode: normalizeStudioSlotCode(cleanTime),
+      preferredTime: cleanTime.slice(0, 60),
+      status: "confirmed",
+      createdAt: fsMod.serverTimestamp(),
+      updatedAt: fsMod.serverTimestamp()
+    });
+    return { slotKey, status: "Booked" };
+  }
+
+  // Mark slot Available: remove both the category slot lock and any referenced legacy slot doc
+  await fsMod.deleteDoc(targetRef).catch(() => {});
+  const extraDocId = String(rawSlotDocId || "").trim();
+  if (extraDocId && extraDocId !== slotKey) {
+    await fsMod.deleteDoc(fsMod.doc(db, "bookedSlots", extraDocId)).catch(() => {});
+  }
+  return { slotKey, status: "Available" };
 }
 
 export async function adminAutoCompleteExpiredBookings(bookingIds = []) {
@@ -1401,9 +1678,14 @@ export async function adminDeleteBooking(bookingId) {
   const existingData = existingSnap?.exists() ? existingSnap.data() : null;
   await fsMod.deleteDoc(bookingRef);
   if (existingData?.preferredDate) {
-    const slotKey = buildStudioSlotKey(existingData.preferredDate, existingData.preferredTime || "11:30 AM");
-    if (slotKey) {
-      await fsMod.deleteDoc(fsMod.doc(db, "bookedSlots", slotKey)).catch(() => {});
+    const derivedCat = resolveBookingCategoryId(existingData.serviceType, existingData.categoryId);
+    const catSlotKey = existingData.slotKey || buildCategorySlotKey(derivedCat, existingData.preferredDate, existingData.preferredTime || "11:30 AM");
+    if (catSlotKey) {
+      await fsMod.deleteDoc(fsMod.doc(db, "bookedSlots", catSlotKey)).catch(() => {});
+    }
+    const legacySlotKey = buildStudioSlotKey(existingData.preferredDate, existingData.preferredTime || "11:30 AM");
+    if (legacySlotKey && legacySlotKey !== catSlotKey) {
+      await fsMod.deleteDoc(fsMod.doc(db, "bookedSlots", legacySlotKey)).catch(() => {});
     }
   }
 }
@@ -1941,9 +2223,22 @@ export async function submitProfessionalRegistration(payload) {
   const check = validateProfessionalRegistration(payload);
   if (!check.valid) throw new Error(check.errors[0] || "Invalid professional registration.");
   const { fsMod, db, auth } = ctx;
+  const uid = auth.currentUser.uid;
+  const existingQ = fsMod.query(
+    fsMod.collection(db, "professionals"),
+    fsMod.where("userId", "==", uid)
+  );
+  const existingSnap = await fsMod.getDocs(existingQ);
+  const hasActive = existingSnap.docs.some((d) => {
+    const st = String(d.data()?.status || "").toLowerCase();
+    return st === "pending" || st === "approved";
+  });
+  if (hasActive) {
+    throw new Error("You already have an active professional registration. Duplicate submissions are not allowed.");
+  }
   const proId = `pro_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
   const docData = {
-    userId: auth.currentUser.uid,
+    userId: uid,
     ...check.clean,
     status: "pending",
     adminNotes: "",
