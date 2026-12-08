@@ -553,25 +553,27 @@ fun BookingReviewStatusBlock(
 fun StudioReviewsShowcaseCard(
     reviews: List<ServiceReview>,
     language: AppLanguage,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    compact: Boolean = false
 ) {
     val isHindi = language == AppLanguage.HINDI
     val avgRating = remember(reviews) { calculateAverageReviewRating(reviews) }
     val context = LocalContext.current
+    val cardCorner = if (compact) 14.dp else 16.dp
 
     Card(
         modifier = modifier
             .fillMaxWidth()
-            .border(1.dp, StudioOutline, RoundedCornerShape(16.dp))
+            .border(1.dp, StudioOutline, RoundedCornerShape(cardCorner))
             .testTag("studio_reviews_showcase_card"),
         colors = CardDefaults.cardColors(containerColor = StudioCardSurface),
-        shape = RoundedCornerShape(16.dp)
+        shape = RoundedCornerShape(cardCorner)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(if (compact) 12.dp else 16.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 12.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -582,6 +584,7 @@ fun StudioReviewsShowcaseCard(
                     Text(
                         text = if (isHindi) "ग्राहक रेटिंग व समीक्षाएं" else "Verified Studio Reviews",
                         style = MaterialTheme.typography.titleMedium,
+                        fontSize = if (compact) 14.sp else 16.sp,
                         fontWeight = FontWeight.Bold,
                         color = GoldLight
                     )
@@ -594,30 +597,31 @@ fun StudioReviewsShowcaseCard(
                             else "$formatted / 5.0 average • ${reviews.size} client review${if (reviews.size == 1) "" else "s"}"
                         },
                         style = MaterialTheme.typography.bodySmall,
+                        fontSize = if (compact) 11.sp else 12.sp,
                         color = TextSecondary
                     )
                 }
 
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(if (compact) 8.dp else 10.dp))
                         .background(GoldContainer)
-                        .border(1.dp, GoldPrimary.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                        .border(1.dp, GoldPrimary.copy(alpha = 0.55f), RoundedCornerShape(if (compact) 8.dp else 10.dp))
+                        .padding(horizontal = if (compact) 8.dp else 10.dp, vertical = if (compact) 4.dp else 6.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             imageVector = Icons.Default.Star,
                             contentDescription = null,
                             tint = GoldPrimary,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(if (compact) 14.dp else 16.dp)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
                             text = if (reviews.isEmpty()) "5.0 ★" else String.format(Locale.US, "%.1f ★", avgRating),
                             color = OnGoldContainer,
                             fontWeight = FontWeight.ExtraBold,
-                            fontSize = 13.sp
+                            fontSize = if (compact) 11.5.sp else 13.sp
                         )
                     }
                 }
@@ -627,25 +631,27 @@ fun StudioReviewsShowcaseCard(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(if (compact) 10.dp else 12.dp))
                         .background(StudioElevatedSurface)
-                        .border(1.dp, StudioOutline, RoundedCornerShape(12.dp))
-                        .padding(14.dp)
+                        .border(1.dp, StudioOutline, RoundedCornerShape(if (compact) 10.dp else 12.dp))
+                        .padding(if (compact) 10.dp else 14.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             imageVector = Icons.Default.FormatQuote,
                             contentDescription = null,
                             tint = GoldPrimary,
-                            modifier = Modifier.size(22.dp)
+                            modifier = Modifier.size(if (compact) 18.dp else 22.dp)
                         )
-                        Spacer(modifier = Modifier.width(10.dp))
+                        Spacer(modifier = Modifier.width(if (compact) 8.dp else 10.dp))
                         Text(
                             text = if (isHindi)
                                 "शूट पूर्ण होने के बाद 'मेरी बुकिंग' टैब में जाकर स्टार रेटिंग और समीक्षा दें।"
                             else
                                 "Once a studio booking is marked Completed, rate your experience in My Bookings or Profile Activity.",
                             style = MaterialTheme.typography.bodySmall,
+                            fontSize = if (compact) 11.sp else 12.sp,
+                            lineHeight = if (compact) 15.5.sp else 17.sp,
                             color = TextSecondary
                         )
                     }
@@ -655,12 +661,12 @@ fun StudioReviewsShowcaseCard(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(if (compact) 10.dp else 12.dp))
                             .background(StudioElevatedSurface)
-                            .border(1.dp, StudioOutline, RoundedCornerShape(12.dp))
-                            .padding(12.dp)
+                            .border(1.dp, StudioOutline, RoundedCornerShape(if (compact) 10.dp else 12.dp))
+                            .padding(if (compact) 10.dp else 12.dp)
                     ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 6.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -672,7 +678,7 @@ fun StudioReviewsShowcaseCard(
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .size(32.dp)
+                                            .size(if (compact) 28.dp else 32.dp)
                                             .clip(CircleShape)
                                             .background(GoldContainer)
                                             .border(1.dp, GoldPrimary.copy(alpha = 0.5f), CircleShape),
@@ -693,7 +699,7 @@ fun StudioReviewsShowcaseCard(
                                                 text = review.reviewerName.firstOrNull()?.uppercase() ?: "S",
                                                 color = OnGoldContainer,
                                                 fontWeight = FontWeight.Bold,
-                                                fontSize = 13.sp
+                                                fontSize = if (compact) 11.5.sp else 13.sp
                                             )
                                         }
                                     }
@@ -702,6 +708,7 @@ fun StudioReviewsShowcaseCard(
                                         Text(
                                             text = review.reviewerName,
                                             style = MaterialTheme.typography.labelLarge,
+                                            fontSize = if (compact) 12.sp else 14.sp,
                                             color = TextPrimary,
                                             fontWeight = FontWeight.Bold,
                                             maxLines = 1,
@@ -710,6 +717,7 @@ fun StudioReviewsShowcaseCard(
                                         Text(
                                             text = review.serviceType,
                                             style = MaterialTheme.typography.labelSmall,
+                                            fontSize = if (compact) 10.sp else 11.sp,
                                             color = GoldPrimary,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
@@ -717,14 +725,15 @@ fun StudioReviewsShowcaseCard(
                                     }
                                 }
 
-                                ReadOnlyStarRow(rating = review.rating.toInt(), starSize = 14.dp)
+                                ReadOnlyStarRow(rating = review.rating.toInt(), starSize = if (compact) 13.dp else 14.dp)
                             }
 
                             Text(
                                 text = "\"${review.comment}\"",
                                 style = MaterialTheme.typography.bodySmall,
+                                fontSize = if (compact) 11.5.sp else 12.sp,
                                 color = TextSecondary,
-                                lineHeight = 18.sp
+                                lineHeight = if (compact) 16.sp else 18.sp
                             )
                         }
                     }

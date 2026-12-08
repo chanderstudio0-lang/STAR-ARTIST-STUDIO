@@ -324,7 +324,7 @@ fun AdminRealtimeBookingTrackerCard(
                         )
                         Text(
                             text = if (isHindi)
-                                "इवेंट तिथि बीतने पर Confirmed → Completed स्वतः अपडेट"
+                                "इवेंट तिथि बीतने पर पुष्ट → पूर्ण स्वतः अपडेट"
                             else
                                 "Auto-transitions past-date Confirmed events to Completed",
                             style = MaterialTheme.typography.labelSmall,
@@ -506,7 +506,7 @@ fun AdminRealtimeBookingTrackerCard(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = "${entry.clientName.ifBlank { "Client" }} • ${entry.preferredDate}",
+                                    text = "${entry.clientName.ifBlank { if (isHindi) "ग्राहक" else "Client" }} • ${entry.preferredDate}",
                                     color = Color(0xFFE0E0E0),
                                     fontSize = 11.sp,
                                     maxLines = 1,
@@ -515,7 +515,11 @@ fun AdminRealtimeBookingTrackerCard(
                             }
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "${entry.fromStatus} → ${entry.toStatus}",
+                                text = if (isHindi) {
+                                    "${AdminItemStatus.from(entry.fromStatus).hindiLabel} → ${AdminItemStatus.from(entry.toStatus).hindiLabel}"
+                                } else {
+                                    "${entry.fromStatus} → ${entry.toStatus}"
+                                },
                                 color = SuccessGreen,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold

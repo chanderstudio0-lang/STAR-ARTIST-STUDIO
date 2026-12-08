@@ -15408,6 +15408,43 @@ test("web/js/modules/creator-registration.js hooks into Firebase Auth flows and 
   assert.ok(indexHtml.includes('id="creatorMobile" class="input" type="tel" required aria-required="true"'));
   assert.ok(indexHtml.includes('id="creatorCategory" class="input" required aria-required="true"'));
   assert.ok(indexHtml.includes('id="creatorPortfolioLinks" rows="3" class="input" required aria-required="true"'));
+
+  // 8. creator-registration.js explicitly declares and renders all mandatory fields and targets `creators` collection
+  assert.equal(validSave.collection, "creators");
+  const requiredKeys = regMod.CREATOR_REGISTRATION_REQUIRED_FIELDS.map((f) => f.key);
+  for (const key of ["fullName", "creatorName", "city", "state", "mobileNumber", "contentCategory", "portfolioLinks"]) {
+    assert.ok(requiredKeys.includes(key), `CREATOR_REGISTRATION_REQUIRED_FIELDS must include ${key}`);
+  }
+  const splitCityState = regMod.parseCreatorCityState({ cityState: "Sirsa, Haryana" });
+  assert.deepEqual(splitCityState, { city: "Sirsa", state: "Haryana" });
+  const builtFromCityState = regMod.buildCreatorProfilePayload({
+    fullName: "Priya Kapoor",
+    creatorName: "Priya Glam Reels",
+    cityState: "Sirsa, Haryana",
+    email: "priya.reels@example.com",
+    mobileNumber: "+91 9811122233",
+    contentCategory: "Instagram Reels / Shorts",
+    experience: "1-2 Years",
+    portfolioLinks: "https://instagram.com/priyaglam"
+  });
+  assert.equal(builtFromCityState.valid, true);
+  assert.equal(builtFromCityState.payload.city, "Sirsa");
+  assert.equal(builtFromCityState.payload.state, "Haryana");
+  assert.equal("cityState" in builtFromCityState.payload, false);
+
+  const renderedFormHtml = regMod.renderCreatorRegistrationFormHtml({
+    profile: { fullName: 'Aarav <script>', creatorName: "Aarav Films", city: "Sirsa", state: "Haryana" },
+    user: fakeUser,
+    t: (k) => k
+  });
+  assert.ok(renderedFormHtml.includes('id="creatorFullName"'));
+  assert.ok(renderedFormHtml.includes('id="creatorBrandName"'));
+  assert.ok(renderedFormHtml.includes('id="creatorCity"'));
+  assert.ok(renderedFormHtml.includes('id="creatorState"'));
+  assert.ok(renderedFormHtml.includes('id="creatorMobile"'));
+  assert.ok(renderedFormHtml.includes('id="creatorCategory"'));
+  assert.ok(renderedFormHtml.includes('id="creatorPortfolioLinks"'));
+  assert.equal(renderedFormHtml.includes("<script>"), false);
 });
 
 test("Booking status modal and #view-portal associated CSS components consistently use the studio Black and Gold theme tokens", () => {

@@ -176,99 +176,128 @@ fun AdminSummaryDashboard(
                 .padding(14.dp)
         ) {
             // Header Row: Section Title & Live Status
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(28.dp)
-                            .clip(CircleShape)
-                            .background(GoldContainer)
-                            .border(1.dp, GoldPrimary.copy(alpha = 0.4f), CircleShape),
-                        contentAlignment = Alignment.Center
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                val isCompactHeader = maxWidth < 420.dp
+                val titleBlock: @Composable (Modifier) -> Unit = { titleModifier ->
+                    Row(
+                        modifier = titleModifier,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.TrendingUp,
-                            contentDescription = "Studio Metrics",
-                            tint = GoldPrimary,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Column {
-                        Text(
-                            text = s.adminMetricsTitle,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = GoldLight,
-                            fontSize = 13.5.sp
-                        )
-                    }
-                }
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    // Analytics Quick Action Button (Jumps to Recharts Visual Analytics tab)
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(GoldPrimary.copy(alpha = 0.16f))
-                            .border(0.8.dp, GoldPrimary.copy(alpha = 0.6f), RoundedCornerShape(6.dp))
-                            .clickable { onSelectTab(4) }
-                            .padding(horizontal = 7.dp, vertical = 3.dp)
-                            .testTag("admin_summary_analytics_chip")
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(CircleShape)
+                                .background(GoldContainer)
+                                .border(1.dp, GoldPrimary.copy(alpha = 0.4f), CircleShape),
+                            contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Default.TrendingUp,
-                                contentDescription = "View Visual Analytics",
+                                contentDescription = "Studio Metrics",
                                 tint = GoldPrimary,
-                                modifier = Modifier.size(11.dp)
+                                modifier = Modifier.size(16.dp)
                             )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column {
                             Text(
-                                text = if (language == AppLanguage.HINDI) "एनालिटिक्स" else "ANALYTICS",
-                                color = GoldLight,
-                                fontSize = 9.sp,
+                                text = s.adminMetricsTitle,
+                                style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
-                                letterSpacing = 0.4.sp
+                                color = GoldLight,
+                                fontSize = 13.5.sp,
+                                maxLines = 2,
+                                lineHeight = 16.sp
                             )
                         }
                     }
+                }
 
-                    // Live Sync Badge with glowing emerald dot
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(Color(0xFF0F2618))
-                            .border(1.dp, SuccessGreen.copy(alpha = 0.5f), RoundedCornerShape(6.dp))
-                            .padding(horizontal = 7.dp, vertical = 3.dp)
+                val statusChipsRow: @Composable () -> Unit = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        // Analytics Quick Action Button (Jumps to Recharts Visual Analytics tab)
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(GoldPrimary.copy(alpha = 0.16f))
+                                .border(0.8.dp, GoldPrimary.copy(alpha = 0.6f), RoundedCornerShape(6.dp))
+                                .clickable { onSelectTab(4) }
+                                .padding(horizontal = 7.dp, vertical = 3.dp)
+                                .testTag("admin_summary_analytics_chip")
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(6.dp)
-                                    .clip(CircleShape)
-                                    .background(SuccessGreen)
-                            )
-                            Text(
-                                text = s.adminLiveSyncLabel,
-                                color = SuccessGreen,
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 0.4.sp
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.TrendingUp,
+                                    contentDescription = "View Visual Analytics",
+                                    tint = GoldPrimary,
+                                    modifier = Modifier.size(11.dp)
+                                )
+                                Text(
+                                    text = if (language == AppLanguage.HINDI) "एनालिटिक्स" else "ANALYTICS",
+                                    color = GoldLight,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.4.sp,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
                         }
+
+                        // Live Sync Badge with glowing emerald dot
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(Color(0xFF0F2618))
+                                .border(1.dp, SuccessGreen.copy(alpha = 0.5f), RoundedCornerShape(6.dp))
+                                .padding(horizontal = 7.dp, vertical = 3.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(SuccessGreen)
+                                )
+                                Text(
+                                    text = s.adminLiveSyncLabel,
+                                    color = SuccessGreen,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.4.sp,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (isCompactHeader) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        titleBlock(Modifier.fillMaxWidth())
+                        statusChipsRow()
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        titleBlock(Modifier.weight(1f).padding(end = 6.dp))
+                        statusChipsRow()
                     }
                 }
             }
@@ -276,6 +305,28 @@ fun AdminSummaryDashboard(
             Spacer(modifier = Modifier.height(12.dp))
 
             // Responsive 2x2 or 4x1 metrics grid depending on screen width
+            val isHindi = language == AppLanguage.HINDI
+            val pendingSubtitle = if (isHindi) {
+                "${metrics.pendingModelsCount} मॉडल • ${metrics.pendingBookingsCount} बुकिंग • ${metrics.pendingGalleryCount} गैलरी"
+            } else {
+                "${metrics.pendingModelsCount} M • ${metrics.pendingBookingsCount} B • ${metrics.pendingGalleryCount} G"
+            }
+            val upcomingSubtitle = if (isHindi) {
+                "${metrics.confirmedBookingsCount} पुष्ट • ${metrics.pendingBookingsCount} लंबित"
+            } else {
+                "${metrics.confirmedBookingsCount} Confirmed • ${metrics.pendingBookingsCount} Pending"
+            }
+            val activeUsersSubtitle = if (isHindi) {
+                "${metrics.totalModelsCount} मॉडल • ${metrics.totalBookingsCount} बुकिंग"
+            } else {
+                "${metrics.totalModelsCount} Models • ${metrics.totalBookingsCount} Bookings"
+            }
+            val gallerySubtitle = if (isHindi) {
+                "${metrics.approvedGalleryCount} लाइव • ${metrics.totalGalleryCount} कुल"
+            } else {
+                "${metrics.approvedGalleryCount} Live • ${metrics.totalGalleryCount} Total"
+            }
+
             BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                 val isWide = maxWidth >= 540.dp
 
@@ -289,7 +340,7 @@ fun AdminSummaryDashboard(
                             modifier = Modifier.weight(1f),
                             title = s.metricPendingApprovals,
                             count = metrics.pendingApprovalsTotal,
-                            subtitle = "${metrics.pendingModelsCount} M • ${metrics.pendingBookingsCount} B • ${metrics.pendingGalleryCount} G",
+                            subtitle = pendingSubtitle,
                             accentColor = Color(0xFFFBBF24), // Amber Gold
                             icon = Icons.Default.HourglassTop,
                             testTag = "metric_card_pending_approvals",
@@ -307,7 +358,7 @@ fun AdminSummaryDashboard(
                             modifier = Modifier.weight(1f),
                             title = s.metricUpcomingBookings,
                             count = metrics.upcomingBookingsTotal,
-                            subtitle = "${metrics.confirmedBookingsCount} Confirmed • ${metrics.pendingBookingsCount} Pending",
+                            subtitle = upcomingSubtitle,
                             accentColor = Color(0xFF10B981), // Emerald Green
                             icon = Icons.Default.CalendarMonth,
                             testTag = "metric_card_upcoming_bookings",
@@ -318,7 +369,7 @@ fun AdminSummaryDashboard(
                             modifier = Modifier.weight(1f),
                             title = s.metricActiveUsers,
                             count = metrics.activeUsersTotal,
-                            subtitle = "${metrics.totalModelsCount} Models • ${metrics.totalBookingsCount} Bookings",
+                            subtitle = activeUsersSubtitle,
                             accentColor = Color(0xFF38BDF8), // Royal Sky Blue
                             icon = Icons.Default.Group,
                             testTag = "metric_card_active_users",
@@ -329,7 +380,7 @@ fun AdminSummaryDashboard(
                             modifier = Modifier.weight(1f),
                             title = s.metricGalleryShowcase,
                             count = metrics.approvedGalleryCount,
-                            subtitle = "${metrics.approvedGalleryCount} Live • ${metrics.totalGalleryCount} Total",
+                            subtitle = gallerySubtitle,
                             accentColor = GoldPrimary,
                             icon = Icons.Default.PhotoLibrary,
                             testTag = "metric_card_gallery_showcase",
@@ -350,7 +401,7 @@ fun AdminSummaryDashboard(
                                 modifier = Modifier.weight(1f),
                                 title = s.metricPendingApprovals,
                                 count = metrics.pendingApprovalsTotal,
-                                subtitle = "${metrics.pendingModelsCount} M • ${metrics.pendingBookingsCount} B • ${metrics.pendingGalleryCount} G",
+                                subtitle = pendingSubtitle,
                                 accentColor = Color(0xFFFBBF24), // Amber Gold
                                 icon = Icons.Default.HourglassTop,
                                 testTag = "metric_card_pending_approvals",
@@ -368,7 +419,7 @@ fun AdminSummaryDashboard(
                                 modifier = Modifier.weight(1f),
                                 title = s.metricUpcomingBookings,
                                 count = metrics.upcomingBookingsTotal,
-                                subtitle = "${metrics.confirmedBookingsCount} Confirmed • ${metrics.pendingBookingsCount} Pending",
+                                subtitle = upcomingSubtitle,
                                 accentColor = Color(0xFF10B981), // Emerald Green
                                 icon = Icons.Default.CalendarMonth,
                                 testTag = "metric_card_upcoming_bookings",
@@ -384,7 +435,7 @@ fun AdminSummaryDashboard(
                                 modifier = Modifier.weight(1f),
                                 title = s.metricActiveUsers,
                                 count = metrics.activeUsersTotal,
-                                subtitle = "${metrics.totalModelsCount} Models • ${metrics.totalBookingsCount} Bookings",
+                                subtitle = activeUsersSubtitle,
                                 accentColor = Color(0xFF38BDF8), // Royal Sky Blue
                                 icon = Icons.Default.Group,
                                 testTag = "metric_card_active_users",
@@ -395,7 +446,7 @@ fun AdminSummaryDashboard(
                                 modifier = Modifier.weight(1f),
                                 title = s.metricGalleryShowcase,
                                 count = metrics.approvedGalleryCount,
-                                subtitle = "${metrics.approvedGalleryCount} Live • ${metrics.totalGalleryCount} Total",
+                                subtitle = gallerySubtitle,
                                 accentColor = GoldPrimary,
                                 icon = Icons.Default.PhotoLibrary,
                                 testTag = "metric_card_gallery_showcase",
@@ -412,6 +463,7 @@ fun AdminSummaryDashboard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState())
+                    .padding(end = 4.dp)
                     .testTag("admin_overview_booking_status_chips"),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically

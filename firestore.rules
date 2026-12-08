@@ -225,7 +225,15 @@ service cloud.firestore {
     }
 
     function isValidCompanyBooking(data) {
-      return data.userId is string && data.userId.size() > 0 && data.userId.size() <= 128 &&
+      return data.keys().hasOnly([
+               'userId', 'companyName', 'organizationType', 'contactPerson',
+               'mobileNumber', 'email', 'address', 'modelRequirement',
+               'modelsCount', 'eventType', 'eventDate', 'eventLocation',
+               'budget', 'detailedRequirements', 'requestedModelIds',
+               'requestedModelNames', 'requestKind', 'creatorCategory',
+               'status', 'adminNotes', 'createdAt', 'updatedAt'
+             ]) &&
+             data.userId is string && data.userId.size() > 0 && data.userId.size() <= 128 &&
              data.companyName is string && data.companyName.size() >= 2 && data.companyName.size() <= 120 &&
              (!('organizationType' in data) || (data.organizationType in ['Company', 'Event Organizer', 'Brand / Agency', 'Production House', 'Verified Content Creator', 'Wedding Planner', 'Other'])) &&
              data.contactPerson is string && data.contactPerson.size() >= 2 && data.contactPerson.size() <= 100 &&
@@ -841,6 +849,8 @@ service cloud.firestore {
       allow create: if isSignedIn() &&
                        incoming().userId == request.auth.uid &&
                        (incoming().status == 'Pending' || isAdmin()) &&
+                       (!('adminNotes' in incoming()) || incoming().adminNotes == '' || isAdmin()) &&
+                       (isAdmin() || !isCreatorSuspended(request.auth.uid)) &&
                        isValidCompanyBooking(incoming());
       allow update: if isSignedIn() && (
                        isAdmin() ||
@@ -1501,9 +1511,24 @@ service cloud.firestore {
              (!('updatedAt' in data) || (data.updatedAt is timestamp && data.updatedAt <= request.time));
     }
 
+    function isCreatorSuspended(uid) {
+      return (exists(/databases/$(database)/documents/creators/$(uid)) &&
+              get(/databases/$(database)/documents/creators/$(uid)).data.get('accountStatus', 'active') == 'suspended') ||
+             (exists(/databases/$(database)/documents/contentCreators/$(uid)) &&
+              get(/databases/$(database)/documents/contentCreators/$(uid)).data.get('accountStatus', 'active') == 'suspended');
+    }
+
+    function isAllowedCreatorAccountStatusUpdate() {
+      return !('accountStatus' in existing())
+        ? (!('accountStatus' in incoming()) || incoming().accountStatus == 'active')
+        : (existing().accountStatus != 'suspended' &&
+           'accountStatus' in incoming() &&
+           incoming().accountStatus == existing().accountStatus);
+    }
+
     // Primary UID-locked Content Creator profiles (creators collection — Spark-free, strict owner + Admin access)
     match /creators/{creatorId} {
-      allow get: if isSignedIn() && (request.auth.uid == creatorId || resource.data.userId == request.auth.uid || isAdmin());
+      allow get: if isSignedIn() && (request.auth.uid == creatorId || (resource != null && resource.data.userId == request.auth.uid) || isAdmin());
       allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
       allow create: if isSignedIn() &&
                        request.auth.uid == creatorId &&
@@ -1516,16 +1541,18 @@ service cloud.firestore {
                         existing().userId == request.auth.uid &&
                         incoming().userId == existing().userId &&
                         incoming().createdAt == existing().createdAt &&
-                        (!('accountStatus' in incoming()) ||
-                          ('accountStatus' in existing() && incoming().accountStatus == existing().accountStatus) ||
-                          incoming().accountStatus == 'active'))
+                        isAllowedCreatorAccountStatusUpdate())
                      ) && isValidContentCreator(incoming());
-      allow delete: if isSignedIn() && (request.auth.uid == creatorId || isAdmin());
+      allow delete: if isAdmin() || (
+                       isSignedIn() &&
+                       request.auth.uid == creatorId &&
+                       (!('accountStatus' in existing()) || existing().accountStatus != 'suspended')
+                     );
     }
 
     // Legacy UID-locked Content Creator profiles (retained for backwards compatibility)
     match /contentCreators/{creatorId} {
-      allow get: if isSignedIn() && (request.auth.uid == creatorId || resource.data.userId == request.auth.uid || isAdmin());
+      allow get: if isSignedIn() && (request.auth.uid == creatorId || (resource != null && resource.data.userId == request.auth.uid) || isAdmin());
       allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
       allow create: if isSignedIn() &&
                        request.auth.uid == creatorId &&
@@ -1538,11 +1565,13 @@ service cloud.firestore {
                         existing().userId == request.auth.uid &&
                         incoming().userId == existing().userId &&
                         incoming().createdAt == existing().createdAt &&
-                        (!('accountStatus' in incoming()) ||
-                          ('accountStatus' in existing() && incoming().accountStatus == existing().accountStatus) ||
-                          incoming().accountStatus == 'active'))
+                        isAllowedCreatorAccountStatusUpdate())
                      ) && isValidContentCreator(incoming());
-      allow delete: if isSignedIn() && (request.auth.uid == creatorId || isAdmin());
+      allow delete: if isAdmin() || (
+                       isSignedIn() &&
+                       request.auth.uid == creatorId &&
+                       (!('accountStatus' in existing()) || existing().accountStatus != 'suspended')
+                     );
     }
   }
 }

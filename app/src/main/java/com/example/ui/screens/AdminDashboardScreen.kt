@@ -218,7 +218,10 @@ fun AdminDashboardScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Box(
                         modifier = Modifier
                             .size(38.dp)
@@ -240,16 +243,24 @@ fun AdminDashboardScreen(
                             text = s.adminTitle,
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
-                            color = GoldLight
+                            color = GoldLight,
+                            maxLines = 2,
+                            lineHeight = 16.sp
                         )
                         val currentAdminEmail = remember {
                             runCatching { Firebase.auth.currentUser?.email }.getOrNull()
                         }
                         Text(
-                            text = "Admin: ${currentAdminEmail ?: StudioContactDetails.ADMIN_EMAIL}",
+                            text = if (language == AppLanguage.HINDI) {
+                                "एडमिन: ${currentAdminEmail ?: StudioContactDetails.ADMIN_EMAIL}"
+                            } else {
+                                "Admin: ${currentAdminEmail ?: StudioContactDetails.ADMIN_EMAIL}"
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             color = GoldPrimary,
-                            fontSize = 11.sp
+                            fontSize = 11.sp,
+                            maxLines = 2,
+                            lineHeight = 14.sp
                         )
                     }
                 }
@@ -262,11 +273,13 @@ fun AdminDashboardScreen(
                         .padding(horizontal = 8.dp, vertical = 4.dp)
                 ) {
                     Text(
-                        text = "VERIFIED",
+                        text = if (language == AppLanguage.HINDI) "सत्यापित" else "VERIFIED",
                         color = GoldPrimary,
                         fontSize = 9.5.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 0.5.sp
+                        letterSpacing = 0.5.sp,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }
@@ -311,7 +324,9 @@ fun AdminDashboardScreen(
                         text = "${s.tabModels} (${allModels.size})",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
-                        color = if (selectedTab == 0) GoldPrimary else Color.Gray
+                        color = if (selectedTab == 0) GoldPrimary else Color.Gray,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             )
@@ -323,7 +338,9 @@ fun AdminDashboardScreen(
                         text = "${s.tabBookings} (${allBookings.size})",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
-                        color = if (selectedTab == 1) GoldPrimary else Color.Gray
+                        color = if (selectedTab == 1) GoldPrimary else Color.Gray,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             )
@@ -335,7 +352,9 @@ fun AdminDashboardScreen(
                         text = "${s.tabGalleryMgmt} (${allGalleryItems.size})",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
-                        color = if (selectedTab == 2) GoldPrimary else Color.Gray
+                        color = if (selectedTab == 2) GoldPrimary else Color.Gray,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             )
@@ -347,7 +366,9 @@ fun AdminDashboardScreen(
                         text = "${s.tabBlogMgmt} (${allBlogPosts.size})",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
-                        color = if (selectedTab == 3) GoldPrimary else Color.Gray
+                        color = if (selectedTab == 3) GoldPrimary else Color.Gray,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             )
@@ -359,7 +380,9 @@ fun AdminDashboardScreen(
                         text = "📊 ${s.tabAnalytics}",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
-                        color = if (selectedTab == 4) GoldPrimary else Color.Gray
+                        color = if (selectedTab == 4) GoldPrimary else Color.Gray,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             )
@@ -375,7 +398,9 @@ fun AdminDashboardScreen(
                             "📣 Alerts (${allAnnouncements.size})",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
-                        color = if (selectedTab == 5) GoldPrimary else Color.Gray
+                        color = if (selectedTab == 5) GoldPrimary else Color.Gray,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             )
@@ -391,7 +416,9 @@ fun AdminDashboardScreen(
                             "✉️ Email Preview",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
-                        color = if (selectedTab == 6) GoldPrimary else Color.Gray
+                        color = if (selectedTab == 6) GoldPrimary else Color.Gray,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             )
@@ -407,7 +434,9 @@ fun AdminDashboardScreen(
                             "🎬 Creators (${allCreators.size}/${allCreatorCompanyBookings.size})",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
-                        color = if (selectedTab == 7) GoldPrimary else Color.Gray
+                        color = if (selectedTab == 7) GoldPrimary else Color.Gray,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             )
@@ -423,7 +452,9 @@ fun AdminDashboardScreen(
                             "📧 Email Relay (₹0)",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
-                        color = if (selectedTab == 8) GoldPrimary else Color.Gray
+                        color = if (selectedTab == 8) GoldPrimary else Color.Gray,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             )
@@ -542,7 +573,13 @@ fun AdminDashboardScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .horizontalScroll(rememberScrollState())
+                                .padding(end = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
                             StatusFilterChip(
                                 label = if (language == AppLanguage.HINDI) "सभी" else "All",
                                 count = allBlogPosts.size,
@@ -924,7 +961,7 @@ fun AdminLoginPage(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "RESTRICTED ACCESS",
+                                text = if (language == AppLanguage.HINDI) "प्रतिबंधित पहुंच" else "RESTRICTED ACCESS",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = GoldLight
@@ -938,7 +975,7 @@ fun AdminLoginPage(
                                 .padding(horizontal = 6.dp, vertical = 2.dp)
                         ) {
                             Text(
-                                text = "RBAC SECURED",
+                                text = if (language == AppLanguage.HINDI) "RBAC सुरक्षित" else "RBAC SECURED",
                                 color = GoldPrimary,
                                 fontSize = 8.5.sp,
                                 fontWeight = FontWeight.Bold
@@ -958,7 +995,11 @@ fun AdminLoginPage(
                     Spacer(modifier = Modifier.height(8.dp))
 
                     Text(
-                        text = "Authorized Admin: ${StudioContactDetails.ADMIN_EMAIL}",
+                        text = if (language == AppLanguage.HINDI) {
+                            "अधिकृत एडमिन: ${StudioContactDetails.ADMIN_EMAIL}"
+                        } else {
+                            "Authorized Admin: ${StudioContactDetails.ADMIN_EMAIL}"
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         color = GoldPrimary,
                         fontWeight = FontWeight.Bold
@@ -1000,7 +1041,7 @@ fun AdminLoginPage(
                     Spacer(modifier = Modifier.height(6.dp))
 
                     Text(
-                        text = "${s.adminCurrentAccountLabel}: ${currentUser?.email ?: "Unauthenticated"}",
+                        text = "${s.adminCurrentAccountLabel}: ${currentUser?.email ?: if (language == AppLanguage.HINDI) "लॉग-इन नहीं" else "Unauthenticated"}",
                         style = MaterialTheme.typography.bodySmall,
                         color = Color(0xFFC0C0C0)
                     )
@@ -1147,7 +1188,7 @@ fun AdminLoginPage(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "SECURITY PROTOCOL & AUDIT",
+                            text = if (language == AppLanguage.HINDI) "सुरक्षा प्रोटोकॉल व ऑडिट" else "SECURITY PROTOCOL & AUDIT",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = GoldLight
@@ -1222,7 +1263,11 @@ fun AdminGalleryCard(
                         color = GoldLight
                     )
                     Text(
-                        text = "Category: ${item.category} • Format: ${item.mediaType}",
+                        text = if (language == AppLanguage.HINDI) {
+                            "श्रेणी: ${item.category} • प्रारूप: ${item.mediaType}"
+                        } else {
+                            "Category: ${item.category} • Format: ${item.mediaType}"
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         color = Color(0xFFAAAAAA)
                     )
@@ -1241,7 +1286,12 @@ fun AdminGalleryCard(
                                 .background(Color(0xFFBF360C))
                                 .padding(horizontal = 6.dp, vertical = 2.dp)
                         ) {
-                            Text("DEMO", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                text = if (language == AppLanguage.HINDI) "डेमो" else "DEMO",
+                                color = Color.White,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold
+                            )
                         }
                     }
 
@@ -1268,7 +1318,11 @@ fun AdminGalleryCard(
                     ) {
                         Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(15.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Approve", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            text = if (language == AppLanguage.HINDI) "स्वीकार करें" else "Approve",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
 
@@ -1281,7 +1335,11 @@ fun AdminGalleryCard(
                     ) {
                         Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(15.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Reject", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            text = if (language == AppLanguage.HINDI) "अस्वीकार करें" else "Reject",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
 
@@ -1289,7 +1347,11 @@ fun AdminGalleryCard(
                     onClick = { onDelete(item.id) },
                     modifier = Modifier.testTag("gallery_delete_${item.id}")
                 ) {
-                    Icon(Icons.Default.Delete, contentDescription = "Delete", tint = MaterialTheme.colorScheme.error)
+                    Icon(
+                        Icons.Default.Delete,
+                        contentDescription = if (language == AppLanguage.HINDI) "हटाएं" else "Delete",
+                        tint = MaterialTheme.colorScheme.error
+                    )
                 }
             }
         }

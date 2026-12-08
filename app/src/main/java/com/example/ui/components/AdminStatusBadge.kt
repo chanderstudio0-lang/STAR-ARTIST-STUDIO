@@ -179,7 +179,9 @@ fun BookingStatusChip(
                 color = status.primaryColor,
                 fontSize = 11.5.sp,
                 fontWeight = FontWeight.Bold,
-                letterSpacing = 0.2.sp
+                letterSpacing = 0.2.sp,
+                maxLines = 1,
+                softWrap = false
             )
         }
     }
@@ -222,7 +224,9 @@ fun AdminStatusBadge(
             color = status.primaryColor,
             fontSize = 10.5.sp,
             fontWeight = FontWeight.ExtraBold,
-            letterSpacing = 0.4.sp
+            letterSpacing = 0.4.sp,
+            maxLines = 1,
+            softWrap = false
         )
     }
 }
@@ -282,7 +286,9 @@ fun StatusFilterChip(
                     if (indicatorColor != null) indicatorColor else GoldLight
                 } else {
                     Color.LightGray
-                }
+                },
+                maxLines = 1,
+                softWrap = false
             )
         }
     }

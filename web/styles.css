@@ -19,6 +19,16 @@
   --radius-md: 16px;
   --radius-lg: 24px;
   --shadow-gold: 0 12px 36px rgba(212, 175, 55, 0.14);
+  --font-size-xs: 0.7rem;
+  --font-size-sm: 0.74rem;
+  --font-size-body: 0.78rem;
+  --font-size-md: 0.86rem;
+  --font-size-lg: 1rem;
+  --font-size-section-title: clamp(1.18rem, 2.2vw, 1.6rem);
+  --font-size-hero-title: clamp(1.38rem, 2.8vw, 2.02rem);
+  --font-size-stat: 1.22rem;
+  --line-height-body: 1.52;
+  --line-height-heading: 1.22;
 }
 
 [data-theme="light"] {
@@ -55,7 +65,8 @@ body {
   background-color: var(--bg-canvas);
   color: var(--text-primary);
   font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  line-height: 1.55;
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
   padding-bottom: 116px;
 }
 
@@ -131,7 +142,7 @@ textarea {
   align-items: center;
   gap: 10px;
   min-width: 0;
-  flex: 1 1 auto;
+  flex: 1 1 160px;
 }
 
 .brand-logo {
@@ -148,6 +159,7 @@ textarea {
 
 .brand-text {
   min-width: 0;
+  flex: 1 1 auto;
   overflow: hidden;
 }
 
@@ -158,6 +170,8 @@ textarea {
   letter-spacing: 0.07em;
   color: var(--gold);
   white-space: nowrap;
+  word-break: keep-all;
+  overflow-wrap: normal;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -167,6 +181,8 @@ textarea {
   font-size: 0.72rem;
   color: var(--text-secondary);
   white-space: nowrap;
+  word-break: keep-all;
+  overflow-wrap: normal;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -320,6 +336,7 @@ textarea {
   border: none;
   background: linear-gradient(135deg, var(--gold-light), var(--gold));
   color: #161102;
+  font-size: var(--font-size-body);
   font-weight: 800;
   letter-spacing: 0.02em;
   cursor: pointer;
@@ -343,6 +360,7 @@ textarea {
   border: 1px solid var(--gold);
   background: transparent;
   color: var(--gold);
+  font-size: var(--font-size-body);
   font-weight: 700;
   cursor: pointer;
   display: inline-flex;
@@ -362,6 +380,7 @@ textarea {
   border: 1px solid rgba(229, 57, 53, 0.5);
   background: rgba(229, 57, 53, 0.14);
   color: #ff8a80;
+  font-size: var(--font-size-body);
   font-weight: 700;
   cursor: pointer;
 }
@@ -373,6 +392,7 @@ textarea {
   border: none;
   background: var(--whatsapp);
   color: #062814;
+  font-size: var(--font-size-body);
   font-weight: 800;
   display: inline-flex;
   align-items: center;
@@ -431,7 +451,7 @@ textarea {
   border: 1px solid var(--outline);
   background: var(--gold-container);
   color: var(--on-gold-container);
-  font-size: 0.74rem;
+  font-size: var(--font-size-xs);
   font-weight: 800;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -439,12 +459,14 @@ textarea {
 
 .section-header h2 {
   margin: 10px 0 6px;
-  font-size: clamp(1.5rem, 3vw, 2.15rem);
+  font-size: var(--font-size-section-title);
+  line-height: var(--line-height-heading);
   color: var(--gold);
 }
 
 .section-header p {
   margin: 0;
+  font-size: var(--font-size-body);
   color: var(--text-secondary);
   max-width: 720px;
 }
@@ -477,9 +499,14 @@ textarea {
 
 .hero-card h2 {
   margin: 0;
-  font-size: clamp(1.75rem, 3.6vw, 2.7rem);
-  line-height: 1.15;
+  font-size: var(--font-size-hero-title);
+  line-height: var(--line-height-heading);
   color: var(--text-primary);
+}
+
+.hero-card p {
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
 }
 
 .hero-cta-row {
@@ -509,6 +536,7 @@ textarea {
   padding: 18px;
   background: linear-gradient(transparent, rgba(0, 0, 0, 0.86));
   color: #f8f8f8;
+  font-size: var(--font-size-body);
   font-weight: 700;
 }
 
@@ -548,14 +576,19 @@ textarea {
   gap: 12px;
 }
 
+.studio-card h3 {
+  font-size: var(--font-size-lg);
+  line-height: var(--line-height-heading);
+}
+
 .stat-value {
-  font-size: 1.55rem;
+  font-size: var(--font-size-stat);
   font-weight: 800;
   color: var(--gold);
 }
 
 .stat-label {
-  font-size: 0.86rem;
+  font-size: var(--font-size-sm);
   color: var(--text-secondary);
 }
 
@@ -565,7 +598,7 @@ textarea {
   gap: 5px;
   padding: 4px 11px;
   border-radius: 999px;
-  font-size: 0.74rem;
+  font-size: var(--font-size-xs);
   font-weight: 700;
   letter-spacing: 0.02em;
   background: var(--gold-container);
@@ -969,29 +1002,39 @@ textarea:focus {
   border-radius: 10px;
   background: transparent;
   color: var(--text-secondary);
-  font-size: 0.68rem;
+  font-size: clamp(0.6rem, 1.85vw, 0.68rem);
   font-weight: 700;
   line-height: 1.12;
   display: flex;
   flex-direction: column;
+  flex-wrap: nowrap;
   align-items: center;
   justify-content: center;
   gap: 2px;
   cursor: pointer;
   min-width: 0;
+  white-space: nowrap;
+  word-break: keep-all;
+  overflow-wrap: normal;
   transition: color 0.18s ease, border-color 0.18s ease, background-color 0.18s ease;
 }
 
 .bottom-nav-btn > span:first-child {
   font-size: 0.92rem;
   line-height: 1;
+  flex-shrink: 0;
 }
 
 .bottom-nav-btn > span:last-child {
+  display: block;
+  width: 100%;
   max-width: 100%;
+  text-align: center;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  word-break: keep-all;
+  overflow-wrap: normal;
 }
 
 .bottom-nav-btn.active {
@@ -2703,8 +2746,8 @@ body.auth-checking .auth-checking-note {
 
 .testimonial-quote p {
   margin: 0;
-  font-size: 0.98rem;
-  line-height: 1.62;
+  font-size: var(--font-size-md);
+  line-height: var(--line-height-body);
   color: var(--text-primary);
 }
 
@@ -2723,7 +2766,7 @@ body.auth-checking .auth-checking-note {
   background: linear-gradient(135deg, var(--gold), var(--gold-dark));
   color: #141002;
   font-weight: 800;
-  font-size: 0.9rem;
+  font-size: var(--font-size-md);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -2739,17 +2782,17 @@ body.auth-checking .auth-checking-note {
 
 .testimonial-author-meta strong {
   color: var(--gold-light);
-  font-size: 0.95rem;
+  font-size: var(--font-size-md);
 }
 
 .testimonial-author-meta span {
   color: var(--text-secondary);
-  font-size: 0.82rem;
+  font-size: var(--font-size-body);
 }
 
 .testimonial-author-meta small {
   color: var(--text-muted);
-  font-size: 0.76rem;
+  font-size: var(--font-size-sm);
 }
 
 .testimonial-controls {
@@ -3964,7 +4007,7 @@ body.auth-checking .auth-checking-note {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px 12px;
   flex-wrap: wrap;
   padding: 12px 16px;
   margin-bottom: 16px;
@@ -3975,21 +4018,52 @@ body.auth-checking .auth-checking-note {
 .admin-verified-meta {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px 10px;
   flex-wrap: wrap;
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.admin-verified-meta strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .admin-verified-pill {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
   padding: 4px 10px;
   border-radius: 999px;
   font-size: 0.72rem;
   font-weight: 800;
   letter-spacing: 0.06em;
   text-transform: uppercase;
+  white-space: nowrap;
+  word-break: keep-all;
+  overflow-wrap: normal;
   background: var(--gold);
   color: #161102;
+}
+
+#view-admin .eyebrow {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  max-width: 100%;
+  white-space: nowrap;
+  word-break: keep-all;
+  overflow-wrap: normal;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#view-admin .filter-bar .chip-btn {
+  flex-shrink: 0;
+  white-space: nowrap;
+  word-break: keep-all;
+  overflow-wrap: normal;
 }
 
 .auth-admin-hint {
@@ -4019,8 +4093,13 @@ body.auth-checking .auth-checking-note {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px 12px;
   flex-wrap: wrap;
+}
+
+.model-growth-header > div:first-child {
+  flex: 1 1 220px;
+  min-width: 0;
 }
 
 .model-growth-title {
@@ -4038,7 +4117,15 @@ body.auth-checking .auth-checking-note {
 .model-growth-controls {
   display: inline-flex;
   align-items: center;
+  flex-wrap: nowrap;
+  flex-shrink: 0;
   gap: 6px;
+}
+
+.model-growth-controls .chip-btn {
+  white-space: nowrap;
+  word-break: keep-all;
+  overflow-wrap: normal;
 }
 
 .model-growth-kpis {
@@ -12695,7 +12782,7 @@ body.auth-gate-active .public-info-signed-in-only {
   align-items: center;
   padding: 4px 10px;
   border-radius: 999px;
-  font-size: 0.72rem;
+  font-size: var(--font-size-xs);
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -12706,21 +12793,21 @@ body.auth-gate-active .public-info-signed-in-only {
 
 .ent-card-title {
   margin: 2px 0 0;
-  font-size: 1.18rem;
+  font-size: var(--font-size-lg);
   font-weight: 800;
   color: var(--text-primary);
 }
 
 .ent-card-desc {
   margin: 0;
-  font-size: 0.88rem;
-  line-height: 1.55;
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
   color: var(--text-secondary);
   flex: 1;
 }
 
 .ent-card-meta {
-  font-size: 0.78rem;
+  font-size: var(--font-size-sm);
   font-weight: 600;
   color: var(--gold);
   padding-top: 8px;
@@ -13412,9 +13499,10 @@ body.auth-gate-active .public-info-signed-in-only {
   background: rgba(12, 12, 12, 0.84);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
-  color: var(--text-primary);
+  color: var(--text-primary, #f8f8f8);
   font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  line-height: 1.55;
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
 }
 
 #bookingStatusInfoModal .bst-info-modal-card,
@@ -13432,12 +13520,12 @@ body.auth-gate-active .public-info-signed-in-only {
   border: 1px solid var(--gold);
   background:
     radial-gradient(circle at top right, rgba(212, 175, 55, 0.14), transparent 58%),
-    var(--bg-card);
-  color: var(--text-primary);
+    var(--bg-card, #1c1c1e);
+  color: var(--text-primary, #f8f8f8);
   box-shadow:
+    var(--shadow-gold),
     0 24px 60px rgba(0, 0, 0, 0.82),
-    inset 0 1px 0 rgba(246, 231, 157, 0.18),
-    var(--shadow-gold);
+    inset 0 1px 0 rgba(246, 231, 157, 0.18);
 }
 
 #bookingStatusInfoModal .bst-info-modal-head,
@@ -13451,7 +13539,7 @@ body.auth-gate-active .public-info-signed-in-only {
   border-color: rgba(212, 175, 55, 0.48);
   background: var(--gold-container);
   color: var(--on-gold-container);
-  font-size: 0.74rem;
+  font-size: var(--font-size-xs);
   font-weight: 800;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -13460,21 +13548,22 @@ body.auth-gate-active .public-info-signed-in-only {
 #bookingStatusInfoModal .bst-info-modal-title,
 .bst-info-modal-title {
   margin: 8px 0 0;
-  font-size: 1.25rem;
+  font-size: var(--font-size-lg);
   font-weight: 800;
-  line-height: 1.24;
+  line-height: var(--line-height-heading);
   letter-spacing: 0.015em;
-  color: var(--gold);
+  color: var(--gold, #d4af37);
 }
 
 #bookingStatusInfoModal .bst-info-modal-close-btn,
 .bst-info-modal-close-btn {
   min-width: 44px;
   min-height: 44px;
-  border-radius: 12px;
+  border-radius: var(--radius-sm);
   border: 1px solid var(--outline);
-  background: var(--bg-elevated);
-  color: var(--text-primary);
+  background: var(--bg-elevated, #252528);
+  color: var(--text-primary, #f8f8f8);
+  font-size: var(--font-size-md);
   font-weight: 700;
   transition: border-color 0.18s ease, background-color 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
 }
@@ -13493,8 +13582,8 @@ body.auth-gate-active .public-info-signed-in-only {
 #bookingStatusInfoModal .bst-info-modal-sub,
 .bst-info-modal-sub {
   margin: 0;
-  font-size: 0.88rem;
-  line-height: 1.55;
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
   color: var(--text-secondary);
 }
 
@@ -13514,7 +13603,7 @@ body.auth-gate-active .public-info-signed-in-only {
   gap: 8px;
   padding: 12px 15px;
   border-radius: var(--radius-md);
-  background: linear-gradient(135deg, rgba(212, 175, 55, 0.12) 0%, var(--bg-elevated) 100%);
+  background: linear-gradient(135deg, rgba(212, 175, 55, 0.12) 0%, var(--bg-elevated, #252528) 100%);
   border: 1px solid rgba(212, 175, 55, 0.36);
   box-shadow: inset 0 1px 0 rgba(246, 231, 157, 0.12);
 }
@@ -13523,10 +13612,10 @@ body.auth-gate-active .public-info-signed-in-only {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  font-size: 0.78rem;
+  font-size: var(--font-size-sm);
   font-weight: 700;
   letter-spacing: 0.02em;
-  color: var(--text-primary);
+  color: var(--text-primary, #f8f8f8);
 }
 
 .bst-info-lifecycle-num {
@@ -13536,7 +13625,7 @@ body.auth-gate-active .public-info-signed-in-only {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 0.72rem;
+  font-size: var(--font-size-xs);
   font-weight: 800;
   background: var(--gold-container);
   border: 1px solid rgba(212, 175, 55, 0.45);
@@ -13563,7 +13652,7 @@ body.auth-gate-active .public-info-signed-in-only {
 
 .bst-info-lifecycle-arrow {
   color: var(--gold);
-  font-size: 0.86rem;
+  font-size: var(--font-size-md);
   font-weight: 800;
   opacity: 0.9;
 }
@@ -13577,8 +13666,8 @@ body.auth-gate-active .public-info-signed-in-only {
   border-radius: var(--radius-md);
   border: 1px solid var(--outline);
   border-left-width: 3px;
-  background: var(--bg-elevated);
-  color: var(--text-primary);
+  background: var(--bg-elevated, #252528);
+  color: var(--text-primary, #f8f8f8);
   box-shadow: inset 0 1px 0 rgba(212, 175, 55, 0.07);
   transition: border-color 0.18s ease, box-shadow 0.18s ease, transform 0.16s ease;
 }
@@ -13592,19 +13681,19 @@ body.auth-gate-active .public-info-signed-in-only {
 #bookingStatusInfoModal .bst-info-status-card.is-confirmed,
 .bst-info-status-card.is-confirmed {
   border-left-color: var(--success);
-  background: linear-gradient(135deg, rgba(76, 175, 80, 0.12) 0%, var(--bg-elevated) 72%);
+  background: linear-gradient(135deg, rgba(76, 175, 80, 0.12) 0%, var(--bg-elevated, #252528) 72%);
 }
 
 #bookingStatusInfoModal .bst-info-status-card.is-pending,
 .bst-info-status-card.is-pending {
   border-left-color: #f59e0b;
-  background: linear-gradient(135deg, rgba(245, 158, 11, 0.13) 0%, var(--bg-elevated) 72%);
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.13) 0%, var(--bg-elevated, #252528) 72%);
 }
 
 #bookingStatusInfoModal .bst-info-status-card.is-completed,
 .bst-info-status-card.is-completed {
   border-left-color: var(--gold);
-  background: linear-gradient(135deg, rgba(212, 175, 55, 0.16) 0%, var(--bg-elevated) 72%);
+  background: linear-gradient(135deg, rgba(212, 175, 55, 0.16) 0%, var(--bg-elevated, #252528) 72%);
 }
 
 #bookingStatusInfoModal .bst-info-status-head,
@@ -13618,16 +13707,16 @@ body.auth-gate-active .public-info-signed-in-only {
 #bookingStatusInfoModal .bst-info-status-desc,
 .bst-info-status-desc {
   margin: 0;
-  font-size: 0.86rem;
-  line-height: 1.52;
-  color: var(--text-primary);
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
+  color: var(--text-primary, #f8f8f8);
 }
 
 #bookingStatusInfoModal .bst-info-status-next,
 .bst-info-status-next {
   margin: 0;
-  font-size: 0.78rem;
-  line-height: 1.45;
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-body);
   color: var(--text-secondary);
 }
 
@@ -13655,6 +13744,7 @@ body.auth-gate-active .public-info-signed-in-only {
   border: none;
   background: linear-gradient(135deg, var(--gold-light), var(--gold));
   color: #161102;
+  font-size: var(--font-size-sm);
   font-weight: 800;
   letter-spacing: 0.02em;
   box-shadow: var(--shadow-gold);

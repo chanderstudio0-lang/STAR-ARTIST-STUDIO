@@ -1099,7 +1099,7 @@ fun HomeScreen(
                     Spacer(modifier = Modifier.height(8.dp))
 
                     // Visual Map Representation Card (Clickable to open device map app)
-                    StudioAddressMapCard(language = language)
+                    StudioAddressMapCard(language = language, compact = true)
 
                     Spacer(modifier = Modifier.height(10.dp))
 
@@ -1332,6 +1332,7 @@ fun HomeScreen(
             StudioReviewsShowcaseCard(
                 reviews = studioReviews,
                 language = language,
+                compact = true,
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp)
             )
         }
@@ -1382,7 +1383,7 @@ fun HomeScreen(
             HomeTestimonialCarousel(
                 reviews = studioReviews,
                 language = language,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp)
             )
         }
 
@@ -1394,7 +1395,7 @@ fun HomeScreen(
             HomeConnectSection(
                 language = language,
                 onOpenUrl = { url -> StudioContactDetails.openExternalUrl(context, url) },
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp)
             )
         }
     }

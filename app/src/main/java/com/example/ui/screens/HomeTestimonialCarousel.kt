@@ -291,17 +291,17 @@ fun HomeTestimonialCarousel(
         modifier = modifier
             .fillMaxWidth()
             .testTag("home_testimonial_carousel"),
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = Color.Transparent),
         border = BorderStroke(1.dp, GoldPrimary.copy(alpha = if (isLight) 0.45f else 0.32f)),
-        elevation = CardDefaults.cardElevation(defaultElevation = if (isLight) 3.dp else 6.dp)
+        elevation = CardDefaults.cardElevation(defaultElevation = if (isLight) 2.dp else 4.dp)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(outerBrush)
-                .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             // Header row: eyebrow + title + 5.0 Verified badge
             Row(
@@ -311,18 +311,20 @@ fun HomeTestimonialCarousel(
             ) {
                 Column(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Text(
                         text = if (isHindi) "क्लाइंट और मॉडल अनुभव" else "CLIENT & MODEL STORIES",
                         style = MaterialTheme.typography.labelSmall,
+                        fontSize = 9.5.sp,
                         color = GoldPrimary,
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.2.sp
+                        letterSpacing = 1.sp
                     )
                     Text(
                         text = if (isHindi) "क्लाइंट और मॉडल का भरोसा" else "Trusted by Clients & Models",
                         style = MaterialTheme.typography.titleMedium,
+                        fontSize = 14.sp,
                         color = TextPrimary,
                         fontWeight = FontWeight.ExtraBold
                     )
@@ -333,12 +335,13 @@ fun HomeTestimonialCarousel(
                             "Verified feedback from past studio clients and 18+ roster models."
                         },
                         style = MaterialTheme.typography.bodySmall,
+                        fontSize = 11.sp,
                         color = TextSecondary,
-                        lineHeight = 18.sp
+                        lineHeight = 15.5.sp
                     )
                 }
 
-                Spacer(modifier = Modifier.width(10.dp))
+                Spacer(modifier = Modifier.width(8.dp))
 
                 Surface(
                     shape = RoundedCornerShape(999.dp),
@@ -346,7 +349,7 @@ fun HomeTestimonialCarousel(
                     border = BorderStroke(1.dp, GoldPrimary.copy(alpha = 0.45f))
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
@@ -354,11 +357,12 @@ fun HomeTestimonialCarousel(
                             imageVector = Icons.Filled.Verified,
                             contentDescription = if (isHindi) "सत्यापित स्टूडियो" else "Verified Studio",
                             tint = GoldPrimary,
-                            modifier = Modifier.size(15.dp)
+                            modifier = Modifier.size(13.dp)
                         )
                         Text(
                             text = if (isHindi) "5.0 सत्यापित" else "5.0 Verified",
                             style = MaterialTheme.typography.labelSmall,
+                            fontSize = 10.sp,
                             color = OnGoldContainer,
                             fontWeight = FontWeight.Bold
                         )
@@ -407,7 +411,7 @@ fun HomeTestimonialCarousel(
                             activeIndex = getNextTestimonialIndex(safeIndex, testimonials.size, -1)
                         },
                         modifier = Modifier
-                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .size(40.dp)
                             .clip(CircleShape)
                             .background(StudioElevatedSurface)
                             .border(1.dp, StudioOutline, CircleShape)
@@ -416,7 +420,8 @@ fun HomeTestimonialCarousel(
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
                             contentDescription = if (isHindi) "पिछला अनुभव" else "Previous testimonial",
-                            tint = GoldPrimary
+                            tint = GoldPrimary,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
 
@@ -426,7 +431,7 @@ fun HomeTestimonialCarousel(
                             activeIndex = getNextTestimonialIndex(safeIndex, testimonials.size, 1)
                         },
                         modifier = Modifier
-                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .size(40.dp)
                             .clip(CircleShape)
                             .background(StudioElevatedSurface)
                             .border(1.dp, StudioOutline, CircleShape)
@@ -435,7 +440,8 @@ fun HomeTestimonialCarousel(
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                             contentDescription = if (isHindi) "अगला अनुभव" else "Next testimonial",
-                            tint = GoldPrimary
+                            tint = GoldPrimary,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 }
@@ -459,7 +465,7 @@ fun HomeTestimonialCarousel(
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
-                                    .defaultMinSize(minWidth = 24.dp, minHeight = 48.dp)
+                                    .defaultMinSize(minWidth = 22.dp, minHeight = 36.dp)
                                     .clickable(
                                         role = Role.Tab,
                                         onClickLabel = dotLabel
@@ -472,8 +478,8 @@ fun HomeTestimonialCarousel(
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .height(8.dp)
-                                        .width(if (isSelected) 22.dp else 8.dp)
+                                        .height(6.dp)
+                                        .width(if (isSelected) 18.dp else 6.dp)
                                         .clip(RoundedCornerShape(999.dp))
                                         .background(
                                             if (isSelected) GoldPrimary
@@ -487,6 +493,7 @@ fun HomeTestimonialCarousel(
                     Text(
                         text = "${safeIndex + 1} / ${testimonials.size}",
                         style = MaterialTheme.typography.labelSmall,
+                        fontSize = 10.sp,
                         color = TextSecondary,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.testTag("testimonial_counter")
@@ -497,7 +504,7 @@ fun HomeTestimonialCarousel(
                 IconButton(
                     onClick = { isAutoPlay = !isAutoPlay },
                     modifier = Modifier
-                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .size(40.dp)
                         .clip(CircleShape)
                         .background(
                             if (isAutoPlay) GoldContainer.copy(alpha = 0.7f) else StudioElevatedSurface
@@ -516,7 +523,8 @@ fun HomeTestimonialCarousel(
                         } else {
                             if (isHindi) "ऑटो-प्ले शुरू करें" else "Play testimonial autoplay"
                         },
-                        tint = if (isAutoPlay) GoldPrimary else TextSecondary
+                        tint = if (isAutoPlay) GoldPrimary else TextSecondary,
+                        modifier = Modifier.size(19.dp)
                     )
                 }
             }
@@ -553,7 +561,7 @@ private fun TestimonialSlideCard(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("testimonial_active_card"),
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(14.dp),
         color = Color.Transparent,
         border = BorderStroke(1.dp, StudioOutline.copy(alpha = 0.85f))
     ) {
@@ -561,8 +569,8 @@ private fun TestimonialSlideCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(slideBrush)
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             // Stars + Role Category Pill
             Row(
@@ -586,7 +594,7 @@ private fun TestimonialSlideCard(
                             } else {
                                 StudioOutline
                             },
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(14.dp)
                         )
                     }
                 }
@@ -603,10 +611,11 @@ private fun TestimonialSlideCard(
                     Text(
                         text = categoryLabel,
                         style = MaterialTheme.typography.labelSmall,
+                        fontSize = 9.5.sp,
                         color = badgeTextColor,
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.6.sp,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        letterSpacing = 0.5.sp,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                     )
                 }
             }
@@ -614,21 +623,22 @@ private fun TestimonialSlideCard(
             // Quote block with editorial quotation icon
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.Top
             ) {
                 Icon(
                     imageVector = Icons.Filled.FormatQuote,
                     contentDescription = null,
                     tint = GoldPrimary.copy(alpha = 0.65f),
-                    modifier = Modifier.size(24.dp)
+                    modifier = Modifier.size(19.dp)
                 )
                 Text(
                     text = "“${testimonial.quote}”",
                     style = MaterialTheme.typography.bodyMedium,
+                    fontSize = 12.sp,
                     color = TextPrimary,
                     fontStyle = FontStyle.Italic,
-                    lineHeight = 22.sp,
+                    lineHeight = 17.sp,
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -637,11 +647,11 @@ private fun TestimonialSlideCard(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Box(
                     modifier = Modifier
-                        .size(44.dp)
+                        .size(36.dp)
                         .clip(CircleShape)
                         .background(
                             Brush.linearGradient(
@@ -654,6 +664,7 @@ private fun TestimonialSlideCard(
                     Text(
                         text = initialsFor(testimonial.name),
                         style = MaterialTheme.typography.labelLarge,
+                        fontSize = 12.sp,
                         color = if (isLight) Color.White else Color(0xFF141100),
                         fontWeight = FontWeight.ExtraBold
                     )
@@ -661,11 +672,12 @@ private fun TestimonialSlideCard(
 
                 Column(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                    verticalArrangement = Arrangement.spacedBy(1.dp)
                 ) {
                     Text(
                         text = testimonial.name,
                         style = MaterialTheme.typography.titleSmall,
+                        fontSize = 12.5.sp,
                         color = TextPrimary,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
@@ -674,6 +686,7 @@ private fun TestimonialSlideCard(
                     Text(
                         text = "${testimonial.roleLabel} • ${testimonial.location}",
                         style = MaterialTheme.typography.bodySmall,
+                        fontSize = 10.5.sp,
                         color = TextSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -681,6 +694,7 @@ private fun TestimonialSlideCard(
                     Text(
                         text = testimonial.serviceName,
                         style = MaterialTheme.typography.labelSmall,
+                        fontSize = 10.sp,
                         color = GoldPrimary,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,

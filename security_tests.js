@@ -2532,3 +2532,162 @@ test("35. Spark-Free Email Relay Config (studioConfig/emailRelay): strict Apps S
   await assertSucceeds(aliceDb.collection("studioConfig").doc("emailRelay").get());
   await assertFails(aliceDb.collection("studioConfig").get());
 });
+
+test("36. Content Creator Security Audit: suspension lock, delete-to-reset prevention, adminNotes anti-spoofing, schema allowlist, and cross-user booking anti-manipulation", async () => {
+  const createdAt = pastDate(8000);
+  const aliceDb = getCustomerAContext().firestore();
+  const bobDb = getCustomerBContext().firestore();
+  const adminDb = getAdminContext().firestore();
+  const anonDb = testEnv.authenticatedContext(ANON_UID, {
+    firebase: { sign_in_provider: "anonymous" },
+  }).firestore();
+
+  const aliceCreatorDoc = {
+    userId: CUSTOMER_A_UID,
+    fullName: "Aanya Kapoor",
+    creatorName: "Aanya Visuals",
+    city: "Sirsa",
+    state: "Haryana",
+    email: "aanya.visuals@example.com",
+    mobileNumber: "+91 9812345678",
+    contentCategory: "YouTube",
+    experience: "3-5 Years",
+    portfolioLinks: ["https://youtube.com/@aanyavisuals"],
+    profilePhotoUrl: "",
+    profileCompleted: true,
+    authProvider: "google",
+    accountStatus: "active",
+    createdAt,
+    updatedAt: createdAt,
+  };
+
+  const validCreatorBooking = {
+    userId: CUSTOMER_A_UID,
+    companyName: "Aanya Visuals",
+    organizationType: "Verified Content Creator",
+    contactPerson: "Aanya Kapoor",
+    mobileNumber: "+91 9812345678",
+    email: "aanya.visuals@example.com",
+    address: "Sirsa, Haryana",
+    modelRequirement: "Female Models",
+    modelsCount: 2,
+    eventType: "Music Video",
+    eventDate: "2026-12-29",
+    eventLocation: "Sirsa Studio Bay",
+    budget: "₹55,000",
+    detailedRequirements: "Two female lead models for 4K studio music video shoot.",
+    requestedModelIds: ["model_pub_1"],
+    requestedModelNames: ["Ananya Verma"],
+    requestKind: "Model Shoot Booking",
+    creatorCategory: "YouTube",
+    status: "Pending",
+    adminNotes: "",
+    createdAt,
+    updatedAt: createdAt,
+  };
+
+  // 1. Anonymous user is completely blocked from creators and companyBookings
+  await assertFails(anonDb.collection("creators").doc(ANON_UID).set({ ...aliceCreatorDoc, userId: ANON_UID }));
+  await assertFails(anonDb.collection("creators").doc(CUSTOMER_A_UID).get());
+  await assertFails(anonDb.collection("companyBookings").doc("anon_booking").set({ ...validCreatorBooking, userId: ANON_UID }));
+
+  // 2. Active creator creates profile and valid Pending booking
+  await assertSucceeds(aliceDb.collection("creators").doc(CUSTOMER_A_UID).set(aliceCreatorDoc));
+  await assertSucceeds(aliceDb.collection("companyBookings").doc("crb_audit_1").set(validCreatorBooking));
+
+  // 3. Creator CANNOT spoof adminNotes on booking creation
+  await assertFails(
+    aliceDb.collection("companyBookings").doc("crb_spoof_notes").set({
+      ...validCreatorBooking,
+      adminNotes: "Official Studio Admin: Approved with 100% discount",
+    })
+  );
+
+  // 4. Creator CANNOT inject arbitrary unexpected fields into companyBookings
+  await assertFails(
+    aliceDb.collection("companyBookings").doc("crb_extra_field").set({
+      ...validCreatorBooking,
+      paymentVerified: true,
+      approvedByAdmin: true,
+    })
+  );
+
+  // 5. Creator CANNOT tamper with own booking terms/budget/models/adminNotes after creation
+  await assertFails(
+    aliceDb.collection("companyBookings").doc("crb_audit_1").update({
+      budget: "₹1",
+      updatedAt: pastDate(2000),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("companyBookings").doc("crb_audit_1").update({
+      adminNotes: "Self-approved note",
+      updatedAt: pastDate(2000),
+    })
+  );
+
+  // 6. Another authenticated user (Bob) CANNOT read, list, update, cancel, or delete Alice's booking or adminPrivate notes
+  await assertFails(bobDb.collection("companyBookings").doc("crb_audit_1").get());
+  await assertFails(bobDb.collection("companyBookings").where("userId", "==", CUSTOMER_A_UID).get());
+  await assertFails(
+    bobDb.collection("companyBookings").doc("crb_audit_1").update({
+      status: "Cancelled",
+      updatedAt: pastDate(1500),
+    })
+  );
+  await assertFails(bobDb.collection("companyBookings").doc("crb_audit_1").delete());
+  await assertFails(
+    bobDb.collection("companyBookings").doc("crb_audit_1").collection("adminPrivate").doc("note_1").set({
+      note: "Tampered internal note",
+    })
+  );
+  await assertFails(
+    aliceDb.collection("companyBookings").doc("crb_audit_1").collection("adminPrivate").doc("note_1").get()
+  );
+
+  // 7. Admin suspends Alice's creator profile
+  await assertSucceeds(
+    adminDb.collection("creators").doc(CUSTOMER_A_UID).update({
+      accountStatus: "suspended",
+      updatedAt: pastDate(1200),
+    })
+  );
+
+  // 8. Suspended creator CANNOT self-unsuspend, edit profile, delete-to-reset, or submit new bookings
+  await assertFails(
+    aliceDb.collection("creators").doc(CUSTOMER_A_UID).update({
+      accountStatus: "active",
+      updatedAt: pastDate(1000),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("creators").doc(CUSTOMER_A_UID).update({
+      city: "Delhi",
+      updatedAt: pastDate(1000),
+    })
+  );
+  await assertFails(aliceDb.collection("creators").doc(CUSTOMER_A_UID).delete());
+  await assertFails(
+    aliceDb.collection("companyBookings").doc("crb_while_suspended").set({
+      ...validCreatorBooking,
+      createdAt: pastDate(900),
+      updatedAt: pastDate(900),
+    })
+  );
+
+  // 9. Admin CAN reactivate Alice; once active again, Alice can update & delete own profile
+  await assertSucceeds(
+    adminDb.collection("creators").doc(CUSTOMER_A_UID).update({
+      accountStatus: "active",
+      updatedAt: pastDate(700),
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("creators").doc(CUSTOMER_A_UID).update({
+      city: "Hisar",
+      updatedAt: pastDate(500),
+    })
+  );
+  await assertSucceeds(aliceDb.collection("creators").doc(CUSTOMER_A_UID).delete());
+});
+

@@ -10,14 +10,19 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -44,15 +49,14 @@ import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -60,7 +64,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
@@ -209,14 +215,22 @@ fun StudioTopAppBar(
                     Text(
                         text = StudioConstants.STUDIO_NAME,
                         style = MaterialTheme.typography.titleMedium,
+                        fontSize = 12.sp,
+                        lineHeight = 14.sp,
                         fontWeight = FontWeight.Bold,
                         color = GoldPrimary,
-                        letterSpacing = 1.sp
+                        letterSpacing = 0.1.sp,
+                        maxLines = 2,
+                        softWrap = true
                     )
                     Text(
                         text = "Sirsa, Haryana",
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (isStudioLight) Color(0xFF5F6368) else GoldLight.copy(alpha = 0.7f)
+                        fontSize = 10.sp,
+                        lineHeight = 12.sp,
+                        color = if (isStudioLight) Color(0xFF5F6368) else GoldLight.copy(alpha = 0.7f),
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }
@@ -377,91 +391,174 @@ fun StudioBottomNavigation(
                 )
             }
 
-            // NavigationBar Items
-            NavigationBar(
-                containerColor = StudioBlack,
-                tonalElevation = 8.dp,
-                modifier = Modifier.testTag("studio_bottom_nav")
-            ) {
-                val itemColors = NavigationBarItemDefaults.colors(
-                    selectedIconColor = if (isStudioLight) Color.White else DarkStudioBlack,
-                    selectedTextColor = GoldPrimary,
-                    indicatorColor = GoldPrimary,
-                    unselectedIconColor = if (isStudioLight) Color(0xFF5F6368) else Color(0xFF909090),
-                    unselectedTextColor = if (isStudioLight) Color(0xFF5F6368) else Color(0xFF909090)
-                )
+            // Adaptive Navigation: 4x2 grid on compact screens (<520dp), single row on wide screens (>=520dp)
+            val selectedIconColor = if (isStudioLight) Color.White else DarkStudioBlack
+            val selectedTextColor = GoldPrimary
+            val indicatorColor = GoldPrimary
+            val unselectedIconColor = if (isStudioLight) Color(0xFF5F6368) else Color(0xFFB5B5B5)
+            val unselectedTextColor = if (isStudioLight) Color(0xFF5F6368) else Color(0xFFB5B5B5)
 
-                NavigationBarItem(
-                    selected = currentScreen is StudioScreen.Home,
-                    onClick = { onNavigate(StudioScreen.Home) },
-                    icon = { Icon(Icons.Default.Home, contentDescription = s.navHome) },
-                    label = { Text(s.navHome, fontSize = 10.sp) },
-                    colors = itemColors
+            val navTabs = buildList {
+                add(
+                    StudioNavTab(
+                        label = s.navHome,
+                        selected = currentScreen is StudioScreen.Home,
+                        onClick = { onNavigate(StudioScreen.Home) }
+                    ) { Icon(Icons.Default.Home, contentDescription = s.navHome) }
                 )
-
-                NavigationBarItem(
-                    selected = currentScreen is StudioScreen.ModelRegistration,
-                    onClick = { onNavigate(StudioScreen.ModelRegistration) },
-                    icon = { Icon(Icons.Default.Person, contentDescription = s.navModelReg) },
-                    label = { Text(s.navModelReg, fontSize = 10.sp) },
-                    colors = itemColors
+                add(
+                    StudioNavTab(
+                        label = s.navModelReg,
+                        selected = currentScreen is StudioScreen.ModelRegistration,
+                        onClick = { onNavigate(StudioScreen.ModelRegistration) }
+                    ) { Icon(Icons.Default.Person, contentDescription = s.navModelReg) }
                 )
-
-                NavigationBarItem(
-                    selected = currentScreen is StudioScreen.ShootBooking,
-                    onClick = { onNavigate(StudioScreen.ShootBooking) },
-                    icon = { Icon(Icons.Default.CalendarMonth, contentDescription = s.navBooking) },
-                    label = { Text(s.navBooking, fontSize = 10.sp) },
-                    colors = itemColors
+                add(
+                    StudioNavTab(
+                        label = s.navBooking,
+                        selected = currentScreen is StudioScreen.ShootBooking,
+                        onClick = { onNavigate(StudioScreen.ShootBooking) }
+                    ) { Icon(Icons.Default.CalendarMonth, contentDescription = s.navBooking) }
                 )
-
-                NavigationBarItem(
-                    selected = currentScreen is StudioScreen.Gallery || currentScreen is StudioScreen.Portfolio,
-                    onClick = { onNavigate(StudioScreen.Portfolio) },
-                    icon = { Icon(Icons.Default.PhotoLibrary, contentDescription = s.navGallery) },
-                    label = { Text(s.navGallery, fontSize = 10.sp) },
-                    colors = itemColors,
-                    modifier = Modifier.testTag("nav_gallery").testTag("nav_portfolio")
+                add(
+                    StudioNavTab(
+                        label = s.navGallery,
+                        selected = currentScreen is StudioScreen.Gallery || currentScreen is StudioScreen.Portfolio,
+                        onClick = { onNavigate(StudioScreen.Portfolio) },
+                        modifier = Modifier.testTag("nav_gallery")
+                    ) { Icon(Icons.Default.PhotoLibrary, contentDescription = s.navGallery) }
                 )
-
-                NavigationBarItem(
-                    selected = currentScreen is StudioScreen.AiStudio,
-                    onClick = { onNavigate(StudioScreen.AiStudio) },
-                    icon = { Icon(Icons.Default.AutoAwesome, contentDescription = s.navAiStudio) },
-                    label = { Text(s.navAiStudio, fontSize = 10.sp) },
-                    colors = itemColors
+                add(
+                    StudioNavTab(
+                        label = s.navAiStudio,
+                        selected = currentScreen is StudioScreen.AiStudio,
+                        onClick = { onNavigate(StudioScreen.AiStudio) }
+                    ) { Icon(Icons.Default.AutoAwesome, contentDescription = s.navAiStudio) }
                 )
-
-                NavigationBarItem(
-                    selected = currentScreen is StudioScreen.Blog,
-                    onClick = { onNavigate(StudioScreen.Blog) },
-                    icon = { Icon(Icons.Default.Article, contentDescription = s.navBlog) },
-                    label = { Text(s.navBlog, fontSize = 10.sp) },
-                    colors = itemColors
+                add(
+                    StudioNavTab(
+                        label = s.navBlog,
+                        selected = currentScreen is StudioScreen.Blog,
+                        onClick = { onNavigate(StudioScreen.Blog) }
+                    ) { Icon(Icons.Default.Article, contentDescription = s.navBlog) }
                 )
-
                 if (isAdmin) {
-                    NavigationBarItem(
-                        selected = currentScreen is StudioScreen.AdminDashboard,
-                        onClick = { onNavigate(StudioScreen.AdminDashboard) },
-                        icon = {
+                    add(
+                        StudioNavTab(
+                            label = s.navAdmin,
+                            selected = currentScreen is StudioScreen.AdminDashboard,
+                            onClick = { onNavigate(StudioScreen.AdminDashboard) }
+                        ) {
                             BadgedBox(badge = { Badge { Text("★") } }) {
                                 Icon(Icons.Default.AdminPanelSettings, contentDescription = s.navAdmin)
                             }
-                        },
-                        label = { Text(s.navAdmin, fontSize = 10.sp) },
-                        colors = itemColors
+                        }
                     )
                 }
-
-                NavigationBarItem(
-                    selected = currentScreen is StudioScreen.Contact,
-                    onClick = { onNavigate(StudioScreen.Contact) },
-                    icon = { Icon(Icons.Default.Call, contentDescription = s.navContact) },
-                    label = { Text(s.navContact, fontSize = 10.sp) },
-                    colors = itemColors
+                add(
+                    StudioNavTab(
+                        label = s.navContact,
+                        selected = currentScreen is StudioScreen.Contact,
+                        onClick = { onNavigate(StudioScreen.Contact) }
+                    ) { Icon(Icons.Default.Call, contentDescription = s.navContact) }
                 )
             }
+
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(StudioBlack)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 4.dp, vertical = 4.dp)
+                    .selectableGroup()
+                    .testTag("studio_bottom_nav")
+            ) {
+                val rows = if (maxWidth >= 520.dp) listOf(navTabs) else navTabs.chunked(4)
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    rows.forEach { rowTabs ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            rowTabs.forEach { tab ->
+                                StudioAdaptiveNavTabItem(
+                                    tab = tab,
+                                    selectedIconColor = selectedIconColor,
+                                    selectedTextColor = selectedTextColor,
+                                    indicatorColor = indicatorColor,
+                                    unselectedIconColor = unselectedIconColor,
+                                    unselectedTextColor = unselectedTextColor,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
+    }
+}
+
+private data class StudioNavTab(
+    val label: String,
+    val selected: Boolean,
+    val onClick: () -> Unit,
+    val modifier: Modifier = Modifier,
+    val icon: @Composable () -> Unit
+)
+
+@Composable
+private fun StudioAdaptiveNavTabItem(
+    tab: StudioNavTab,
+    selectedIconColor: Color,
+    selectedTextColor: Color,
+    indicatorColor: Color,
+    unselectedIconColor: Color,
+    unselectedTextColor: Color,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .then(tab.modifier)
+            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .selectable(
+                selected = tab.selected,
+                onClick = tab.onClick,
+                role = Role.Tab
+            )
+            .padding(horizontal = 2.dp, vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .background(
+                    color = if (tab.selected) indicatorColor else Color.Transparent,
+                    shape = RoundedCornerShape(12.dp)
+                )
+                .padding(horizontal = 10.dp, vertical = 2.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            CompositionLocalProvider(
+                LocalContentColor provides if (tab.selected) selectedIconColor else unselectedIconColor
+            ) {
+                tab.icon()
+            }
+        }
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = tab.label,
+            fontSize = 10.sp,
+            lineHeight = 14.sp,
+            fontWeight = if (tab.selected) FontWeight.Bold else FontWeight.Medium,
+            color = if (tab.selected) selectedTextColor else unselectedTextColor,
+            maxLines = 2,
+            softWrap = true,
+            textAlign = TextAlign.Center
+        )
     }
 }

@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -35,6 +36,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.AppLanguage
@@ -55,14 +57,16 @@ import com.example.util.StudioContactDetails
 @Composable
 fun StudioAddressMapCard(
     modifier: Modifier = Modifier,
-    language: AppLanguage = AppLanguage.ENGLISH
+    language: AppLanguage = AppLanguage.ENGLISH,
+    compact: Boolean = false
 ) {
     val context = LocalContext.current
+    val cardCorner = if (compact) 14.dp else 18.dp
 
     Card(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(cardCorner))
             .border(
                 BorderStroke(
                     1.2.dp,
@@ -74,11 +78,11 @@ fun StudioAddressMapCard(
                         )
                     )
                 ),
-                RoundedCornerShape(18.dp)
+                RoundedCornerShape(cardCorner)
             )
             .testTag("studio_address_map_card"),
         colors = CardDefaults.cardColors(containerColor = StudioCardSurface),
-        shape = RoundedCornerShape(18.dp)
+        shape = RoundedCornerShape(cardCorner)
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             // =================================================================
@@ -96,7 +100,7 @@ fun StudioAddressMapCard(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(14.dp)
+                    .padding(if (compact) 10.dp else 14.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -109,7 +113,7 @@ fun StudioAddressMapCard(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(32.dp)
+                                .size(if (compact) 28.dp else 32.dp)
                                 .clip(CircleShape)
                                 .background(GoldContainer)
                                 .border(1.dp, GoldPrimary.copy(alpha = 0.5f), CircleShape),
@@ -119,20 +123,22 @@ fun StudioAddressMapCard(
                                 imageVector = Icons.Default.LocationOn,
                                 contentDescription = null,
                                 tint = GoldPrimary,
-                                modifier = Modifier.size(17.dp)
+                                modifier = Modifier.size(if (compact) 15.dp else 17.dp)
                             )
                         }
-                        Spacer(modifier = Modifier.width(10.dp))
+                        Spacer(modifier = Modifier.width(if (compact) 8.dp else 10.dp))
                         Column {
                             Text(
                                 text = if (language == AppLanguage.HINDI) "स्टूडियो स्थान विवरण" else "Official Studio Location",
                                 style = MaterialTheme.typography.titleSmall,
+                                fontSize = if (compact) 12.5.sp else 14.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = GoldLight
                             )
                             Text(
                                 text = "Talwara Khurd • Tehsil Ellenabad • Sirsa, Haryana",
                                 style = MaterialTheme.typography.labelSmall,
+                                fontSize = if (compact) 10.sp else 11.sp,
                                 color = Color(0xFFAAAAAA)
                             )
                         }
@@ -143,63 +149,67 @@ fun StudioAddressMapCard(
                             .clip(RoundedCornerShape(6.dp))
                             .background(StudioElevatedSurface)
                             .border(0.8.dp, StudioOutline, RoundedCornerShape(6.dp))
-                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                            .padding(horizontal = if (compact) 6.dp else 8.dp, vertical = if (compact) 2.dp else 3.dp)
                     ) {
                         Text(
                             text = "PIN: 125102",
                             color = GoldPrimary,
-                            fontSize = 10.sp,
+                            fontSize = if (compact) 9.sp else 10.sp,
                             fontWeight = FontWeight.Bold
                         )
                     }
                 }
 
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(if (compact) 6.dp else 8.dp))
 
                 // Full Strict Invariant Address
                 Text(
                     text = StudioContactDetails.ADDRESS,
                     style = MaterialTheme.typography.bodySmall,
+                    fontSize = if (compact) 11.5.sp else 12.sp,
                     color = Color.White,
-                    lineHeight = 18.sp,
+                    lineHeight = if (compact) 16.sp else 18.sp,
                     fontWeight = FontWeight.Medium
                 )
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(if (compact) 8.dp else 12.dp))
 
                 // CTA Button: Opens Device Map Application with studio location
                 Button(
                     onClick = { StudioContactDetails.openStudioMaps(context) },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(48.dp)
+                        .height(if (compact) 40.dp else 48.dp)
                         .testTag("open_studio_map_button"),
+                    contentPadding = if (compact) PaddingValues(horizontal = 10.dp, vertical = 6.dp) else ButtonDefaults.ContentPadding,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = GoldPrimary,
                         contentColor = Color(0xFF141000)
                     ),
-                    shape = RoundedCornerShape(12.dp)
+                    shape = RoundedCornerShape(if (compact) 10.dp else 12.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Navigation,
                         contentDescription = "Navigate to Studio",
-                        modifier = Modifier.size(17.dp),
+                        modifier = Modifier.size(if (compact) 15.dp else 17.dp),
                         tint = Color(0xFF141000)
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.width(if (compact) 6.dp else 8.dp))
                     Text(
                         text = if (language == AppLanguage.HINDI)
                             "डिवाइस मैप्स में खोलें (Open in Maps App)"
                         else
                             "Open in Maps App (Get Directions)",
                         fontWeight = FontWeight.Bold,
-                        fontSize = 13.sp
+                        fontSize = if (compact) 11.5.sp else 13.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Spacer(modifier = Modifier.width(if (compact) 4.dp else 6.dp))
                     Icon(
                         imageVector = Icons.Default.ArrowForward,
                         contentDescription = null,
-                        modifier = Modifier.size(14.dp),
+                        modifier = Modifier.size(if (compact) 13.dp else 14.dp),
                         tint = Color(0xFF141000)
                     )
                 }
