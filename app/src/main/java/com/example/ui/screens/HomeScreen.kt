@@ -57,7 +57,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -154,7 +153,7 @@ fun HomeScreen(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(300.dp)
+                    .height(250.dp)
                     .testTag("hero_banner_section")
             ) {
                 // Cinematic Hero Background Image (decoded asynchronously off the UI thread)
@@ -188,7 +187,7 @@ fun HomeScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.Bottom
                 ) {
                     // Location & Establishment Badge
@@ -204,14 +203,14 @@ fun HomeScreen(
                                         listOf(GoldPrimary, GoldDark)
                                     )
                                 )
-                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                .padding(horizontal = 7.dp, vertical = 3.dp)
                         ) {
                             Text(
                                 text = "EST. 125102 • SIRSA, HARYANA",
                                 color = Color(0xFF141000),
-                                fontSize = 10.sp,
+                                fontSize = 9.sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                letterSpacing = 1.sp
+                                letterSpacing = 0.8.sp
                             )
                         }
 
@@ -220,35 +219,37 @@ fun HomeScreen(
                                 .clip(RoundedCornerShape(6.dp))
                                 .background(Color(0xFF231F14))
                                 .border(1.dp, GoldPrimary.copy(alpha = 0.4f), RoundedCornerShape(6.dp))
-                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                .padding(horizontal = 7.dp, vertical = 3.dp)
                         ) {
                             Text(
                                 text = "CINEMA & MODELING",
                                 color = GoldLight,
-                                fontSize = 10.sp,
+                                fontSize = 9.sp,
                                 fontWeight = FontWeight.Bold,
-                                letterSpacing = 0.8.sp
+                                letterSpacing = 0.6.sp
                             )
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
 
                     // Studio Title in Gold Primary
                     Text(
                         text = StudioConstants.STUDIO_NAME,
                         style = MaterialTheme.typography.headlineMedium,
+                        fontSize = 22.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = GoldPrimary,
-                        letterSpacing = 1.5.sp
+                        letterSpacing = 1.2.sp
                     )
 
                     Text(
                         text = s.heroTagline,
                         style = MaterialTheme.typography.bodyMedium,
+                        fontSize = 12.5.sp,
                         color = TextPrimary.copy(alpha = 0.95f),
                         fontWeight = FontWeight.SemiBold,
-                        lineHeight = 20.sp
+                        lineHeight = 17.sp
                     )
                 }
             }
@@ -263,7 +264,7 @@ fun HomeScreen(
                     .fillMaxWidth()
                     .background(if (StudioTheme.isLight) Color(0xFFF6EEDC) else Color(0xFF19140A))
                     .border(BorderStroke(0.5.dp, GoldPrimary.copy(alpha = 0.35f)))
-                    .padding(vertical = 8.dp, horizontal = 12.dp)
+                    .padding(vertical = 6.dp, horizontal = 10.dp)
                     .testTag("hero_marquee_bar")
             ) {
                 Row(
@@ -278,9 +279,9 @@ fun HomeScreen(
                         else
                             "📍 STAR ARTIST STUDIO • Talwara Khurd, Ellenabad, Sirsa, Haryana - 125102 • 📸 Professional Photography & 4K Cinema Video Production • 🕒 Hours: 10:00 AM - 8:00 PM (Everyday) • Mobile: 9812890081 • WhatsApp: 9541024098 •",
                         color = if (StudioTheme.isLight) GoldPrimary else GoldLight,
-                        fontSize = 12.sp,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 0.6.sp
+                        letterSpacing = 0.4.sp
                     )
                 }
             }
@@ -294,7 +295,7 @@ fun HomeScreen(
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                        .padding(horizontal = 14.dp, vertical = 5.dp)
                         .border(
                             BorderStroke(1.dp, GoldPrimary.copy(alpha = 0.65f)),
                             RoundedCornerShape(14.dp)
@@ -307,7 +308,7 @@ fun HomeScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
@@ -317,7 +318,7 @@ fun HomeScreen(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(36.dp)
+                                    .size(32.dp)
                                     .clip(CircleShape)
                                     .background(GoldContainer),
                                 contentAlignment = Alignment.Center
@@ -326,10 +327,10 @@ fun HomeScreen(
                                     imageVector = if (latestAnnouncement != null) Icons.Default.Campaign else Icons.Default.NotificationsActive,
                                     contentDescription = "Studio Announcement",
                                     tint = GoldPrimary,
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(16.dp)
                                 )
                             }
-                            Spacer(modifier = Modifier.width(10.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
                             Column {
                                 Text(
                                     text = latestAnnouncement?.let { "${it.category.uppercase()} • STUDIO ALERT" }
@@ -338,9 +339,9 @@ fun HomeScreen(
                                         else
                                             "$unreadNotificationsCount NEW APPOINTMENT UPDATE(S)",
                                     color = GoldPrimary,
-                                    fontSize = 10.sp,
+                                    fontSize = 9.5.sp,
                                     fontWeight = FontWeight.ExtraBold,
-                                    letterSpacing = 0.6.sp
+                                    letterSpacing = 0.5.sp
                                 )
                                 Text(
                                     text = latestAnnouncement?.title ?: if (language == AppLanguage.HINDI)
@@ -348,9 +349,11 @@ fun HomeScreen(
                                     else
                                         "Tap to inspect real-time shoot status updates",
                                     style = MaterialTheme.typography.bodySmall,
+                                    fontSize = 11.5.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = TextPrimary,
-                                    maxLines = 1
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -361,16 +364,17 @@ fun HomeScreen(
                                 containerColor = GoldPrimary,
                                 contentColor = Color(0xFF141000)
                             ),
-                            shape = RoundedCornerShape(10.dp),
+                            shape = RoundedCornerShape(9.dp),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                             modifier = Modifier
-                                .height(36.dp)
+                                .height(40.dp)
                                 .testTag("home_all_alerts_button")
                         ) {
                             Text(
                                 text = if (language == AppLanguage.HINDI) "सभी अलर्ट" else "All Alerts",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
                             )
                         }
                     }
@@ -385,32 +389,35 @@ fun HomeScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 // Direct Mobile Call Button
                 Button(
                     onClick = { makeStudioCall(context, "tel:+919812890081") },
                     modifier = Modifier
                         .weight(1f)
-                        .height(50.dp)
+                        .height(42.dp)
                         .testTag("call_button_home"),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = GoldPrimary,
                         contentColor = Color(0xFF141000)
                     ),
-                    shape = RoundedCornerShape(12.dp)
+                    shape = RoundedCornerShape(10.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Call,
                         contentDescription = "Call Studio Mobile",
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(15.dp)
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         text = "Call: 9812890081",
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.Bold
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
@@ -419,24 +426,27 @@ fun HomeScreen(
                     onClick = { openWhatsApp(context, "https://wa.me/919541024098") },
                     modifier = Modifier
                         .weight(1f)
-                        .height(50.dp)
+                        .height(42.dp)
                         .testTag("whatsapp_button_home"),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = WhatsAppGreen,
                         contentColor = Color.White
                     ),
-                    shape = RoundedCornerShape(12.dp)
+                    shape = RoundedCornerShape(10.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.CheckCircle,
                         contentDescription = "WhatsApp Studio",
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(14.dp)
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         text = "WhatsApp: 9541024098",
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Bold
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -449,20 +459,20 @@ fun HomeScreen(
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                    .padding(horizontal = 14.dp, vertical = 4.dp)
                     .border(
                         BorderStroke(1.2.dp, Brush.horizontalGradient(listOf(GoldPrimary, StudioOutline))),
-                        RoundedCornerShape(14.dp)
+                        RoundedCornerShape(12.dp)
                     )
                     .clickable { onOpenVoiceBooking() }
                     .testTag("home_voice_book_button"),
                 colors = CardDefaults.cardColors(containerColor = StudioElevatedSurface),
-                shape = RoundedCornerShape(14.dp)
+                shape = RoundedCornerShape(12.dp)
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
@@ -472,7 +482,7 @@ fun HomeScreen(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(44.dp)
+                                .size(36.dp)
                                 .clip(CircleShape)
                                 .background(GoldPrimary),
                             contentAlignment = Alignment.Center
@@ -481,10 +491,10 @@ fun HomeScreen(
                                 imageVector = Icons.Default.Mic,
                                 contentDescription = "Book Shoot by Voice",
                                 tint = StudioBlack,
-                                modifier = Modifier.size(22.dp)
+                                modifier = Modifier.size(18.dp)
                             )
                         }
-                        Spacer(modifier = Modifier.width(12.dp))
+                        Spacer(modifier = Modifier.width(10.dp))
                         Column {
                             Text(
                                 text = if (language == AppLanguage.HINDI)
@@ -492,6 +502,7 @@ fun HomeScreen(
                                 else
                                     "Book Shoot by Voice Command",
                                 style = MaterialTheme.typography.titleSmall,
+                                fontSize = 12.5.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = GoldLight
                             )
@@ -502,7 +513,7 @@ fun HomeScreen(
                                     "Say: \"Book a modeling shoot tomorrow at 4:30 PM\"",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = Color(0xFFC2C2C2),
-                                fontSize = 11.sp
+                                fontSize = 10.5.sp
                             )
                         }
                     }
@@ -510,7 +521,7 @@ fun HomeScreen(
                         imageVector = Icons.Default.ArrowForward,
                         contentDescription = null,
                         tint = GoldPrimary,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
@@ -523,16 +534,16 @@ fun HomeScreen(
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
-                    .border(1.dp, StudioOutline, RoundedCornerShape(18.dp))
+                    .padding(horizontal = 14.dp, vertical = 6.dp)
+                    .border(1.dp, StudioOutline, RoundedCornerShape(16.dp))
                     .testTag("studio_introduction_section"),
                 colors = CardDefaults.cardColors(containerColor = StudioCardSurface),
-                shape = RoundedCornerShape(18.dp)
+                shape = RoundedCornerShape(16.dp)
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(18.dp)
+                        .padding(14.dp)
                 ) {
                     // Header with Gold Accent Line
                     Row(
@@ -543,7 +554,7 @@ fun HomeScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(
                                 modifier = Modifier
-                                    .size(32.dp)
+                                    .size(28.dp)
                                     .clip(CircleShape)
                                     .background(GoldContainer),
                                 contentAlignment = Alignment.Center
@@ -552,13 +563,14 @@ fun HomeScreen(
                                     imageVector = Icons.Default.Star,
                                     contentDescription = null,
                                     tint = GoldPrimary,
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(16.dp)
                                 )
                             }
-                            Spacer(modifier = Modifier.width(10.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = s.studioIntroTitle,
                                 style = MaterialTheme.typography.titleMedium,
+                                fontSize = 14.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = GoldLight
                             )
@@ -569,48 +581,50 @@ fun HomeScreen(
                                 .clip(RoundedCornerShape(6.dp))
                                 .background(Color(0xFF282010))
                                 .border(1.dp, GoldPrimary.copy(alpha = 0.5f), RoundedCornerShape(6.dp))
-                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                                .padding(horizontal = 7.dp, vertical = 2.dp)
                         ) {
                             Text(
                                 text = "OFFICIAL PROFILE",
                                 color = GoldPrimary,
-                                fontSize = 9.sp,
+                                fontSize = 8.5.sp,
                                 fontWeight = FontWeight.Bold
                             )
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
 
                     // Tagline Highlight
                     Text(
                         text = s.studioIntroTagline,
                         style = MaterialTheme.typography.bodyMedium,
+                        fontSize = 12.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = GoldPrimary,
-                        lineHeight = 20.sp
+                        lineHeight = 18.sp
                     )
 
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
 
                     // Comprehensive Studio Introduction Body
                     Text(
                         text = s.studioIntroBody,
                         style = MaterialTheme.typography.bodySmall,
+                        fontSize = 11.5.sp,
                         color = Color(0xFFD6D6D6),
-                        lineHeight = 20.sp
+                        lineHeight = 17.sp
                     )
 
-                    Spacer(modifier = Modifier.height(14.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
 
                     // Studio Production Showcase Snippet
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(10.dp))
                             .background(StudioElevatedSurface)
-                            .border(1.dp, Color(0xFF2E2616), RoundedCornerShape(12.dp))
-                            .padding(10.dp),
+                            .border(1.dp, Color(0xFF2E2616), RoundedCornerShape(10.dp))
+                            .padding(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         AsyncImage(
@@ -620,16 +634,17 @@ fun HomeScreen(
                                 .build(),
                             contentDescription = "Studio Talent Showcase",
                             modifier = Modifier
-                                .size(64.dp)
+                                .size(54.dp)
                                 .clip(RoundedCornerShape(8.dp))
                                 .border(1.dp, GoldPrimary.copy(alpha = 0.6f), RoundedCornerShape(8.dp)),
                             contentScale = ContentScale.Crop
                         )
-                        Spacer(modifier = Modifier.width(12.dp))
+                        Spacer(modifier = Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = if (language == AppLanguage.HINDI) "सिग्नेचर इन-हाउस प्रोडक्शन" else "Signature In-House Production",
                                 style = MaterialTheme.typography.labelMedium,
+                                fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = GoldLight
                             )
@@ -638,12 +653,12 @@ fun HomeScreen(
                                 text = if (language == AppLanguage.HINDI) "4K सिनेमैटिक लाइटिंग स्टेज, तलवाड़ा खुर्द" else "4K Cinematic Lighting Stage, Talwara Khurd",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = Color(0xFFAAAAAA),
-                                fontSize = 11.sp
+                                fontSize = 10.5.sp
                             )
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(14.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
 
                     // Creative Director Quote
                     Row(
@@ -652,22 +667,23 @@ fun HomeScreen(
                             .clip(RoundedCornerShape(10.dp))
                             .background(Color(0xFF1B1914))
                             .border(1.dp, GoldDark.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
-                            .padding(12.dp),
+                            .padding(10.dp),
                         verticalAlignment = Alignment.Top
                     ) {
                         Icon(
                             imageVector = Icons.Default.FormatQuote,
                             contentDescription = "Director's Note",
                             tint = GoldPrimary,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(18.dp)
                         )
-                        Spacer(modifier = Modifier.width(8.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = s.studioDirectorNote,
                             style = MaterialTheme.typography.bodySmall,
+                            fontSize = 11.5.sp,
                             fontStyle = FontStyle.Italic,
                             color = GoldLight.copy(alpha = 0.95f),
-                            lineHeight = 18.sp
+                            lineHeight = 16.sp
                         )
                     }
                 }
@@ -681,7 +697,7 @@ fun HomeScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                    .padding(horizontal = 14.dp, vertical = 8.dp)
                     .testTag("features_grid_section")
             ) {
                 // Section Title & Subtitle
@@ -693,12 +709,14 @@ fun HomeScreen(
                     Text(
                         text = s.quickNavTitle,
                         style = MaterialTheme.typography.titleMedium,
+                        fontSize = 14.5.sp,
                         fontWeight = FontWeight.Bold,
                         color = GoldPrimary
                     )
                     Text(
                         text = if (language == AppLanguage.HINDI) "सभी सुविधाएं" else "All Features",
                         style = MaterialTheme.typography.labelSmall,
+                        fontSize = 10.5.sp,
                         color = GoldLight.copy(alpha = 0.8f)
                     )
                 }
@@ -706,14 +724,15 @@ fun HomeScreen(
                 Text(
                     text = s.quickNavSub,
                     style = MaterialTheme.typography.bodySmall,
+                    fontSize = 11.sp,
                     color = Color(0xFF9E9E9E),
-                    modifier = Modifier.padding(top = 2.dp, bottom = 12.dp)
+                    modifier = Modifier.padding(top = 2.dp, bottom = 8.dp)
                 )
 
                 // Grid Row 1: Bookings & Studio Gallery
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     StudioGridButton(
                         modifier = Modifier.weight(1f),
@@ -736,12 +755,12 @@ fun HomeScreen(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(8.dp))
 
                 // Grid Row 2: AI Studio & Model Registration (18+)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     StudioGridButton(
                         modifier = Modifier.weight(1f),
@@ -764,12 +783,12 @@ fun HomeScreen(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(8.dp))
 
                 // Grid Row 3: Admin Console & Contact & Location
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     StudioGridButton(
                         modifier = Modifier.weight(1f),
@@ -792,12 +811,12 @@ fun HomeScreen(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(8.dp))
 
                 // Grid Row 4: Studio Blog & Artist Profile
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     StudioGridButton(
                         modifier = Modifier.weight(1f),
@@ -820,12 +839,12 @@ fun HomeScreen(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(8.dp))
 
                 // Grid Row 5: Full Service Catalog & My Bookings
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     StudioGridButton(
                         modifier = Modifier.weight(1f),
@@ -854,12 +873,12 @@ fun HomeScreen(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(8.dp))
 
                 // Grid Row 6: Recharts Booking & Service Analytics + Project Portfolio
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     StudioGridButton(
                         modifier = Modifier.weight(1f),
@@ -888,12 +907,12 @@ fun HomeScreen(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(8.dp))
 
                 // Grid Row 7: Photo Preview Studio Camera & Studio Notifications
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     StudioGridButton(
                         modifier = Modifier.weight(1f),
@@ -922,12 +941,12 @@ fun HomeScreen(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(8.dp))
 
                 // Grid Row 8: Room Session Production Tracker & Mood Board Image AI
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     StudioGridButton(
                         modifier = Modifier.weight(1f),
@@ -956,12 +975,12 @@ fun HomeScreen(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(8.dp))
 
                 // Grid Row 9: Dedicated Project Mood Board Organizer & Monthly Studio Schedule Calendar
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     StudioGridButton(
                         modifier = Modifier.weight(1f),
@@ -999,16 +1018,16 @@ fun HomeScreen(
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp)
-                    .border(1.dp, StudioOutline, RoundedCornerShape(16.dp))
+                    .padding(horizontal = 14.dp, vertical = 5.dp)
+                    .border(1.dp, StudioOutline, RoundedCornerShape(14.dp))
                     .testTag("official_details_card"),
                 colors = CardDefaults.cardColors(containerColor = StudioCardSurface),
-                shape = RoundedCornerShape(16.dp)
+                shape = RoundedCornerShape(14.dp)
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(16.dp)
+                        .padding(12.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1018,7 +1037,7 @@ fun HomeScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(
                                 modifier = Modifier
-                                    .size(28.dp)
+                                    .size(26.dp)
                                     .clip(CircleShape)
                                     .background(GoldContainer),
                                 contentAlignment = Alignment.Center
@@ -1027,13 +1046,14 @@ fun HomeScreen(
                                     imageVector = Icons.Default.LocationOn,
                                     contentDescription = null,
                                     tint = GoldPrimary,
-                                    modifier = Modifier.size(16.dp)
+                                    modifier = Modifier.size(14.dp)
                                 )
                             }
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = if (language == AppLanguage.HINDI) "आधिकारिक स्टूडियो पता" else "Official Studio Address",
                                 style = MaterialTheme.typography.labelLarge,
+                                fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = GoldLight
                             )
@@ -1044,13 +1064,13 @@ fun HomeScreen(
                                 .clip(RoundedCornerShape(6.dp))
                                 .background(Color(0xFF252014))
                                 .clickable { onNavigate(StudioScreen.Contact) }
-                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                .padding(horizontal = 7.dp, vertical = 3.dp)
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
                                     text = if (language == AppLanguage.HINDI) "विवरण" else "Details",
                                     color = GoldLight,
-                                    fontSize = 11.sp,
+                                    fontSize = 10.5.sp,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Spacer(modifier = Modifier.width(2.dp))
@@ -1058,29 +1078,30 @@ fun HomeScreen(
                                     Icons.Default.ArrowForward,
                                     contentDescription = null,
                                     tint = GoldLight,
-                                    modifier = Modifier.size(12.dp)
+                                    modifier = Modifier.size(11.dp)
                                 )
                             }
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
 
                     // Strict Official Address (Exact Required String)
                     Text(
                         text = "Star Artist Studio, Talwara Khurd, Tehsil Ellenabad, District Sirsa, Haryana, India - 125102.",
                         style = MaterialTheme.typography.bodyMedium,
+                        fontSize = 12.5.sp,
                         color = Color(0xFFE2E2E2),
-                        lineHeight = 22.sp,
+                        lineHeight = 18.sp,
                         fontWeight = FontWeight.SemiBold
                     )
 
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
 
                     // Visual Map Representation Card (Clickable to open device map app)
                     StudioAddressMapCard(language = language)
 
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1091,12 +1112,14 @@ fun HomeScreen(
                             Text(
                                 text = "Mobile: 9812890081",
                                 style = MaterialTheme.typography.bodySmall,
+                                fontSize = 11.sp,
                                 color = GoldPrimary,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
                                 text = "WhatsApp: 9541024098",
                                 style = MaterialTheme.typography.bodySmall,
+                                fontSize = 11.sp,
                                 color = WhatsAppGreen,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -1106,7 +1129,7 @@ fun HomeScreen(
                             text = "Hours: 10:00 AM - 8:00 PM (Everyday)",
                             style = MaterialTheme.typography.bodySmall,
                             color = Color(0xFFAAAAAA),
-                            fontSize = 10.sp
+                            fontSize = 9.5.sp
                         )
                     }
                 }
@@ -1148,30 +1171,31 @@ fun HomeScreen(
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp)
-                    .border(1.dp, GoldPrimary.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                    .padding(horizontal = 14.dp, vertical = 5.dp)
+                    .border(1.dp, GoldPrimary.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
                     .testTag("home_upi_payment_card"),
                 colors = CardDefaults.cardColors(containerColor = StudioCardSurface),
-                shape = RoundedCornerShape(16.dp)
+                shape = RoundedCornerShape(14.dp)
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Column(
                             modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
                             Text(
                                 text = if (isHindi) "आधिकारिक UPI भुगतान (9812890081@ybl)" else "Official UPI Payment (9812890081@ybl)",
                                 style = MaterialTheme.typography.titleMedium,
+                                fontSize = 13.5.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = GoldPrimary
                             )
@@ -1182,6 +1206,8 @@ fun HomeScreen(
                                     "Scan official studio QR, launch PhonePe/GPay/Paytm & submit duplicate-protected UTR."
                                 },
                                 style = MaterialTheme.typography.bodySmall,
+                                fontSize = 11.sp,
+                                lineHeight = 15.sp,
                                 color = TextSecondary
                             )
                         }
@@ -1191,36 +1217,39 @@ fun HomeScreen(
                                 containerColor = GoldPrimary,
                                 contentColor = DarkStudioBlack
                             ),
-                            shape = RoundedCornerShape(10.dp),
+                            shape = RoundedCornerShape(9.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                             modifier = Modifier
-                                .minimumInteractiveComponentSize()
+                                .height(40.dp)
                                 .testTag("home_open_upi_payment_button")
                         ) {
                             Text(
                                 text = if (isHindi) "भुगतान" else "Pay UPI",
-                                fontWeight = FontWeight.ExtraBold
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1
                             )
                         }
                     }
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         OutlinedButton(
                             onClick = { onNavigate(StudioScreen.CategorySlotBooking) },
                             border = BorderStroke(1.dp, GoldPrimary.copy(alpha = 0.65f)),
-                            shape = RoundedCornerShape(10.dp),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                            shape = RoundedCornerShape(9.dp),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
                             modifier = Modifier
                                 .weight(1f)
-                                .minimumInteractiveComponentSize()
+                                .height(40.dp)
                                 .testTag("home_open_slot_booking_button")
                         ) {
                             Text(
                                 text = if (isHindi) "स्लॉट बुकिंग" else "Slot Booking",
                                 color = GoldPrimary,
-                                fontSize = 11.5.sp,
+                                fontSize = 10.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -1229,17 +1258,17 @@ fun HomeScreen(
                         OutlinedButton(
                             onClick = { onNavigate(StudioScreen.ProductionHouse) },
                             border = BorderStroke(1.dp, GoldPrimary.copy(alpha = 0.65f)),
-                            shape = RoundedCornerShape(10.dp),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                            shape = RoundedCornerShape(9.dp),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
                             modifier = Modifier
                                 .weight(1f)
-                                .minimumInteractiveComponentSize()
+                                .height(40.dp)
                                 .testTag("home_open_production_house_button")
                         ) {
                             Text(
                                 text = if (isHindi) "प्रोडक्शन हाउस" else "Production",
                                 color = GoldPrimary,
-                                fontSize = 11.5.sp,
+                                fontSize = 10.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -1248,22 +1277,49 @@ fun HomeScreen(
                         OutlinedButton(
                             onClick = { onNavigate(StudioScreen.PhotographerNetwork) },
                             border = BorderStroke(1.dp, GoldPrimary.copy(alpha = 0.65f)),
-                            shape = RoundedCornerShape(10.dp),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                            shape = RoundedCornerShape(9.dp),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
                             modifier = Modifier
                                 .weight(1f)
-                                .minimumInteractiveComponentSize()
+                                .height(40.dp)
                                 .testTag("home_open_photographer_network_button")
                         ) {
                             Text(
                                 text = if (isHindi) "फ़ोटोग्राफ़र" else "Crew Net",
                                 color = GoldPrimary,
-                                fontSize = 11.5.sp,
+                                fontSize = 10.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
+                    }
+
+                    Spacer(modifier = Modifier.height(2.dp))
+
+                    Button(
+                        onClick = { onNavigate(StudioScreen.ContentCreator) },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = GoldPrimary,
+                            contentColor = Color(0xFF141000)
+                        ),
+                        shape = RoundedCornerShape(9.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(40.dp)
+                            .testTag("home_open_content_creator_button")
+                    ) {
+                        Text(
+                            text = if (isHindi)
+                                "🎬 कंटेंट क्रिएटर रजिस्ट्रेशन और मॉडल बुकिंग"
+                            else
+                                "🎬 Content Creator Registration & Model Booking",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }
@@ -1276,7 +1332,7 @@ fun HomeScreen(
             StudioReviewsShowcaseCard(
                 reviews = studioReviews,
                 language = language,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp)
             )
         }
 
@@ -1287,16 +1343,16 @@ fun HomeScreen(
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
-                    .border(1.dp, StudioOutline, RoundedCornerShape(16.dp))
+                    .padding(horizontal = 14.dp, vertical = 6.dp)
+                    .border(1.dp, StudioOutline, RoundedCornerShape(14.dp))
                     .testTag("verified_capabilities_card"),
                 colors = CardDefaults.cardColors(containerColor = StudioElevatedSurface),
-                shape = RoundedCornerShape(16.dp)
+                shape = RoundedCornerShape(14.dp)
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(16.dp),
+                        .padding(12.dp),
                     horizontalArrangement = Arrangement.SpaceAround
                 ) {
                     StatBadge(
@@ -1369,20 +1425,20 @@ fun StudioGridButton(
 ) {
     Card(
         modifier = modifier
-            .height(130.dp)
+            .height(106.dp)
             .border(
                 BorderStroke(1.dp, Brush.verticalGradient(listOf(GoldPrimary.copy(alpha = 0.5f), StudioOutline))),
-                RoundedCornerShape(14.dp)
+                RoundedCornerShape(12.dp)
             )
             .clickable { onClick() }
             .testTag(testTag),
         colors = CardDefaults.cardColors(containerColor = StudioCardSurface),
-        shape = RoundedCornerShape(14.dp)
+        shape = RoundedCornerShape(12.dp)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(12.dp),
+                .padding(10.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
             Row(
@@ -1392,7 +1448,7 @@ fun StudioGridButton(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(36.dp)
+                        .size(30.dp)
                         .clip(CircleShape)
                         .background(Color(0xFF282212))
                         .border(1.dp, GoldPrimary.copy(alpha = 0.5f), CircleShape),
@@ -1402,7 +1458,7 @@ fun StudioGridButton(
                         imageVector = icon,
                         contentDescription = title,
                         tint = GoldPrimary,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(15.dp)
                     )
                 }
 
@@ -1410,14 +1466,14 @@ fun StudioGridButton(
                     modifier = Modifier
                         .clip(RoundedCornerShape(4.dp))
                         .background(Color(0xFF332912))
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                        .padding(horizontal = 5.dp, vertical = 2.dp)
                 ) {
                     Text(
                         text = badge,
                         color = GoldLight,
-                        fontSize = 8.5.sp,
+                        fontSize = 8.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 0.5.sp
+                        letterSpacing = 0.4.sp
                     )
                 }
             }
@@ -1426,18 +1482,21 @@ fun StudioGridButton(
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleSmall,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                     color = GoldLight,
-                    maxLines = 1
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
-                Spacer(modifier = Modifier.height(2.dp))
+                Spacer(modifier = Modifier.height(1.dp))
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
                     color = Color(0xFFA5A5A5),
-                    fontSize = 10.sp,
+                    fontSize = 9.5.sp,
                     maxLines = 2,
-                    lineHeight = 13.sp
+                    overflow = TextOverflow.Ellipsis,
+                    lineHeight = 12.sp
                 )
             }
         }
@@ -1546,12 +1605,12 @@ fun StatBadge(number: String, label: String) {
             text = number,
             color = GoldPrimary,
             fontWeight = FontWeight.ExtraBold,
-            fontSize = 18.sp
+            fontSize = 15.sp
         )
         Text(
             text = label,
             color = Color(0xFF909090),
-            fontSize = 10.sp
+            fontSize = 9.5.sp
         )
     }
 }
@@ -1566,16 +1625,16 @@ fun HomeConnectSection(
     Card(
         modifier = modifier
             .fillMaxWidth()
-            .border(1.dp, GoldPrimary.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+            .border(1.dp, GoldPrimary.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
             .testTag("home_connect_section"),
         colors = CardDefaults.cardColors(containerColor = StudioCardSurface),
-        shape = RoundedCornerShape(16.dp)
+        shape = RoundedCornerShape(14.dp)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1586,6 +1645,7 @@ fun HomeConnectSection(
                     Text(
                         text = if (isHindi) "Connect (हमसे जुड़ें)" else "Connect",
                         style = MaterialTheme.typography.titleMedium,
+                        fontSize = 14.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = GoldLight
                     )
@@ -1596,6 +1656,7 @@ fun HomeConnectSection(
                         else
                             "Follow Star Artist Studio on Instagram, Facebook & LinkedIn",
                         style = MaterialTheme.typography.bodySmall,
+                        fontSize = 11.sp,
                         color = Color(0xFFAAAAAA)
                     )
                 }
@@ -1604,12 +1665,12 @@ fun HomeConnectSection(
                     modifier = Modifier
                         .clip(RoundedCornerShape(6.dp))
                         .background(GoldContainer)
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                        .padding(horizontal = 7.dp, vertical = 3.dp)
                 ) {
                     Text(
                         text = "@starartiststudio",
                         color = GoldPrimary,
-                        fontSize = 10.sp,
+                        fontSize = 9.5.sp,
                         fontWeight = FontWeight.Bold
                     )
                 }
@@ -1617,7 +1678,7 @@ fun HomeConnectSection(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 SocialConnectButton(
                     label = "Instagram",
@@ -1667,29 +1728,29 @@ private fun SocialConnectButton(
 ) {
     Card(
         modifier = modifier
-            .defaultMinSize(minWidth = 48.dp, minHeight = 76.dp)
-            .border(1.dp, StudioOutline, RoundedCornerShape(12.dp))
+            .defaultMinSize(minWidth = 48.dp, minHeight = 64.dp)
+            .border(1.dp, StudioOutline, RoundedCornerShape(10.dp))
             .clickable { onClick() }
             .semantics { this.contentDescription = contentDescription }
             .testTag(testTag),
         colors = CardDefaults.cardColors(containerColor = StudioElevatedSurface),
-        shape = RoundedCornerShape(12.dp)
+        shape = RoundedCornerShape(10.dp)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 10.dp),
+                .padding(horizontal = 6.dp, vertical = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .size(36.dp)
-                    .clip(RoundedCornerShape(10.dp))
+                    .size(30.dp)
+                    .clip(RoundedCornerShape(8.dp))
                     .background(Brush.linearGradient(badgeColors)),
                 contentAlignment = Alignment.Center
             ) {
-                Canvas(modifier = Modifier.size(20.dp)) {
+                Canvas(modifier = Modifier.size(17.dp)) {
                     val s = size.minDimension / 24f
                     when (platform) {
                         SocialPlatform.INSTAGRAM -> {
@@ -1736,6 +1797,7 @@ private fun SocialConnectButton(
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
+                fontSize = 10.5.sp,
                 fontWeight = FontWeight.Bold,
                 color = GoldLight,
                 maxLines = 1,

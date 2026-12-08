@@ -40,9 +40,11 @@ import com.example.data.local.AppDatabase
 import com.example.data.local.entity.PortfolioProjectMediaType
 import com.example.data.repository.ArtistBioRepository
 import com.example.data.repository.ArtistDraftsRepository
+import com.example.data.repository.ContentCreatorRepository
 import com.example.data.repository.MoodBoardRepository
 import com.example.data.repository.PortfolioProjectsRepository
 import com.example.data.repository.ServiceCatalogReferenceRepository
+import com.example.data.repository.SparkEmailRelayService
 import com.example.data.repository.StudioInfoRepository
 import com.example.data.repository.StudioPartnerNetworkRepository
 import com.example.data.repository.StudioRepository
@@ -61,6 +63,7 @@ import com.example.ui.screens.AdminDashboardScreen
 import com.example.ui.screens.AiStudioScreen
 import com.example.ui.screens.BlogScreen
 import com.example.ui.screens.ContactScreen
+import com.example.ui.screens.ContentCreatorScreen
 import com.example.ui.screens.GalleryScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.ModelRegistrationScreen
@@ -85,6 +88,7 @@ import com.example.notification.SessionReminderScheduler
 import com.example.notification.StudioNotificationManager
 import com.example.ui.theme.StarArtistTheme
 import com.example.ui.theme.StudioBlack
+import com.example.ui.viewmodel.ContentCreatorViewModel
 import com.example.ui.viewmodel.MoodBoardOrganizerViewModel
 import com.example.ui.viewmodel.MoodBoardTile
 import com.example.ui.viewmodel.MoodBoardViewModel
@@ -485,6 +489,24 @@ fun StudioMainContent(
         }
     )
 
+    val contentCreatorViewModel: ContentCreatorViewModel = viewModel(
+        key = "content_creator_$currentUserId",
+        factory = viewModelFactory {
+            initializer {
+                val app = checkNotNull(this[APPLICATION_KEY])
+                val namedDb = FirebaseFirestore.getInstance(
+                    app.applicationContext.getString(R.string.firestore_database_id)
+                )
+                val emailRelay = SparkEmailRelayService(namedDb)
+                ContentCreatorViewModel(
+                    repository = ContentCreatorRepository(namedDb, emailRelay),
+                    emailRelay = emailRelay,
+                    currentUserId = currentUserId
+                )
+            }
+        }
+    )
+
     var showProfileDialog by remember { mutableStateOf(false) }
     var showVoiceBookingDialog by remember { mutableStateOf(false) }
     val userProfile by studioViewModel.userProfile.collectAsState()
@@ -603,6 +625,27 @@ fun StudioMainContent(
         partnerFeedback?.let {
             snackbarHostState.showSnackbar(it)
             partnerNetworkViewModel.clearFeedback()
+        }
+    }
+
+    LaunchedEffect(isAdmin) {
+        contentCreatorViewModel.setAdminMode(isAdmin)
+    }
+    val myCreatorProfile by contentCreatorViewModel.myCreatorProfile.collectAsStateWithLifecycle()
+    val creatorPublicModels by contentCreatorViewModel.publicModels.collectAsStateWithLifecycle()
+    val myCreatorBookings by contentCreatorViewModel.myCreatorBookings.collectAsStateWithLifecycle()
+    val isCreatorSubmitting by contentCreatorViewModel.isSubmitting.collectAsStateWithLifecycle()
+    val allCreatorsForAdmin by contentCreatorViewModel.allCreatorsForAdmin.collectAsStateWithLifecycle()
+    val allCreatorCompanyBookingsForAdmin by contentCreatorViewModel.allCreatorCompanyBookingsForAdmin.collectAsStateWithLifecycle()
+    val sparkRelayConfig by contentCreatorViewModel.sparkRelayConfig.collectAsStateWithLifecycle()
+    val isSavingSparkRelay by contentCreatorViewModel.isSavingRelay.collectAsStateWithLifecycle()
+    val isTestingSparkRelay by contentCreatorViewModel.isTestingRelay.collectAsStateWithLifecycle()
+    val lastSparkRelayTestResult by contentCreatorViewModel.lastRelayTestResult.collectAsStateWithLifecycle()
+    val creatorFeedback by contentCreatorViewModel.feedbackMessage.collectAsStateWithLifecycle()
+    LaunchedEffect(creatorFeedback) {
+        creatorFeedback?.let {
+            snackbarHostState.showSnackbar(it)
+            contentCreatorViewModel.clearFeedback()
         }
     }
 
@@ -1204,6 +1247,21 @@ fun StudioMainContent(
                         onOpenFullAnalytics = {
                             studioViewModel.navigateTo(StudioScreen.Analytics)
                         },
+                        allCreators = allCreatorsForAdmin,
+                        allCreatorCompanyBookings = allCreatorCompanyBookingsForAdmin,
+                        onUpdateCreatorBookingStatus = { reqId, st, notes ->
+                            contentCreatorViewModel.adminUpdateCreatorBookingStatus(reqId, st, notes, language)
+                        },
+                        sparkRelayConfig = sparkRelayConfig,
+                        isSavingSparkRelay = isSavingSparkRelay,
+                        isTestingSparkRelay = isTestingSparkRelay,
+                        lastSparkRelayTestResult = lastSparkRelayTestResult,
+                        onSaveSparkRelayConfig = { cfg ->
+                            contentCreatorViewModel.adminSaveSparkRelayConfig(cfg, language)
+                        },
+                        onSendSparkRelayTestEmail = {
+                            contentCreatorViewModel.adminSendSparkRelayTestEmail(language)
+                        },
                         onSignOut = {
                             val credentialManager = CredentialManager.create(context)
                             signOutUser(
@@ -1619,6 +1677,54 @@ fun StudioMainContent(
                         },
                         onCancelHiringRequest = { reqId ->
                             partnerNetworkViewModel.cancelHiringRequest(reqId, language)
+                        },
+                        onBack = {
+                            studioViewModel.navigateTo(StudioScreen.Home)
+                        }
+                    )
+                }
+                is StudioScreen.ContentCreator -> {
+                    ContentCreatorScreen(
+                        language = language,
+                        myProfile = myCreatorProfile,
+                        publicModels = creatorPublicModels,
+                        myBookings = myCreatorBookings,
+                        defaultFullName = userProfile?.displayName
+                            ?.ifBlank { Firebase.auth.currentUser?.displayName.orEmpty() }
+                            .orEmpty(),
+                        defaultEmail = Firebase.auth.currentUser?.email.orEmpty(),
+                        isSubmitting = isCreatorSubmitting,
+                        onSaveProfile = { name, brand, city, st, emailAddr, mobile, cat, exp, links, photo ->
+                            contentCreatorViewModel.saveCreatorProfile(
+                                fullName = name,
+                                creatorName = brand,
+                                city = city,
+                                state = st,
+                                email = emailAddr,
+                                mobileNumber = mobile,
+                                contentCategory = cat,
+                                experience = exp,
+                                portfolioLinksRaw = links,
+                                profilePhotoUrl = photo,
+                                language = language
+                            )
+                        },
+                        onSubmitBooking = { kind, modelReq, count, evType, evDate, evLoc, bud, brief, selectedModels ->
+                            contentCreatorViewModel.submitCreatorBooking(
+                                requestKind = kind,
+                                modelRequirement = modelReq,
+                                modelsCount = count,
+                                eventType = evType,
+                                eventDate = evDate,
+                                eventLocation = evLoc,
+                                budget = bud,
+                                detailedRequirements = brief,
+                                selectedModels = selectedModels,
+                                language = language
+                            )
+                        },
+                        onCancelBooking = { reqId ->
+                            contentCreatorViewModel.cancelCreatorBooking(reqId, language)
                         },
                         onBack = {
                             studioViewModel.navigateTo(StudioScreen.Home)

@@ -168,6 +168,7 @@
         <button class="nav-pill" data-route="booking" data-i18n="navBooking">Book Shoot</button>
         <button class="nav-pill" data-route="models" data-i18n="navModels">Models 18+</button>
         <button class="nav-pill" data-route="companies" data-i18n="navCompanies">Companies</button>
+        <button class="nav-pill" data-route="creators" data-i18n="navCreators">Creators</button>
         <button class="nav-pill" data-route="network">
           <span data-i18n="navProNetwork">Pro Network</span>
           <span id="desktopChatUnreadBadge" class="chat-unread-pill hidden">0</span>
@@ -268,6 +269,31 @@
         <p id="authSessionCheckingNote" class="auth-checking-note" data-i18n="authCheckingSession">
           Verifying your registered session…
         </p>
+
+        <div id="authAccountTypeWrap" class="auth-account-type-wrap" role="group" aria-label="Account Access Type">
+          <span class="auth-account-type-label" data-i18n="authAccountTypeLabel">Choose Account Access Type</span>
+          <div class="auth-account-type-pills">
+            <button
+              id="authAccountMemberBtn"
+              type="button"
+              class="auth-account-type-btn active"
+              data-auth-account-type="member"
+              aria-pressed="true"
+              data-i18n="authAccountTypeMember"
+            >Member / Client</button>
+            <button
+              id="authAccountCreatorBtn"
+              type="button"
+              class="auth-account-type-btn"
+              data-auth-account-type="creator"
+              aria-pressed="false"
+              data-i18n="authAccountTypeCreator"
+            >Content Creator</button>
+          </div>
+          <p id="authCreatorModeBanner" class="auth-creator-banner hidden" data-i18n="authCreatorBanner">
+            Content Creator Access: Sign in or create your account to open your Creator Dashboard, browse approved models, and book shoots.
+          </p>
+        </div>
 
         <div class="auth-gate-tabs" role="tablist" aria-label="Authentication Mode">
           <button
@@ -403,6 +429,7 @@
             <button class="btn-gold" type="button" data-route="booking" data-i18n="heroBookCta">Book a Session</button>
             <button class="btn-outline" type="button" data-route="models" data-i18n="heroModelCta">Apply as Model (18+)</button>
             <button class="btn-outline" type="button" data-route="companies" data-i18n="heroCompanyCta">Hire Models (Companies)</button>
+            <button class="btn-outline" type="button" data-route="creators" data-i18n="heroCreatorCta">Content Creator Hub</button>
           </div>
         </div>
         <div class="hero-media">
@@ -1196,6 +1223,255 @@
         <div class="studio-card">
           <h3 style="margin: 0; color: var(--gold);" data-i18n="companyMyRequestsHeading">My Company Booking Requests</h3>
           <div id="myCompanyBookingsList" style="display: flex; flex-direction: column; gap: 12px;"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- CONTENT CREATOR REGISTRATION & DASHBOARD VIEW -->
+    <section id="view-creators" class="view-section hidden" hidden aria-hidden="true">
+      <div class="section-header">
+        <span class="eyebrow" data-i18n="creatorEyebrow">YOUTUBE • REELS • MUSIC VIDEOS • BRAND CREATORS</span>
+        <h2 data-i18n="creatorHeading">Content Creator Dashboard &amp; Model Booking</h2>
+        <p data-i18n="creatorSubheading">
+          Register your Creator profile once, browse Admin-approved models, send casting inquiries or audition requests, book models for shoots, and track Admin approval status.
+        </p>
+      </div>
+
+      <div class="creator-tabs-bar" role="tablist" aria-label="Content Creator Dashboard Sections">
+        <button id="creatorTabBtnProfile" type="button" class="creator-tab-btn active" role="tab" aria-selected="true" data-creator-tab="profile" data-i18n="creatorTabProfile">My Profile</button>
+        <button id="creatorTabBtnModels" type="button" class="creator-tab-btn" role="tab" aria-selected="false" data-creator-tab="models" data-i18n="creatorTabModels">Browse Models</button>
+        <button id="creatorTabBtnBooking" type="button" class="creator-tab-btn" role="tab" aria-selected="false" data-creator-tab="booking" data-i18n="creatorTabBooking">Book Model / Shoot</button>
+        <button id="creatorTabBtnRequests" type="button" class="creator-tab-btn" role="tab" aria-selected="false" data-creator-tab="requests" data-i18n="creatorTabRequests">My Booking Requests</button>
+        <button id="creatorTabBtnContact" type="button" class="creator-tab-btn" role="tab" aria-selected="false" data-creator-tab="contact" data-i18n="creatorTabContact">Contact Admin</button>
+      </div>
+
+      <!-- TAB 1: MY PROFILE & REGISTRATION -->
+      <div id="creatorTabProfile" class="creator-tab-panel" role="tabpanel" aria-labelledby="creatorTabBtnProfile">
+        <div id="creatorProfileSummaryCard" class="studio-card" style="margin-bottom: 18px;"></div>
+
+        <form id="contentCreatorProfileForm" class="studio-card form-grid two-col" novalidate>
+          <div class="field full">
+            <h3 style="margin: 0; color: var(--gold);" data-i18n="creatorRegFormTitle">Content Creator Registration &amp; Profile</h3>
+            <p style="margin: 4px 0 0; font-size: 0.85rem; color: var(--text-secondary);" data-i18n="creatorRegFormSub">
+              Complete your creator profile to auto-fill all model casting, audition, and shoot booking requests.
+            </p>
+            <p style="margin: 4px 0 0; font-size: 0.78rem; color: var(--gold-light);" data-i18n="creatorMandatoryHint">
+              Fields marked with * are mandatory and saved securely to your Firebase Auth Creator account.
+            </p>
+          </div>
+          <div class="field full">
+            <div id="creatorAuthStatusBar" class="creator-auth-strip" role="status" aria-live="polite"></div>
+          </div>
+          <div class="field full">
+            <div id="creatorRegFormAlert" class="creator-form-alert hidden" role="alert" aria-live="polite"></div>
+          </div>
+          <div class="field">
+            <label for="creatorFullName"><span data-i18n="creatorFullNameLabel">Full Name</span> <span class="creator-required-star" aria-hidden="true">*</span></label>
+            <input id="creatorFullName" class="input" type="text" required aria-required="true" minlength="2" maxlength="100" autocomplete="name" />
+          </div>
+          <div class="field">
+            <label for="creatorBrandName"><span data-i18n="creatorBrandNameLabel">Creator / Company Name</span> <span class="creator-required-star" aria-hidden="true">*</span></label>
+            <input id="creatorBrandName" class="input" type="text" required aria-required="true" minlength="2" maxlength="120" placeholder="Channel, Brand, or Production Name" />
+          </div>
+          <div class="field">
+            <label for="creatorCity"><span data-i18n="creatorCityLabel">City</span> <span class="creator-required-star" aria-hidden="true">*</span></label>
+            <input id="creatorCity" class="input" type="text" required aria-required="true" minlength="2" maxlength="80" placeholder="Sirsa, Chandigarh, Mumbai..." />
+          </div>
+          <div class="field">
+            <label for="creatorState"><span data-i18n="creatorStateLabel">State</span> <span class="creator-required-star" aria-hidden="true">*</span></label>
+            <input id="creatorState" class="input" type="text" required aria-required="true" minlength="2" maxlength="80" placeholder="Haryana, Punjab, Delhi..." />
+          </div>
+          <div class="field">
+            <label for="creatorEmail"><span data-i18n="emailLabel">Email Address</span> <span class="creator-required-star" aria-hidden="true">*</span></label>
+            <input id="creatorEmail" class="input" type="email" required aria-required="true" maxlength="128" autocomplete="email" />
+          </div>
+          <div class="field">
+            <label for="creatorMobile"><span data-i18n="creatorMobileLabel">Mobile Number</span> <span class="creator-required-star" aria-hidden="true">*</span></label>
+            <input id="creatorMobile" class="input" type="tel" required aria-required="true" minlength="10" maxlength="20" placeholder="+91 98XXXXXXXX" />
+          </div>
+          <div class="field">
+            <label for="creatorCategory"><span data-i18n="creatorCategoryLabel">Content Category</span> <span class="creator-required-star" aria-hidden="true">*</span></label>
+            <select id="creatorCategory" class="input" required aria-required="true">
+              <option value="" data-i18n="creatorSelectCategoryOption">-- Select Content Category --</option>
+              <option value="YouTube">YouTube</option>
+              <option value="Instagram Reels / Shorts">Instagram Reels / Shorts</option>
+              <option value="Music Video Production">Music Video Production</option>
+              <option value="Brand Commercial / Ads">Brand Commercial / Ads</option>
+              <option value="Podcast / Talk Show">Podcast / Talk Show</option>
+              <option value="Fashion &amp; Lifestyle">Fashion &amp; Lifestyle</option>
+              <option value="Film / Web Series">Film / Web Series</option>
+              <option value="Other">Other</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="creatorExperience"><span data-i18n="creatorExperienceLabel">Experience</span> <span class="creator-required-star" aria-hidden="true">*</span></label>
+            <select id="creatorExperience" class="input" required aria-required="true">
+              <option value="Fresher">Fresher</option>
+              <option value="1-2 Years" selected>1-2 Years</option>
+              <option value="3-5 Years">3-5 Years</option>
+              <option value="5+ Years">5+ Years</option>
+            </select>
+          </div>
+          <div class="field full">
+            <label for="creatorPortfolioLinks"><span data-i18n="creatorLinksLabel">Portfolio / Social Media Links</span> <span class="creator-required-star" aria-hidden="true">*</span></label>
+            <textarea id="creatorPortfolioLinks" rows="3" class="input" required aria-required="true" maxlength="1200" placeholder="https://youtube.com/@yourchannel&#10;https://instagram.com/yourhandle"></textarea>
+            <span style="font-size: 0.78rem; color: var(--text-muted);" data-i18n="creatorLinksHint">
+              At least 1 valid https:// YouTube, Instagram, or portfolio URL is required (one per line or comma-separated).
+            </span>
+          </div>
+          <div class="field full">
+            <label for="creatorPhotoFile" data-i18n="creatorPhotoLabel">Profile Photo (Auto-compressed for Free Cloud Sync)</label>
+            <div class="creator-photo-upload-row">
+              <div id="creatorPhotoPreview" class="creator-photo-preview-box" aria-label="Creator profile photo preview">★</div>
+              <div class="creator-photo-upload-actions">
+                <input id="creatorPhotoFile" type="file" accept="image/jpeg,image/png,image/webp" class="hidden" />
+                <button id="creatorPickPhotoBtn" type="button" class="btn-outline btn-sm" data-i18n="creatorChoosePhotoBtn">Choose Profile Photo</button>
+                <button id="creatorRemovePhotoBtn" type="button" class="chip-btn hidden" data-i18n="creatorRemovePhotoBtn">Remove Photo</button>
+              </div>
+            </div>
+          </div>
+          <div class="field full">
+            <button id="saveCreatorProfileBtn" type="submit" class="btn-gold" data-i18n="creatorSaveProfileBtn">Save Content Creator Profile</button>
+          </div>
+        </form>
+      </div>
+
+      <!-- TAB 2: BROWSE APPROVED MODELS -->
+      <div id="creatorTabModels" class="creator-tab-panel hidden" role="tabpanel" aria-labelledby="creatorTabBtnModels" hidden>
+        <div class="studio-card" style="margin-bottom: 18px;">
+          <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap;">
+            <div>
+              <h3 style="margin: 0; color: var(--gold);" data-i18n="creatorModelsHeading">Browse Admin-Approved Models</h3>
+              <p style="margin: 4px 0 0; font-size: 0.85rem; color: var(--text-secondary);" data-i18n="creatorModelsSub">
+                Inspect privacy-safe model photos &amp; details, then send a Casting Inquiry, Request Audition, or Book Model for Shoot.
+              </p>
+            </div>
+            <span id="creatorModelsCountBadge" class="badge">0 Models</span>
+          </div>
+          <div class="creator-models-toolbar">
+            <input id="creatorModelsSearchInput" type="search" class="input" placeholder="Search approved models by name, city, or skill..." />
+            <div class="creator-gender-pills" role="group" aria-label="Filter approved models by gender">
+              <button type="button" class="chip-btn active" data-creator-model-gender="all" aria-pressed="true" data-i18n="statusAll">All</button>
+              <button type="button" class="chip-btn" data-creator-model-gender="Female" aria-pressed="false">Female</button>
+              <button type="button" class="chip-btn" data-creator-model-gender="Male" aria-pressed="false">Male</button>
+            </div>
+          </div>
+        </div>
+        <div id="creatorPublicModelsGrid" class="cards-grid"></div>
+      </div>
+
+      <!-- TAB 3: BOOK MODEL / SEND CASTING INQUIRY / REQUEST AUDITION -->
+      <div id="creatorTabBooking" class="creator-tab-panel hidden" role="tabpanel" aria-labelledby="creatorTabBtnBooking" hidden>
+        <form id="creatorBookingForm" class="studio-card form-grid two-col" novalidate>
+          <div class="field full">
+            <h3 style="margin: 0; color: var(--gold);" data-i18n="creatorBookingHeading">Book Model for Shoot / Casting / Audition</h3>
+            <p style="margin: 4px 0 0; font-size: 0.85rem; color: var(--text-secondary);" data-i18n="creatorBookingSub">
+              Requests go directly to the Studio Admin Dashboard for fast approval and model coordination.
+            </p>
+          </div>
+          <div class="field">
+            <label for="creatorBookRequestKind" data-i18n="creatorRequestKindLabel">Request Type</label>
+            <select id="creatorBookRequestKind" class="input" required>
+              <option value="Model Shoot Booking">Book Model for Shoot</option>
+              <option value="Casting Inquiry">Send Casting Inquiry</option>
+              <option value="Audition Request">Request Audition</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="creatorBookRequirement" data-i18n="companyModelReqLabel">Model Requirement</label>
+            <select id="creatorBookRequirement" class="input" required>
+              <option value="Female Models">Female Models</option>
+              <option value="Male Models">Male Models</option>
+              <option value="Both">Both Male &amp; Female Models</option>
+              <option value="Multiple Models">Multiple Models</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="creatorBookCount" data-i18n="companyModelsCountLabel">Number of Models Required</label>
+            <input id="creatorBookCount" class="input" type="number" min="1" max="50" value="1" required />
+          </div>
+          <div class="field">
+            <label for="creatorBookEventType" data-i18n="companyEventTypeLabel">Event / Shoot Type</label>
+            <select id="creatorBookEventType" class="input" required>
+              <option value="Music Video">Music Video</option>
+              <option value="Photoshoot">Photoshoot / Reels Shoot</option>
+              <option value="Advertisement">Advertisement / Commercial</option>
+              <option value="Brand Promotion">Brand Promotion</option>
+              <option value="Fashion Show">Fashion Show</option>
+              <option value="Wedding">Wedding / Event</option>
+              <option value="Other">Other</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="creatorBookEventDate" data-i18n="companyEventDateLabel">Event Date</label>
+            <input id="creatorBookEventDate" class="input" type="date" required />
+          </div>
+          <div class="field">
+            <label for="creatorBookLocation" data-i18n="companyEventLocationLabel">Event Location / City</label>
+            <input id="creatorBookLocation" class="input" type="text" required minlength="2" maxlength="200" placeholder="Sirsa, Chandigarh, Delhi..." />
+          </div>
+          <div class="field">
+            <label for="creatorBookBudget" data-i18n="companyBudgetLabel">Estimated Budget (INR)</label>
+            <input id="creatorBookBudget" class="input" type="text" required minlength="2" maxlength="80" placeholder="e.g., ₹15,000 – ₹45,000" />
+          </div>
+          <div class="field">
+            <label for="creatorBookBrandName" data-i18n="creatorBrandNameLabel">Creator / Company Name</label>
+            <input id="creatorBookBrandName" class="input" type="text" required minlength="2" maxlength="120" />
+          </div>
+          <div class="field">
+            <label for="creatorBookContactPerson" data-i18n="creatorFullNameLabel">Full Name</label>
+            <input id="creatorBookContactPerson" class="input" type="text" required minlength="2" maxlength="100" />
+          </div>
+          <div class="field">
+            <label for="creatorBookMobile" data-i18n="creatorMobileLabel">Mobile Number</label>
+            <input id="creatorBookMobile" class="input" type="tel" required minlength="10" maxlength="20" />
+          </div>
+          <div class="field">
+            <label for="creatorBookEmail" data-i18n="emailLabel">Email Address</label>
+            <input id="creatorBookEmail" class="input" type="email" required maxlength="128" />
+          </div>
+          <div class="field">
+            <label for="creatorBookAddress" data-i18n="companyAddressLabel">City / Full Address</label>
+            <input id="creatorBookAddress" class="input" type="text" required minlength="4" maxlength="260" placeholder="City, State" />
+          </div>
+          <div class="field full">
+            <label data-i18n="companyRequestedModelsLabel">Selected Specific Models (Optional)</label>
+            <div id="creatorSelectedModelsBar" class="selected-models-bar"></div>
+          </div>
+          <div class="field full">
+            <label for="creatorBookDetails" data-i18n="companyDetailsLabel">Detailed Requirements (Dress code, timings, shoot brief)</label>
+            <textarea id="creatorBookDetails" rows="4" class="input" required minlength="10" maxlength="2000" placeholder="Share shoot concept, outfit/look expectations, audition format, call time, and deliverables..."></textarea>
+          </div>
+          <div class="field full">
+            <button id="submitCreatorBookingBtn" type="submit" class="btn-gold" data-i18n="creatorSubmitBookingBtn">Submit Creator Booking Request</button>
+          </div>
+        </form>
+      </div>
+
+      <!-- TAB 4: MY BOOKING REQUESTS & STATUS -->
+      <div id="creatorTabRequests" class="creator-tab-panel hidden" role="tabpanel" aria-labelledby="creatorTabBtnRequests" hidden>
+        <div class="studio-card" style="margin-bottom: 14px;">
+          <h3 style="margin: 0; color: var(--gold);" data-i18n="creatorRequestsHeading">My Booking Requests &amp; Live Status</h3>
+          <p style="margin: 4px 0 0; font-size: 0.85rem; color: var(--text-secondary);" data-i18n="creatorRequestsSub">
+            Track real-time Admin decisions (Pending, Approved, or Rejected) and studio coordination notes.
+          </p>
+        </div>
+        <div id="creatorMyBookingsList" style="display: flex; flex-direction: column; gap: 12px;"></div>
+      </div>
+
+      <!-- TAB 5: CONTACT ADMIN -->
+      <div id="creatorTabContact" class="creator-tab-panel hidden" role="tabpanel" aria-labelledby="creatorTabBtnContact" hidden>
+        <div class="studio-card creator-contact-card">
+          <span class="eyebrow">DIRECT STUDIO COORDINATION</span>
+          <h3 style="margin: 6px 0 0; color: var(--gold);" data-i18n="creatorContactHeading">Contact Studio Admin</h3>
+          <p style="margin: 6px 0 0; font-size: 0.9rem; color: var(--text-secondary);" data-i18n="creatorContactSub">
+            Need urgent casting coordination, custom shoot quotes, or audition slots? Message STAR ARTIST STUDIO Admin directly.
+          </p>
+          <div class="creator-contact-actions">
+            <button id="creatorContactAdminChatBtn" type="button" class="btn-gold" data-i18n="creatorContactChatBtn">Open Private Studio Chat</button>
+            <a id="creatorContactWhatsAppLink" class="btn-outline" href="https://wa.me/919541024098" target="_blank" rel="noopener noreferrer" data-i18n="creatorContactWhatsAppBtn">WhatsApp Studio Admin</a>
+            <a id="creatorContactEmailLink" class="btn-outline" href="mailto:chanderstudio0@gmail.com?subject=Content%20Creator%20Inquiry%20-%20STAR%20ARTIST%20STUDIO" data-i18n="creatorContactEmailBtn">Email Studio Admin</a>
+          </div>
         </div>
       </div>
     </section>
@@ -2225,6 +2501,7 @@
           <a href="#catalog" data-route="catalog" data-i18n="navCatalog">Catalog</a>
           <a href="#booking" data-route="booking" data-i18n="navBooking">Book Shoot</a>
           <a href="#companies" data-route="companies" data-i18n="navCompanies">Companies</a>
+          <a href="#creators" data-route="creators" data-i18n="navCreators">Creators</a>
           <a href="mailto:chanderstudio0@gmail.com">chanderstudio0@gmail.com</a>
         </div>
       </div>
@@ -2256,6 +2533,10 @@
     <button class="bottom-nav-btn" data-route="companies">
       <span>✦</span>
       <span data-i18n="navCompanies">Companies</span>
+    </button>
+    <button class="bottom-nav-btn" data-route="creators">
+      <span>▶</span>
+      <span data-i18n="navCreators">Creators</span>
     </button>
     <button class="bottom-nav-btn" data-route="network">
       <span>◎</span>

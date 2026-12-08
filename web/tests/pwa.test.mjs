@@ -14611,9 +14611,9 @@ test("All website WhatsApp links, buttons, and contact data consistently use 954
   assert.equal(dataMod.STUDIO_CONTACT.formattedWhatsapp, "+91 9541024098");
   assert.equal(dataMod.STUDIO_CONTACT.whatsappUrl, expectedUrl);
 
-  // 2. Every wa.me link in index.html points to the verified URL (Home + About Desk + About CTA)
+  // 2. Every wa.me link in index.html points to the verified URL (Home + About Desk + About CTA + Creators Contact Admin)
   const htmlWaLinks = [...html.matchAll(/href="(https:\/\/wa\.me\/[^"]+)"/g)].map((m) => m[1]);
-  assert.equal(htmlWaLinks.length, 3, "Expected 3 WhatsApp links in web/index.html");
+  assert.equal(htmlWaLinks.length, 4, "Expected 4 WhatsApp links in web/index.html");
   for (const href of htmlWaLinks) {
     assert.equal(href, expectedUrl);
   }
@@ -15005,5 +15005,567 @@ test("Newsletter Central Firestore Persistence: deterministic SHA-256 doc ID, du
   assert.ok(appJs.includes("renderAdminNewsletterSubscribersHtml"));
 });
 
+test("Content Creator Registration, Auth Intent, Dashboard, Booking System & Admin Directory", async () => {
+  const creatorMod = await import(path.join(webDir, "js/content-creator.js"));
+  const authGateMod = await import(path.join(webDir, "js/auth-gate.js"));
+  const companyMod = await import(path.join(webDir, "js/company-booking.js"));
+  const { TRANSLATIONS } = await import(path.join(webDir, "js/i18n.js"));
+  const tEn = (k) => TRANSLATIONS.en[k] || k;
+
+  // 1. Validate all 9 Content Creator Registration fields + URL & Photo sanitization
+  const validPhoto = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgK";
+  const goodRes = creatorMod.validateContentCreatorRegistration(
+    {
+      fullName: "Rohan Verma",
+      creatorName: "Rohan Beats Official",
+      city: "Sirsa",
+      state: "Haryana",
+      email: "ROHAN.BEATS@Example.com",
+      mobileNumber: "+91 9876543210",
+      contentCategory: "Music Video Production",
+      experience: "3-5 Years",
+      portfolioLinks: "https://youtube.com/@rohanbeats\ninstagram.com/rohanbeats",
+      profilePhotoUrl: validPhoto
+    },
+    "en"
+  );
+  assert.equal(goodRes.valid, true);
+  assert.equal(goodRes.cleaned.email, "rohan.beats@example.com");
+  assert.equal(goodRes.cleaned.portfolioLinks.length, 2);
+  assert.equal(goodRes.cleaned.portfolioLinks[0], "https://youtube.com/@rohanbeats");
+  assert.equal(goodRes.cleaned.portfolioLinks[1], "https://instagram.com/rohanbeats");
+  assert.equal(goodRes.cleaned.profilePhotoUrl, validPhoto);
+
+  // Reject unsafe javascript: URLs and oversized/invalid photo payloads
+  const badRes = creatorMod.validateContentCreatorRegistration(
+    {
+      fullName: "R",
+      creatorName: "",
+      city: "",
+      state: "",
+      email: "bad-email",
+      mobileNumber: "123",
+      contentCategory: "InvalidCategory",
+      experience: "InvalidExp",
+      portfolioLinks: "javascript:alert(1)",
+      profilePhotoUrl: "javascript:alert(2)"
+    },
+    "hi"
+  );
+  assert.equal(badRes.valid, false);
+  assert.ok(badRes.errors.length >= 8);
+  assert.equal(creatorMod.sanitizeCreatorProfilePhotoUrl("data:image/svg+xml;base64,PHN2Zz4="), "");
+  assert.equal(
+    creatorMod.sanitizeCreatorProfilePhotoUrl(`data:image/jpeg;base64,${"A".repeat(185000)}`),
+    ""
+  );
+
+  // 2. Auth Gate supports #creator-login and #creator-signup routing directly into #creators
+  assert.equal(authGateMod.extractAuthRouteFromUrl({ hash: "#creator-signup" }), "signup");
+  assert.equal(authGateMod.extractAuthRouteFromUrl({ hash: "#creator-login" }), "login");
+  assert.equal(authGateMod.isCreatorAuthIntent({ hash: "#creator-signup" }), true);
+  assert.equal(authGateMod.isCreatorAuthIntent({ requestedRoute: "creators" }), true);
+
+  const unauthCreatorAccess = authGateMod.resolveAuthenticatedAccess({
+    requestedRoute: "",
+    hash: "#creator-signup",
+    user: null,
+    isAdmin: false
+  });
+  assert.equal(unauthCreatorAccess.authenticated, false);
+  assert.equal(unauthCreatorAccess.authMode, "signup");
+  assert.equal(unauthCreatorAccess.creatorIntent, true);
+  assert.equal(unauthCreatorAccess.postAuthRoute, "creators");
+
+  const authCreatorAccess = authGateMod.resolveAuthenticatedAccess({
+    requestedRoute: "creators",
+    hash: "#creators",
+    user: { uid: "creator_u1", isAnonymous: false, email: "rohan@example.com" },
+    isAdmin: false
+  });
+  assert.equal(authCreatorAccess.authenticated, true);
+  assert.equal(authCreatorAccess.route, "creators");
+
+  // 3. Creator Profile Card & My Booking Requests rendering (Pending / Approved / Rejected + XSS safety)
+  const profileHtml = creatorMod.renderContentCreatorProfileCardHtml({
+    profile: {
+      fullName: 'Rohan <script>alert(1)</script>',
+      creatorName: "Rohan Beats Studio",
+      city: "Sirsa",
+      state: "Haryana",
+      email: "rohan@example.com",
+      mobileNumber: "+91 9876543210",
+      contentCategory: "YouTube",
+      experience: "3-5 Years",
+      portfolioLinks: ["https://youtube.com/@rohanbeats", "javascript:alert(9)"],
+      profilePhotoUrl: validPhoto
+    },
+    t: tEn
+  });
+  assert.ok(profileHtml.includes('data-creator-profile-card="true"'));
+  assert.equal(profileHtml.includes("<script>"), false);
+  assert.equal(profileHtml.includes("javascript:"), false);
+  assert.ok(profileHtml.includes("youtube.com"));
+
+  const sampleCreatorBookings = [
+    {
+      id: "cb_1",
+      companyName: "Rohan Beats Studio",
+      organizationType: "Verified Content Creator",
+      requestKind: "Model Shoot Booking",
+      creatorCategory: "Music Video Production",
+      eventType: "Music Video",
+      modelsCount: 2,
+      modelRequirement: "Female Models",
+      eventDate: "2026-12-20",
+      eventLocation: "Sirsa",
+      budget: "₹40,000",
+      detailedRequirements: "Lead female model for 4K Punjabi music video shoot.",
+      requestedModelNames: ["Ananya Verma"],
+      status: "Pending"
+    },
+    {
+      id: "cb_2",
+      companyName: "Rohan Beats Studio",
+      organizationType: "Verified Content Creator",
+      requestKind: "Audition Request",
+      creatorCategory: "YouTube",
+      eventType: "Advertisement",
+      modelsCount: 1,
+      modelRequirement: "Male Models",
+      eventDate: "2026-12-22",
+      eventLocation: "Chandigarh",
+      budget: "₹20,000",
+      detailedRequirements: "Audition & look-test for commercial reel.",
+      adminNotes: "Approved! Slot confirmed for 3 PM.",
+      status: "Approved"
+    },
+    {
+      id: "cb_3",
+      companyName: "Rohan Beats Studio",
+      organizationType: "Verified Content Creator",
+      requestKind: "Casting Inquiry",
+      creatorCategory: "Instagram Reels / Shorts",
+      eventType: "Photoshoot",
+      modelsCount: 1,
+      modelRequirement: "Female Models",
+      eventDate: "2026-12-25",
+      eventLocation: "Delhi",
+      budget: "₹12,000",
+      detailedRequirements: "Fashion reels collaboration inquiry.",
+      status: "Rejected"
+    }
+  ];
+
+  const reqsHtml = creatorMod.renderCreatorBookingRequestsHtml({
+    requests: sampleCreatorBookings,
+    t: tEn
+  });
+  assert.ok(reqsHtml.includes('data-creator-booking-status="Pending"'));
+  assert.ok(reqsHtml.includes('data-creator-booking-status="Approved"'));
+  assert.ok(reqsHtml.includes('data-creator-booking-status="Rejected"'));
+  assert.ok(reqsHtml.includes("Audition Request"));
+  assert.ok(reqsHtml.includes("Approved! Slot confirmed for 3 PM."));
+
+  // 4. Admin Dashboard filter ("creators") + Registered Content Creators directory
+  const mixedRequests = [
+    ...sampleCreatorBookings,
+    {
+      id: "cb_corp",
+      companyName: "Royal Textiles Ltd",
+      organizationType: "Company",
+      eventType: "Fashion Show",
+      status: "Pending"
+    }
+  ];
+  const creatorsOnly = companyMod.filterAdminCompanyRequests(mixedRequests, "creators");
+  assert.equal(creatorsOnly.length, 3);
+
+  const dirHtml = creatorMod.renderAdminContentCreatorsDirectoryHtml({
+    creators: [goodRes.cleaned],
+    t: tEn
+  });
+  const adminSectionHtml = companyMod.renderAdminCompanyRequestsSectionHtml({
+    requests: mixedRequests,
+    companies: [],
+    filter: "creators",
+    contentCreatorsHtml: dirHtml,
+    t: tEn
+  });
+  assert.ok(adminSectionHtml.includes('data-adm-comp-filter="creators"'));
+  assert.ok(adminSectionHtml.includes('data-admin-creators-directory="true"'));
+  assert.ok(adminSectionHtml.includes("Rohan Beats Official"));
+
+  // 5. HTML, Rules, Firebase & App wiring assertions (no duplicate collections/views)
+  const indexHtml = fs.readFileSync(path.join(webDir, "index.html"), "utf8");
+  const rulesText = fs.readFileSync(path.resolve(webDir, "../firestore.rules"), "utf8");
+  const firebaseJs = fs.readFileSync(path.join(webDir, "js/firebase.js"), "utf8");
+  const appJs = fs.readFileSync(path.join(webDir, "js/app.js"), "utf8");
+
+  assert.ok(indexHtml.includes('id="view-creators"'));
+  assert.ok(indexHtml.includes('id="authAccountCreatorBtn"'));
+  assert.ok(indexHtml.includes('id="contentCreatorProfileForm"'));
+  assert.ok(indexHtml.includes('id="creatorBookingForm"'));
+  assert.ok(indexHtml.includes('id="creatorContactAdminChatBtn"'));
+  assert.ok(rulesText.includes("match /contentCreators/{creatorId}"));
+  assert.ok(firebaseJs.includes("export async function fetchMyContentCreatorProfile"));
+  assert.ok(firebaseJs.includes("export async function saveContentCreatorProfile"));
+  assert.ok(appJs.includes("renderContentCreatorDashboard"));
+  assert.ok(appJs.includes("renderAdminContentCreatorsDirectoryHtml"));
+});
+
+test("web/js/modules/creator-registration.js hooks into Firebase Auth flows and updates Firestore creators collection", async () => {
+  const regMod = await import(path.join(webDir, "js/modules/creator-registration.js"));
+  assert.equal(regMod.CREATORS_COLLECTION, "creators");
+
+  // 1. Email registration flow creates Firebase Auth user and initializes Firestore creators/{uid}
+  const savedWrites = [];
+  const fakeUser = {
+    uid: "creator_uid_901",
+    email: "priya.reels@example.com",
+    displayName: "Priya Kapoor",
+    isAnonymous: false,
+    providerData: [{ providerId: "password" }]
+  };
+  const emailRegRes = await regMod.registerCreatorWithEmail(
+    {
+      fullName: "Priya Kapoor",
+      email: "PRIYA.REELS@Example.com",
+      password: "Password123",
+      confirmPassword: "Password123"
+    },
+    {
+      registerWithEmailPassword: async (email, password, opts) => {
+        assert.equal(email, "priya.reels@example.com");
+        assert.equal(password, "Password123");
+        assert.equal(opts.fullName, "Priya Kapoor");
+        return { user: fakeUser };
+      },
+      fetchCreatorProfile: async () => null,
+      upsertCreatorProfile: async (payload, opts) => {
+        savedWrites.push({ payload, opts });
+        return { id: fakeUser.uid, userId: fakeUser.uid, ...payload };
+      }
+    }
+  );
+  assert.equal(emailRegRes.ok, true);
+  assert.equal(emailRegRes.user.uid, "creator_uid_901");
+  assert.equal(savedWrites.length, 1);
+  assert.equal(savedWrites[0].opts.isAuthBootstrap, true);
+  assert.equal(savedWrites[0].payload.profileCompleted, false);
+  assert.equal(savedWrites[0].payload.email, "priya.reels@example.com");
+  assert.equal(savedWrites[0].payload.authProvider, "password");
+
+  // 2. Google Auth flow syncs creators/{uid} without overwriting an existing completed profile
+  let googleUpsertCalled = false;
+  const existingProfile = {
+    id: "creator_uid_902",
+    userId: "creator_uid_902",
+    fullName: "Aman Gill",
+    creatorName: "Aman Beats",
+    city: "Sirsa",
+    state: "Haryana",
+    email: "aman@example.com",
+    mobileNumber: "+91 9876543210",
+    contentCategory: "YouTube",
+    experience: "3-5 Years",
+    portfolioLinks: ["https://youtube.com/@amanbeats"],
+    profileCompleted: true
+  };
+  const googleRes = await regMod.authenticateCreatorWithGoogle(
+    { mode: "login" },
+    {
+      signInWithGooglePopup: async ({ mode }) => {
+        assert.equal(mode, "login");
+        return {
+          user: {
+            uid: "creator_uid_902",
+            email: "aman@example.com",
+            displayName: "Aman Gill",
+            isAnonymous: false
+          }
+        };
+      },
+      fetchCreatorProfile: async () => existingProfile,
+      upsertCreatorProfile: async () => {
+        googleUpsertCalled = true;
+        return existingProfile;
+      }
+    }
+  );
+  assert.equal(googleRes.ok, true);
+  assert.equal(googleRes.profile.creatorName, "Aman Beats");
+  assert.equal(googleUpsertCalled, false);
+
+  // 3. Profile management validates all 9 fields, blocks invalid/unsafe input, and saves profileCompleted: true
+  const invalidSave = await regMod.saveCreatorProfileManagement(
+    {
+      fullName: "A",
+      creatorName: "",
+      city: "",
+      state: "",
+      email: "invalid",
+      mobileNumber: "12",
+      contentCategory: "Bad",
+      experience: "Bad",
+      portfolioLinks: "javascript:alert(1)"
+    },
+    { user: fakeUser, lang: "en" }
+  );
+  assert.equal(invalidSave.ok, false);
+  assert.ok(invalidSave.errors.length >= 6);
+
+  const validPhoto = `data:image/jpeg;base64,${"A".repeat(160)}==`;
+  let fullSavedPayload = null;
+  const validSave = await regMod.saveCreatorProfileManagement(
+    {
+      fullName: "Priya Kapoor",
+      creatorName: "Priya Glam Reels",
+      city: "Chandigarh",
+      state: "Punjab",
+      email: "priya.reels@example.com",
+      mobileNumber: "+91 9811122233",
+      contentCategory: "Instagram Reels / Shorts",
+      experience: "1-2 Years",
+      portfolioLinks: "https://instagram.com/priyaglam",
+      profilePhotoUrl: validPhoto
+    },
+    { user: fakeUser, lang: "en" },
+    {
+      upsertCreatorProfile: async (payload, opts) => {
+        assert.equal(opts.isAuthBootstrap, false);
+        fullSavedPayload = payload;
+        return { id: fakeUser.uid, userId: fakeUser.uid, ...payload };
+      }
+    }
+  );
+  assert.equal(validSave.ok, true);
+  assert.equal(fullSavedPayload.profileCompleted, true);
+  assert.equal(fullSavedPayload.creatorName, "Priya Glam Reels");
+  assert.equal(fullSavedPayload.portfolioLinks[0], "https://instagram.com/priyaglam");
+
+  // 4. Verify Firestore rules, firebase.js, and app.js all hook into `creators` & creator-registration.js
+  const rulesText = fs.readFileSync(path.resolve(webDir, "../firestore.rules"), "utf8");
+  const firebaseJs = fs.readFileSync(path.join(webDir, "js/firebase.js"), "utf8");
+  const appJs = fs.readFileSync(path.join(webDir, "js/app.js"), "utf8");
+
+  assert.ok(rulesText.includes("match /creators/{creatorId}"));
+  assert.ok(firebaseJs.includes('export const CREATORS_COLLECTION = "creators";'));
+  assert.ok(firebaseJs.includes("export async function upsertCreatorProfile"));
+  assert.ok(firebaseJs.includes("export async function fetchCreatorProfile"));
+  assert.ok(appJs.includes('./modules/creator-registration.js'));
+  assert.ok(appJs.includes("registerCreatorWithEmail"));
+  assert.ok(appJs.includes("authenticateCreatorWithGoogle"));
+  assert.ok(appJs.includes("signInCreatorWithEmail"));
+  assert.ok(appJs.includes("createCreatorRegistrationController"));
+  assert.ok(appJs.includes("renderCreatorAuthStatusHtml"));
+
+  // 5. Portfolio Links is strictly mandatory (empty string rejected)
+  const missingLinksRes = regMod.validateContentCreatorRegistration(
+    {
+      fullName: "Priya Kapoor",
+      creatorName: "Priya Glam Reels",
+      city: "Chandigarh",
+      state: "Punjab",
+      email: "priya.reels@example.com",
+      mobileNumber: "+91 9811122233",
+      contentCategory: "YouTube",
+      experience: "1-2 Years",
+      portfolioLinks: ""
+    },
+    "en"
+  );
+  assert.equal(missingLinksRes.valid, false);
+  assert.ok(missingLinksRes.errors.some((msg) => msg.toLowerCase().includes("portfolio")));
+
+  // 6. Integrated Firebase Auth status strip renders authenticated and unauthenticated states safely
+  const authedStripHtml = regMod.renderCreatorAuthStatusHtml({
+    user: {
+      uid: "creator_uid_901",
+      email: 'creator+<script>@example.com',
+      isAnonymous: false,
+      providerData: [{ providerId: "google.com" }]
+    },
+    t: (k) => k
+  });
+  assert.ok(authedStripHtml.includes('data-creator-auth-state="authenticated"'));
+  assert.ok(authedStripHtml.includes("Google Auth"));
+  assert.equal(authedStripHtml.includes("<script>"), false);
+
+  const unauthStripHtml = regMod.renderCreatorAuthStatusHtml({ user: null, t: (k) => k });
+  assert.ok(unauthStripHtml.includes('data-creator-auth-state="unauthenticated"'));
+  assert.ok(unauthStripHtml.includes('id="creatorInlineGoogleAuthBtn"'));
+  assert.ok(unauthStripHtml.includes('id="creatorInlineEmailAuthBtn"'));
+
+  // 7. Creator Dashboard registration form enforces required attributes on all mandatory fields
+  const indexHtml = fs.readFileSync(path.join(webDir, "index.html"), "utf8");
+  assert.ok(indexHtml.includes('id="creatorAuthStatusBar"'));
+  assert.ok(indexHtml.includes('id="creatorRegFormAlert"'));
+  assert.ok(indexHtml.includes('id="creatorFullName" class="input" type="text" required aria-required="true"'));
+  assert.ok(indexHtml.includes('id="creatorBrandName" class="input" type="text" required aria-required="true"'));
+  assert.ok(indexHtml.includes('id="creatorCity" class="input" type="text" required aria-required="true"'));
+  assert.ok(indexHtml.includes('id="creatorState" class="input" type="text" required aria-required="true"'));
+  assert.ok(indexHtml.includes('id="creatorMobile" class="input" type="tel" required aria-required="true"'));
+  assert.ok(indexHtml.includes('id="creatorCategory" class="input" required aria-required="true"'));
+  assert.ok(indexHtml.includes('id="creatorPortfolioLinks" rows="3" class="input" required aria-required="true"'));
+});
+
+test("Booking status modal and #view-portal associated CSS components consistently use the studio Black and Gold theme tokens", () => {
+  const css = fs.readFileSync(path.join(webDir, "styles.css"), "utf8");
+  const html = fs.readFileSync(path.join(webDir, "index.html"), "utf8");
+
+  // 1. Modal markup uses studio modal-card, eyebrow, icon-btn, and btn-gold primitives
+  const modalBlockMatch = html.match(/id="bookingStatusInfoModal"[\s\S]*?<\/div>\s*<\/div>\s*<\/div>/);
+  assert.ok(modalBlockMatch, "bookingStatusInfoModal markup must exist in web/index.html");
+  const modalHtml = modalBlockMatch[0];
+  assert.ok(modalHtml.includes('class="modal-card bst-info-modal-card"'));
+  assert.ok(modalHtml.includes('class="eyebrow"'));
+  assert.ok(modalHtml.includes('class="icon-btn bst-info-modal-close-btn"'));
+  assert.ok(modalHtml.includes('class="btn-gold btn-sm bst-info-modal-confirm-btn"'));
+
+  // 2. Modal & #view-portal CSS components use studio Black + Gold tokens (no off-palette cool navy backgrounds)
+  const bstModalStart = css.indexOf("#bookingStatusInfoModal {");
+  const bstModalEnd = css.indexOf(".bst-chart-mount {");
+  assert.ok(bstModalStart > 0 && bstModalEnd > bstModalStart, "Booking status modal and #view-portal CSS block must exist");
+  const scopedCss = css.slice(bstModalStart, bstModalEnd);
+
+  assert.ok(scopedCss.includes("border: 1px solid var(--gold);"), "Modal card & tooltips must use studio --gold borders");
+  assert.ok(scopedCss.includes("border-radius: var(--radius-lg);"), "Modal card must use studio --radius-lg");
+  assert.ok(scopedCss.includes("border-radius: var(--radius-md);"), "Modal status cards and tooltips must use studio --radius-md");
+  assert.ok(scopedCss.includes("var(--gold-container)"), "Buttons and badges must use studio --gold-container");
+  assert.ok(scopedCss.includes("var(--on-gold-container)"), "Buttons and badges must use studio --on-gold-container");
+  assert.ok(scopedCss.includes("var(--shadow-gold)"), "Cards and modal must use studio --shadow-gold");
+  assert.ok(scopedCss.includes("linear-gradient(135deg, var(--gold-light), var(--gold))"), "Primary modal/portal buttons must match .btn-gold gradient");
+  assert.equal(scopedCss.includes("rgba(14, 15, 22"), false, "Must not use off-palette navy-black rgba(14, 15, 22) backgrounds");
+  assert.equal(scopedCss.includes("#f3d57a"), false, "Must use studio --gold-light token instead of off-palette #f3d57a");
+});
+
+test("Spark-Free (₹0) Gmail Apps Script Email Relay client enforces URL allowlist, zero secrets, and wires all 7 alert triggers", async () => {
+  const relayMod = await import(pathToFileURL(path.join(webDir, "js/email-relay.js")).href);
+
+  // 1. Strict Google Apps Script URL allowlist
+  assert.equal(relayMod.isValidAppsScriptRelayUrl(""), true);
+  assert.equal(relayMod.isValidAppsScriptRelayUrl("https://script.google.com/macros/s/AKfycbx1234567890abcd/exec"), true);
+  assert.equal(relayMod.isValidAppsScriptRelayUrl("https://evil.example.com/macros/s/AKfycbx123456/exec"), false);
+  assert.equal(relayMod.isValidAppsScriptRelayUrl("http://script.google.com/macros/s/AKfycbx123456/exec"), false);
+
+  // 2. Dispatch uses text/plain + live Firebase ID token with zero passwords
+  let capturedReq = null;
+  const res = await relayMod.dispatchSparkEmailEvent({
+    relayConfig: {
+      enabled: true,
+      relayUrl: "https://script.google.com/macros/s/AKfycbx1234567890abcd/exec",
+      notifyPayments: true
+    },
+    eventType: "payment_submitted",
+    docId: "pay_demo_101",
+    idToken: "live_firebase_id_token_xyz",
+    fetchImpl: async (url, opts) => {
+      capturedReq = { url, opts };
+      return {
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify({ ok: true, sent: true, remainingDailyQuota: 98 })
+      };
+    }
+  });
+  assert.equal(res.ok, true);
+  assert.equal(res.sent, true);
+  assert.equal(res.remainingDailyQuota, 98);
+  assert.equal(capturedReq.opts.headers["Content-Type"], "text/plain;charset=utf-8");
+  const parsedBody = JSON.parse(capturedReq.opts.body);
+  assert.equal(parsedBody.eventType, "payment_submitted");
+  assert.equal(parsedBody.docId, "pay_demo_101");
+  assert.equal(parsedBody.idToken, "live_firebase_id_token_xyz");
+  assert.equal("password" in parsedBody, false);
+  assert.equal("secret" in parsedBody, false);
+
+  // 3. Disabled category skips cleanly
+  const skipped = await relayMod.dispatchSparkEmailEvent({
+    relayConfig: {
+      enabled: true,
+      relayUrl: "https://script.google.com/macros/s/AKfycbx1234567890abcd/exec",
+      notifyModelStatus: false
+    },
+    eventType: "model_status_changed",
+    docId: "mdl_101",
+    idToken: "token_123"
+  });
+  assert.equal(skipped.skipped, true);
+
+  // 4. Admin panel renders all 7 toggle checkboxes & live test button
+  const panelHtml = relayMod.renderSparkEmailRelayPanelHtml({
+    relayConfig: {
+      enabled: true,
+      relayUrl: "https://script.google.com/macros/s/AKfycbx1234567890abcd/exec"
+    },
+    lastTestResult: { ok: true, sent: true, remainingDailyQuota: 97 }
+  });
+  for (const token of [
+    'id="sparkEmailRelayForm"',
+    'id="sparkRelayUrlInput"',
+    'id="sparkRelayAdminNew"',
+    'id="sparkRelayCreatorReg"',
+    'id="sparkRelayModelStatus"',
+    'id="sparkRelayWedding"',
+    'id="sparkRelayProHiring"',
+    'id="sparkRelayPayments"',
+    'id="sparkRelayCreatorBooking"',
+    'data-spark-relay-test="true"',
+    "97 / 100"
+  ]) {
+    assert.ok(panelHtml.includes(token), `Spark relay Admin panel missing: ${token}`);
+  }
+
+  // 5. Verify all 12 event triggers are wired in web/js/firebase.js
+  const fbSrc = fs.readFileSync(path.join(webDir, "js/firebase.js"), "utf8");
+  for (const ev of [
+    "new_booking",
+    "booking_status_changed",
+    "new_model_application",
+    "model_status_changed",
+    "creator_registered",
+    "creator_booking_created",
+    "creator_booking_status_changed",
+    "professional_hiring_created",
+    "outsourcing_request_created",
+    "payment_submitted",
+    "payment_status_changed",
+    "admin_test_email"
+  ]) {
+    assert.ok(fbSrc.includes(`"${ev}"`), `web/js/firebase.js missing Spark relay trigger: ${ev}`);
+  }
+
+  // 6. Verify 15s AbortController timeout protection in web/js/email-relay.js
+  assert.equal(relayMod.SPARK_RELAY_TIMEOUT_MS, 15000);
+  const timedOut = await relayMod.dispatchSparkEmailEvent({
+    relayConfig: {
+      enabled: true,
+      relayUrl: "https://script.google.com/macros/s/AKfycbx1234567890abcd/exec",
+      notifyPayments: true
+    },
+    eventType: "payment_submitted",
+    docId: "pay_timeout_101",
+    idToken: "live_firebase_id_token_xyz",
+    timeoutMs: 25,
+    fetchImpl: (_url, opts) =>
+      new Promise((_resolve, reject) => {
+        assert.ok(opts.signal, "fetch must receive AbortController signal");
+        opts.signal.addEventListener("abort", () => {
+          const err = new Error("Aborted");
+          err.name = "AbortError";
+          reject(err);
+        });
+      })
+  });
+  assert.equal(timedOut.ok, false);
+  assert.equal(timedOut.reason, "request_timeout");
+
+  // 7. Verify adminSendSparkRelayTestEmail uses firestore.rules subject/isRead/source fields
+  const testEmailBlock = fbSrc.slice(fbSrc.indexOf("export async function adminSendSparkRelayTestEmail"));
+  assert.ok(testEmailBlock.includes('subject: "Spark-Free Gmail Relay Test Email"'));
+  assert.ok(testEmailBlock.includes("isRead: true"));
+  assert.ok(!testEmailBlock.includes('title: "Spark-Free Gmail Relay Test Email"'));
+});
 
 

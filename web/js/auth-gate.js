@@ -36,8 +36,8 @@ export function extractAuthRouteFromUrl({ pathname = "", hash = "", search = "" 
     .split(/[?#]/)[0]
     .trim()
     .toLowerCase();
-  if (cleanHash === "login" || cleanHash === "signin") return "login";
-  if (cleanHash === "signup" || cleanHash === "register" || cleanHash === "create-account") {
+  if (cleanHash === "login" || cleanHash === "signin" || cleanHash === "creator-login") return "login";
+  if (cleanHash === "signup" || cleanHash === "register" || cleanHash === "create-account" || cleanHash === "creator-signup" || cleanHash === "creator-register") {
     return "signup";
   }
   if (cleanHash === "reset" || cleanHash === "forgot" || cleanHash === "forgot-password" || cleanHash === "reset-password") {
@@ -50,8 +50,8 @@ export function extractAuthRouteFromUrl({ pathname = "", hash = "", search = "" 
     .replace(/\.html$/i, "")
     .trim()
     .toLowerCase();
-  if (pathSeg === "login" || pathSeg === "signin") return "login";
-  if (pathSeg === "signup" || pathSeg === "register" || pathSeg === "create-account") {
+  if (pathSeg === "login" || pathSeg === "signin" || pathSeg === "creator-login") return "login";
+  if (pathSeg === "signup" || pathSeg === "register" || pathSeg === "create-account" || pathSeg === "creator-signup" || pathSeg === "creator-register") {
     return "signup";
   }
   if (pathSeg === "reset" || pathSeg === "forgot" || pathSeg === "forgot-password" || pathSeg === "reset-password") {
@@ -64,8 +64,8 @@ export function extractAuthRouteFromUrl({ pathname = "", hash = "", search = "" 
       const r = String(params.get("route") || params.get("auth") || params.get("mode") || "")
         .trim()
         .toLowerCase();
-      if (r === "login" || r === "signin") return "login";
-      if (r === "signup" || r === "register" || r === "create-account") return "signup";
+      if (r === "login" || r === "signin" || r === "creator-login") return "login";
+      if (r === "signup" || r === "register" || r === "create-account" || r === "creator-signup" || r === "creator-register") return "signup";
       if (r === "reset" || r === "forgot" || r === "forgot-password" || r === "reset-password") return "reset";
     } catch {
       // Ignore malformed query string
@@ -73,6 +73,44 @@ export function extractAuthRouteFromUrl({ pathname = "", hash = "", search = "" 
   }
 
   return "";
+}
+
+/**
+ * Detects whether the auth URL explicitly requested Content Creator login/signup onboarding.
+ */
+export function isCreatorAuthIntent({ requestedRoute = "", pathname = "", hash = "", search = "" } = {}) {
+  const req = String(requestedRoute || "").trim().toLowerCase();
+  if (req === "creator-login" || req === "creator-signup" || req === "creator-register" || req === "creators") {
+    return true;
+  }
+  const cleanHash = String(hash || "")
+    .replace(/^#/, "")
+    .replace(/^\/+/, "")
+    .split(/[?#]/)[0]
+    .trim()
+    .toLowerCase();
+  if (cleanHash === "creator-login" || cleanHash === "creator-signup" || cleanHash === "creator-register" || cleanHash === "creators") {
+    return true;
+  }
+  const pathSeg = String(pathname || "")
+    .replace(/^\/+/, "")
+    .split("/")[0]
+    .replace(/\.html$/i, "")
+    .trim()
+    .toLowerCase();
+  if (pathSeg === "creator-login" || pathSeg === "creator-signup" || pathSeg === "creator-register" || pathSeg === "creators") {
+    return true;
+  }
+  if (search) {
+    try {
+      const params = new URLSearchParams(String(search).startsWith("?") ? search : `?${search}`);
+      const acct = String(params.get("account") || params.get("role") || "").trim().toLowerCase();
+      if (acct === "creator" || acct === "content-creator") return true;
+    } catch {
+      // Ignore malformed query string
+    }
+  }
+  return false;
 }
 
 /**
@@ -103,11 +141,15 @@ export function resolveAuthenticatedAccess({
   const authenticated = isAuthenticatedMember(user);
   const verifiedAdmin = authenticated && Boolean(isAdmin && isAuthorizedAdminUser(user));
 
+  const creatorIntent = isCreatorAuthIntent({ requestedRoute, pathname, hash, search });
+
   if (!authenticated) {
     const authTarget = explicitAuthRoute || "login";
     const intendedService =
-      normalizedReq && !isAuthRoute(normalizedReq)
+      normalizedReq && !isAuthRoute(normalizedReq) && normalizedReq !== "creator-login" && normalizedReq !== "creator-signup"
         ? normalizedReq
+        : creatorIntent
+        ? "creators"
         : !explicitAuthRoute
         ? extractRequestedRoute({ pathname, hash, search })
         : "";
@@ -120,6 +162,7 @@ export function resolveAuthenticatedAccess({
         isPublicInfoRoute: true,
         route: intendedService,
         authMode: "login",
+        creatorIntent: false,
         redirectedToAuth: false,
         blockedAdminAttempt: false,
         shouldNormalizeUrl: false,
@@ -132,6 +175,7 @@ export function resolveAuthenticatedAccess({
       isPublicInfoRoute: false,
       route: authTarget,
       authMode: authTarget,
+      creatorIntent,
       redirectedToAuth: true,
       blockedAdminAttempt: adminRequested,
       shouldNormalizeUrl: true,
@@ -305,6 +349,7 @@ export function syncAuthGateDom(
       "view-booking",
       "view-models",
       "view-companies",
+      "view-creators",
       "view-network",
       "view-gallery",
       "view-notifications",

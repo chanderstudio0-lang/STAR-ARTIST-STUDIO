@@ -130,7 +130,7 @@ fun ServicesOfferedGridSection(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 6.dp)
+                .padding(horizontal = 14.dp, vertical = 5.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -140,7 +140,7 @@ fun ServicesOfferedGridSection(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         modifier = Modifier
-                            .size(32.dp)
+                            .size(28.dp)
                             .clip(CircleShape)
                             .background(GoldContainer),
                         contentAlignment = Alignment.Center
@@ -149,13 +149,14 @@ fun ServicesOfferedGridSection(
                             imageVector = Icons.Default.Star,
                             contentDescription = null,
                             tint = GoldPrimary,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(16.dp)
                         )
                     }
-                    Spacer(modifier = Modifier.width(10.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = if (language == AppLanguage.HINDI) "स्टूडियो सेवाएं एवं पैकेज" else "Services & Production Packages",
                         style = MaterialTheme.typography.titleLarge,
+                        fontSize = 16.sp,
                         fontWeight = FontWeight.Bold,
                         color = GoldPrimary
                     )
@@ -166,14 +167,14 @@ fun ServicesOfferedGridSection(
                         .clip(RoundedCornerShape(6.dp))
                         .background(Color(0xFF282010))
                         .border(1.dp, GoldPrimary.copy(alpha = 0.5f), RoundedCornerShape(6.dp))
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                        .padding(horizontal = 7.dp, vertical = 3.dp)
                 ) {
                     Text(
                         text = if (language == AppLanguage.HINDI) "पारदर्शी मूल्य" else "TRANSPARENT PRICING",
                         color = GoldLight,
-                        fontSize = 9.sp,
+                        fontSize = 8.5.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 0.5.sp
+                        letterSpacing = 0.4.sp
                     )
                 }
             }
@@ -185,49 +186,53 @@ fun ServicesOfferedGridSection(
                 else
                     "Curated packages for fashion photography, modeling auditions, and 4K cinema video direction at Talwara Khurd.",
                 style = MaterialTheme.typography.bodySmall,
+                fontSize = 11.5.sp,
                 color = Color(0xFFAAAAAA),
-                lineHeight = 18.sp
+                lineHeight = 16.sp
             )
 
             if (onOpenFullCatalog != null) {
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(8.dp))
                 OutlinedButton(
                     onClick = onOpenFullCatalog,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .defaultMinSize(minHeight = 48.dp)
+                        .height(40.dp)
                         .testTag("open_full_service_catalog_btn"),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                     border = BorderStroke(1.dp, GoldPrimary),
                     colors = ButtonDefaults.outlinedButtonColors(
                         contentColor = GoldLight
                     ),
-                    shape = RoundedCornerShape(12.dp)
+                    shape = RoundedCornerShape(10.dp)
                 ) {
                     Text(
                         text = if (language == AppLanguage.HINDI)
                             "पूर्ण सेवा कैटलॉग और मूल्य टियर देखें"
                         else
                             "Explore Full Service Catalog & Pricing Tiers",
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.Bold
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowForward,
                         contentDescription = null,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(14.dp)
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
             // Category Filter Chips (Scrollable: All, Photography, Modeling, Video Production + Favorites)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 ServicePackageCategory.values().forEach { cat ->
                     val isSelected = selectedCategory == cat
@@ -238,7 +243,7 @@ fun ServicesOfferedGridSection(
                         label = {
                             Text(
                                 text = label,
-                                fontSize = 11.5.sp,
+                                fontSize = 10.5.sp,
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
                                 maxLines = 1
                             )
@@ -248,7 +253,7 @@ fun ServicesOfferedGridSection(
                                 Icon(
                                     imageVector = Icons.Default.Check,
                                     contentDescription = null,
-                                    modifier = Modifier.size(14.dp)
+                                    modifier = Modifier.size(13.dp)
                                 )
                             }
                         } else null,
@@ -265,7 +270,7 @@ fun ServicesOfferedGridSection(
                             borderColor = if (isSelected) GoldPrimary else StudioOutline
                         ),
                         modifier = Modifier
-                            .defaultMinSize(minHeight = 48.dp)
+                            .height(36.dp)
                             .testTag("service_filter_${cat.id}")
                     )
                 }
@@ -279,7 +284,7 @@ fun ServicesOfferedGridSection(
                                 "पसंदीदा (${favoritePackageIds.size})"
                             else
                                 "Favorites (${favoritePackageIds.size})",
-                            fontSize = 11.5.sp,
+                            fontSize = 10.5.sp,
                             fontWeight = if (favoritesOnly) FontWeight.Bold else FontWeight.Medium,
                             maxLines = 1
                         )
@@ -288,7 +293,7 @@ fun ServicesOfferedGridSection(
                         Icon(
                             imageVector = if (favoritesOnly) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
                             contentDescription = null,
-                            modifier = Modifier.size(15.dp)
+                            modifier = Modifier.size(14.dp)
                         )
                     },
                     colors = FilterChipDefaults.filterChipColors(
@@ -304,7 +309,7 @@ fun ServicesOfferedGridSection(
                         borderColor = if (favoritesOnly) GoldPrimary else StudioOutline
                     ),
                     modifier = Modifier
-                        .defaultMinSize(minHeight = 48.dp)
+                        .height(36.dp)
                         .testTag("service_filter_favorites")
                 )
             }
@@ -323,6 +328,7 @@ fun ServicesOfferedGridSection(
                     else
                         "${displayedPackages.size} Packages",
                     style = MaterialTheme.typography.labelLarge,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                     color = GoldLight,
                     modifier = Modifier.testTag("services_grid_results_count")
@@ -330,29 +336,29 @@ fun ServicesOfferedGridSection(
 
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     CatalogSortOrder.values().forEach { order ->
                         val isOrderSelected = sortOrder == order
                         Surface(
                             onClick = { sortOrder = order },
-                            shape = RoundedCornerShape(10.dp),
+                            shape = RoundedCornerShape(8.dp),
                             color = if (isOrderSelected) GoldContainer else StudioCardSurface,
                             border = BorderStroke(
                                 1.dp,
                                 if (isOrderSelected) GoldPrimary else StudioOutline
                             ),
                             modifier = Modifier
-                                .defaultMinSize(minHeight = 48.dp)
+                                .height(36.dp)
                                 .testTag("services_grid_sort_${order.id}")
                         ) {
                             Box(
                                 contentAlignment = Alignment.Center,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
                             ) {
                                 Text(
                                     text = if (language == AppLanguage.HINDI) order.labelHi else order.labelEn,
-                                    fontSize = 11.sp,
+                                    fontSize = 10.sp,
                                     fontWeight = if (isOrderSelected) FontWeight.Bold else FontWeight.Medium,
                                     color = if (isOrderSelected) OnGoldContainer else TextSecondary,
                                     maxLines = 1
@@ -364,7 +370,7 @@ fun ServicesOfferedGridSection(
             }
         }
 
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(8.dp))
 
         if (displayedPackages.isEmpty()) {
             Card(
@@ -423,12 +429,12 @@ fun ServicesOfferedGridSection(
                 columns = GridCells.Adaptive(minSize = 300.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(if (displayedPackages.size > 2) 760.dp else 420.dp)
-                    .padding(horizontal = 16.dp)
+                    .height(if (displayedPackages.size > 2) 680.dp else 380.dp)
+                    .padding(horizontal = 14.dp)
                     .testTag("services_lazy_vertical_grid"),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                contentPadding = PaddingValues(bottom = 16.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(bottom = 12.dp)
             ) {
                 items(displayedPackages, key = { it.id }) { pkg ->
                     val isExpanded = expandedPackageId == pkg.id
@@ -511,7 +517,7 @@ fun ServicePackageGridCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp)
+                .padding(12.dp)
         ) {
             // Header Row: Category Badge & Popular Pill & Favorite + Share
             Row(
@@ -525,7 +531,7 @@ fun ServicePackageGridCard(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(38.dp)
+                            .size(32.dp)
                             .clip(CircleShape)
                             .background(Color(0xFF262010))
                             .border(1.dp, GoldPrimary.copy(alpha = 0.5f), CircleShape),
@@ -535,11 +541,11 @@ fun ServicePackageGridCard(
                             imageVector = pkg.icon,
                             contentDescription = title,
                             tint = GoldPrimary,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(17.dp)
                         )
                     }
 
-                    Spacer(modifier = Modifier.width(10.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
 
                     Box(
                         modifier = Modifier
@@ -550,14 +556,14 @@ fun ServicePackageGridCard(
                                 if (pkg.isPopular) GoldPrimary else StudioOutline,
                                 RoundedCornerShape(6.dp)
                             )
-                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                            .padding(horizontal = 7.dp, vertical = 2.dp)
                     ) {
                         Text(
                             text = tag,
                             color = if (pkg.isPopular) GoldLight else Color(0xFFC0C0C0),
-                            fontSize = 9.sp,
+                            fontSize = 8.5.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = 0.6.sp,
+                            letterSpacing = 0.5.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -568,7 +574,7 @@ fun ServicePackageGridCard(
                     IconButton(
                         onClick = onToggleFavorite,
                         modifier = Modifier
-                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .size(40.dp)
                             .testTag("service_favorite_btn_${pkg.id}")
                     ) {
                         Icon(
@@ -579,27 +585,27 @@ fun ServicePackageGridCard(
                                 if (language == AppLanguage.HINDI) "$title पसंदीदा में सहेजें" else "Save $title to favorites"
                             },
                             tint = if (isFavorite) GoldPrimary else TextSecondary,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                     }
 
                     IconButton(
                         onClick = onShare,
                         modifier = Modifier
-                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .size(40.dp)
                             .testTag("share_package_${pkg.id}")
                     ) {
                         Icon(
                             imageVector = Icons.Default.Share,
                             contentDescription = "Share $title",
                             tint = GoldLight.copy(alpha = 0.8f),
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(16.dp)
                         )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
             // Title & Price Row
             Row(
@@ -611,6 +617,7 @@ fun ServicePackageGridCard(
                     Text(
                         text = title,
                         style = MaterialTheme.typography.titleMedium,
+                        fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
                         color = GoldLight,
                         maxLines = 1,
@@ -622,13 +629,13 @@ fun ServicePackageGridCard(
                             imageVector = Icons.Default.AccessTime,
                             contentDescription = null,
                             tint = Color.Gray,
-                            modifier = Modifier.size(12.dp)
+                            modifier = Modifier.size(11.dp)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
                             text = duration,
                             color = Color(0xFFA5A5A5),
-                            fontSize = 11.sp
+                            fontSize = 10.sp
                         )
                     }
                 }
@@ -639,34 +646,35 @@ fun ServicePackageGridCard(
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.ExtraBold,
                         color = GoldPrimary,
-                        fontSize = 18.sp
+                        fontSize = 15.5.sp
                     )
                     Text(
                         text = if (language == AppLanguage.HINDI) "ऑल-इन्क्लूसिव" else "All-inclusive",
                         color = Color.Gray,
-                        fontSize = 9.5.sp
+                        fontSize = 9.sp
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
             // Summary
             Text(
                 text = summary,
                 style = MaterialTheme.typography.bodySmall,
+                fontSize = 11.5.sp,
                 color = Color(0xFFD4D4D4),
-                lineHeight = 17.sp
+                lineHeight = 15.5.sp
             )
 
             // Deliverables & Inclusions Toggle
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(8.dp))
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(8.dp))
                     .clickable { onToggleExpand() }
-                    .padding(vertical = 4.dp),
+                    .padding(vertical = 3.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -676,7 +684,7 @@ fun ServicePackageGridCard(
                     else
                         (if (isExpanded) "Hide Deliverables" else "View Deliverables (${highlights.size})"),
                     color = GoldLight,
-                    fontSize = 11.5.sp,
+                    fontSize = 10.5.sp,
                     fontWeight = FontWeight.Bold
                 )
 
@@ -684,7 +692,7 @@ fun ServicePackageGridCard(
                     imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                     contentDescription = null,
                     tint = GoldLight,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(16.dp)
                 )
             }
 
@@ -692,11 +700,11 @@ fun ServicePackageGridCard(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 6.dp)
-                        .background(StudioElevatedSurface, RoundedCornerShape(10.dp))
-                        .border(0.5.dp, StudioOutline, RoundedCornerShape(10.dp))
-                        .padding(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                        .padding(top = 5.dp)
+                        .background(StudioElevatedSurface, RoundedCornerShape(9.dp))
+                        .border(0.5.dp, StudioOutline, RoundedCornerShape(9.dp))
+                        .padding(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     highlights.forEach { item ->
                         Row(
@@ -708,22 +716,22 @@ fun ServicePackageGridCard(
                                 contentDescription = null,
                                 tint = GoldPrimary,
                                 modifier = Modifier
-                                    .size(14.dp)
+                                    .size(13.dp)
                                     .padding(top = 2.dp)
                             )
-                            Spacer(modifier = Modifier.width(8.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = item,
                                 color = Color(0xFFE0E0E0),
-                                fontSize = 11.sp,
-                                lineHeight = 15.sp
+                                fontSize = 10.5.sp,
+                                lineHeight = 14.sp
                             )
                         }
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             // Action Buttons: Book Now (primary) + WhatsApp Inquiry
             Row(
@@ -734,24 +742,27 @@ fun ServicePackageGridCard(
                     onClick = onBook,
                     modifier = Modifier
                         .weight(1f)
-                        .height(44.dp)
+                        .height(42.dp)
                         .testTag("book_package_btn_${pkg.id}"),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = GoldPrimary,
                         contentColor = Color(0xFF141000)
                     ),
-                    shape = RoundedCornerShape(10.dp)
+                    shape = RoundedCornerShape(9.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.CalendarMonth,
                         contentDescription = null,
-                        modifier = Modifier.size(15.dp)
+                        modifier = Modifier.size(14.dp)
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Spacer(modifier = Modifier.width(5.dp))
                     Text(
                         text = if (language == AppLanguage.HINDI) "बुक करें" else "Book Shoot",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
@@ -759,25 +770,28 @@ fun ServicePackageGridCard(
                     onClick = onWhatsApp,
                     modifier = Modifier
                         .weight(1f)
-                        .height(44.dp)
+                        .height(42.dp)
                         .testTag("whatsapp_package_btn_${pkg.id}"),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
                     colors = ButtonDefaults.outlinedButtonColors(
                         contentColor = WhatsAppGreen
                     ),
                     border = BorderStroke(1.dp, WhatsAppGreen.copy(alpha = 0.8f)),
-                    shape = RoundedCornerShape(10.dp)
+                    shape = RoundedCornerShape(9.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.CheckCircle,
                         contentDescription = null,
                         tint = WhatsAppGreen,
-                        modifier = Modifier.size(14.dp)
+                        modifier = Modifier.size(13.dp)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         text = if (language == AppLanguage.HINDI) "व्हाट्सऐप" else "WhatsApp",
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Bold
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }

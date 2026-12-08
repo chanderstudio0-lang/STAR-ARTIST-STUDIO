@@ -29,7 +29,8 @@ import java.util.UUID
  * Photographer Network (`professionals`, `publicProfessionals`, `professionalHiringRequests`).
  */
 class StudioPartnerNetworkRepository(
-    private val db: FirebaseFirestore
+    private val db: FirebaseFirestore,
+    private val emailRelay: SparkEmailRelayService = SparkEmailRelayService(db)
 ) {
     constructor(context: Context) : this(
         FirebaseFirestore.getInstance(
@@ -175,6 +176,7 @@ class StudioPartnerNetworkRepository(
                 "updatedAt" to FieldValue.serverTimestamp()
             )
             docRef.set(payload).await()
+            emailRelay.triggerAsync(SparkEmailRelayService.EVENT_CREATOR_BOOKING_CREATED, reqId)
             // Keep registered company profile in sync best-effort (matching Website parity)
             runCatching {
                 saveCompanyProfile(
@@ -389,6 +391,7 @@ class StudioPartnerNetworkRepository(
                 "updatedAt" to FieldValue.serverTimestamp()
             )
             docRef.set(payload).await()
+            emailRelay.triggerAsync(SparkEmailRelayService.EVENT_PRO_HIRING_CREATED, reqId)
             Result.success(reqId)
         } catch (e: CancellationException) {
             throw e

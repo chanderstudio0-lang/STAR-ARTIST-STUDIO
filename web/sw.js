@@ -39,6 +39,7 @@ const APP_SHELL_URLS = [
   "/js/company-booking.js",
   "/js/customer-portal.js",
   "/js/data.js",
+  "/js/email-relay.js",
   "/js/entertainment.js",
   "/js/exif-reader.js",
   "/js/firebase.js",
@@ -90,6 +91,8 @@ const BYPASS_ORIGINS = [
   "content-firebaseappcheck.googleapis.com",
   "www.gstatic.com",
   "www.google.com",
+  "script.google.com",
+  "script.googleusercontent.com",
   "esm.sh"
 ];
 

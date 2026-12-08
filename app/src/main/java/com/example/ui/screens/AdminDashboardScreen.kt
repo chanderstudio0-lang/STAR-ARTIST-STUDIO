@@ -77,9 +77,13 @@ import androidx.compose.ui.unit.sp
 import androidx.credentials.CredentialManager
 import com.example.data.model.AppLanguage
 import com.example.data.model.BlogPost
+import com.example.data.model.CompanyBookingRequestRecord
+import com.example.data.model.ContentCreatorProfile
 import com.example.data.model.GalleryItem
 import com.example.data.model.ModelRegistration
 import com.example.data.model.ShootBooking
+import com.example.data.model.SparkEmailRelayConfig
+import com.example.data.model.SparkEmailRelayResult
 import com.example.data.model.StudioAnnouncement
 import com.example.ui.auth.GoogleLogoBadge
 import com.example.ui.auth.onGoogleSignInClicked
@@ -100,6 +104,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.example.ui.components.AdminBookingRequestsComponent
+import com.example.ui.components.AdminCreatorsAndBookingsSection
 import com.example.ui.components.AdminDashboardMetrics
 import com.example.ui.components.AdminEmailPreviewSection
 import com.example.ui.components.AdminItemStatus
@@ -107,6 +112,7 @@ import com.example.ui.components.AdminModelVerificationCard
 import com.example.ui.components.AdminModelVerificationSection
 import com.example.ui.components.AdminRealtimeBookingTrackerCard
 import com.example.ui.components.AdminSkeletonList
+import com.example.ui.components.AdminSparkEmailRelayCard
 import com.example.ui.components.AdminStatusBadge
 import com.example.ui.components.AdminSummaryDashboard
 import com.example.ui.components.GoldLoadingSpinner
@@ -141,7 +147,16 @@ fun AdminDashboardScreen(
     onSignOut: () -> Unit = {},
     bookingTrackerState: RealtimeBookingTrackerUiState = RealtimeBookingTrackerUiState(),
     onToggleBookingTracker: () -> Unit = {},
-    onCheckBookingStatusesNow: () -> Unit = {}
+    onCheckBookingStatusesNow: () -> Unit = {},
+    allCreators: List<ContentCreatorProfile> = emptyList(),
+    allCreatorCompanyBookings: List<CompanyBookingRequestRecord> = emptyList(),
+    onUpdateCreatorBookingStatus: (requestId: String, status: String, adminNotes: String) -> Unit = { _, _, _ -> },
+    sparkRelayConfig: SparkEmailRelayConfig = SparkEmailRelayConfig(),
+    isSavingSparkRelay: Boolean = false,
+    isTestingSparkRelay: Boolean = false,
+    lastSparkRelayTestResult: SparkEmailRelayResult? = null,
+    onSaveSparkRelayConfig: (SparkEmailRelayConfig) -> Unit = {},
+    onSendSparkRelayTestEmail: () -> Unit = {}
 ) {
     val s = StudioStrings(language)
     val context = LocalContext.current
@@ -377,6 +392,38 @@ fun AdminDashboardScreen(
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = if (selectedTab == 6) GoldPrimary else Color.Gray
+                    )
+                }
+            )
+            Tab(
+                selected = selectedTab == 7,
+                onClick = { selectedTab = 7 },
+                modifier = Modifier.testTag("admin_tab_creators"),
+                text = {
+                    Text(
+                        text = if (language == AppLanguage.HINDI)
+                            "🎬 क्रिएटर्स (${allCreators.size}/${allCreatorCompanyBookings.size})"
+                        else
+                            "🎬 Creators (${allCreators.size}/${allCreatorCompanyBookings.size})",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (selectedTab == 7) GoldPrimary else Color.Gray
+                    )
+                }
+            )
+            Tab(
+                selected = selectedTab == 8,
+                onClick = { selectedTab = 8 },
+                modifier = Modifier.testTag("admin_tab_spark_relay"),
+                text = {
+                    Text(
+                        text = if (language == AppLanguage.HINDI)
+                            "📧 ईमेल रिले (₹0)"
+                        else
+                            "📧 Email Relay (₹0)",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (selectedTab == 8) GoldPrimary else Color.Gray
                     )
                 }
             )
@@ -743,6 +790,29 @@ fun AdminDashboardScreen(
                     models = allModels,
                     language = language
                 )
+            }
+            7 -> {
+                AdminCreatorsAndBookingsSection(
+                    creators = allCreators,
+                    companyBookings = allCreatorCompanyBookings,
+                    language = language,
+                    onUpdateBookingStatus = onUpdateCreatorBookingStatus
+                )
+            }
+            8 -> {
+                LazyColumn(modifier = Modifier.fillMaxSize()) {
+                    item {
+                        AdminSparkEmailRelayCard(
+                            config = sparkRelayConfig,
+                            isSaving = isSavingSparkRelay,
+                            isTesting = isTestingSparkRelay,
+                            lastTestResult = lastSparkRelayTestResult,
+                            language = language,
+                            onSaveConfig = onSaveSparkRelayConfig,
+                            onSendTestEmail = onSendSparkRelayTestEmail
+                        )
+                    }
+                }
             }
         }
     }

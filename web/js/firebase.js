@@ -41,6 +41,12 @@ import {
   validateWeddingPaymentRequestPayload,
   verifyQrCode
 } from "./payment-system.js";
+import {
+  DEFAULT_SPARK_EMAIL_RELAY_CONFIG,
+  isValidAppsScriptRelayUrl,
+  normalizeSparkEmailRelayConfig,
+  dispatchSparkEmailEvent
+} from "./email-relay.js";
 
 const LEGACY_STORAGE_CONFIG_KEY = "star_artist_firebase_web_config_v1";
 const LOCAL_DEV_SESSION_CONFIG_KEY = "star_artist_local_dev_firebase_config_v1";
@@ -785,6 +791,7 @@ export async function createShootBooking(payload) {
         tx.set(bookingRef, docData);
         tx.set(slotRef, slotDocData);
       });
+      triggerSparkEmailRelay("new_booking", bookingRef.id).catch(() => {});
       return bookingRef.id;
     }
     const existingSlot = await fsMod.getDoc(slotRef);
@@ -793,10 +800,12 @@ export async function createShootBooking(payload) {
     }
     await fsMod.setDoc(bookingRef, docData);
     await fsMod.setDoc(slotRef, slotDocData);
+    triggerSparkEmailRelay("new_booking", bookingRef.id).catch(() => {});
     return bookingRef.id;
   }
 
   const ref = await fsMod.addDoc(fsMod.collection(db, "bookings"), docData);
+  triggerSparkEmailRelay("new_booking", ref.id).catch(() => {});
   return ref.id;
 }
 
@@ -914,6 +923,7 @@ export async function submitModelRegistration(payload) {
   if (c.portfolioPhotos.length > 0) docPayload.portfolioPhotos = c.portfolioPhotos;
 
   const ref = await fsMod.addDoc(fsMod.collection(db, "models"), docPayload);
+  triggerSparkEmailRelay("new_model_application", ref.id).catch(() => {});
   return ref.id;
 }
 
@@ -1371,10 +1381,107 @@ export async function submitCompanyModelBooking(payload) {
     updatedAt: fsMod.serverTimestamp()
   };
 
+  if (payload.requestKind && ["Model Shoot Booking", "Casting Inquiry", "Audition Request"].includes(payload.requestKind)) {
+    docData.requestKind = payload.requestKind;
+  }
+  if (payload.creatorCategory) {
+    docData.creatorCategory = String(payload.creatorCategory).trim().slice(0, 80);
+  }
+
   const ref = await fsMod.addDoc(fsMod.collection(db, "companyBookings"), docData);
   // Keep registered company profile in sync best-effort
   saveCompanyRegistration(payload).catch(() => {});
+  triggerSparkEmailRelay("creator_booking_created", ref.id).catch(() => {});
   return ref.id;
+}
+
+export const CREATORS_COLLECTION = "creators";
+
+export async function fetchCreatorProfile(uid) {
+  const ctx = await initFirebaseClient();
+  if (!ctx.ready || !uid) return null;
+  const { fsMod, db } = ctx;
+  try {
+    const primarySnap = await fsMod.getDoc(fsMod.doc(db, CREATORS_COLLECTION, uid));
+    if (primarySnap.exists()) {
+      return { id: primarySnap.id, ...primarySnap.data() };
+    }
+    const legacySnap = await fsMod.getDoc(fsMod.doc(db, "contentCreators", uid));
+    return legacySnap.exists() ? { id: legacySnap.id, ...legacySnap.data() } : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function upsertCreatorProfile(payload = {}, { isAuthBootstrap = false } = {}) {
+  const ctx = await initFirebaseClient();
+  if (!ctx.ready) throw new Error(CLOUD_UNAVAILABLE_MESSAGE);
+  const user = ctx.auth.currentUser;
+  if (!user) throw new Error("Please sign in first to save your Content Creator profile.");
+
+  const { fsMod, db } = ctx;
+  const creatorRef = fsMod.doc(db, CREATORS_COLLECTION, user.uid);
+  const existing = await fsMod.getDoc(creatorRef);
+
+  if (isAuthBootstrap && existing.exists()) {
+    return { id: existing.id, ...existing.data() };
+  }
+
+  const resolvedFullName = String(payload.fullName || user.displayName || "").trim() ||
+    String(user.email || "Creator").split("@")[0].slice(0, 100);
+  const resolvedEmail = String(payload.email || user.email || "").trim().toLowerCase();
+  const baseFields = {
+    fullName: resolvedFullName,
+    creatorName: String(payload.creatorName || "").trim(),
+    city: String(payload.city || "").trim(),
+    state: String(payload.state || "").trim(),
+    email: resolvedEmail,
+    mobileNumber: String(payload.mobileNumber || "").trim(),
+    contentCategory: String(payload.contentCategory || (isAuthBootstrap ? "YouTube" : "YouTube")).trim(),
+    experience: String(payload.experience || (isAuthBootstrap ? "1-2 Years" : "1-2 Years")).trim(),
+    portfolioLinks: Array.isArray(payload.portfolioLinks) ? payload.portfolioLinks.slice(0, 6) : [],
+    profilePhotoUrl: String(payload.profilePhotoUrl || "").trim(),
+    profileCompleted: typeof payload.profileCompleted === "boolean" ? payload.profileCompleted : !isAuthBootstrap,
+    ...(payload.authProvider ? { authProvider: String(payload.authProvider).trim().slice(0, 40) } : {}),
+    updatedAt: fsMod.serverTimestamp()
+  };
+
+  if (existing.exists()) {
+    await fsMod.updateDoc(creatorRef, baseFields);
+  } else {
+    await fsMod.setDoc(creatorRef, {
+      userId: user.uid,
+      ...baseFields,
+      accountStatus: "active",
+      createdAt: fsMod.serverTimestamp()
+    });
+  }
+  if (!isAuthBootstrap && baseFields.profileCompleted) {
+    triggerSparkEmailRelay("creator_registered", user.uid).catch(() => {});
+  }
+  return {
+    id: user.uid,
+    userId: user.uid,
+    ...baseFields,
+    accountStatus: existing.exists() ? (existing.data()?.accountStatus || "active") : "active"
+  };
+}
+
+export async function deleteMyCreatorProfile() {
+  const ctx = await initFirebaseClient();
+  if (!ctx.ready || !ctx.auth.currentUser) throw new Error("Sign in required.");
+  const { fsMod, db } = ctx;
+  await fsMod.deleteDoc(fsMod.doc(db, CREATORS_COLLECTION, ctx.auth.currentUser.uid));
+  return ctx.auth.currentUser.uid;
+}
+
+export async function fetchMyContentCreatorProfile(uid) {
+  return fetchCreatorProfile(uid);
+}
+
+export async function saveContentCreatorProfile(payload) {
+  const saved = await upsertCreatorProfile(payload, { isAuthBootstrap: false });
+  return saved?.id || saved?.userId || "";
 }
 
 export async function cancelMyCompanyBooking(requestId) {
@@ -1440,25 +1547,49 @@ export async function adminFetchDashboardData() {
   const ctx = await initFirebaseClient();
   requireAuthorizedAdmin(ctx);
   const { fsMod, db } = ctx;
-  const [bookingsSnap, modelsSnap, gallerySnap, announcementsSnap, companiesSnap, companyBookingsSnap] = await Promise.all([
+  const [
+    bookingsSnap,
+    modelsSnap,
+    gallerySnap,
+    announcementsSnap,
+    companiesSnap,
+    companyBookingsSnap,
+    creatorsSnap,
+    legacyContentCreatorsSnap
+  ] = await Promise.all([
     fsMod.getDocs(fsMod.collection(db, "bookings")),
     fsMod.getDocs(fsMod.collection(db, "models")),
     fsMod.getDocs(fsMod.collection(db, "gallery")),
     fsMod.getDocs(fsMod.collection(db, "announcements")),
     fsMod.getDocs(fsMod.collection(db, "companies")),
-    fsMod.getDocs(fsMod.collection(db, "companyBookings"))
+    fsMod.getDocs(fsMod.collection(db, "companyBookings")),
+    fsMod.getDocs(fsMod.collection(db, CREATORS_COLLECTION)).catch(() => ({ docs: [] })),
+    fsMod.getDocs(fsMod.collection(db, "contentCreators")).catch(() => ({ docs: [] }))
   ]);
   const mapSorted = (snap) =>
-    snap.docs
+    (snap?.docs || [])
       .map((d) => ({ id: d.id, ...d.data() }))
       .sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
+
+  const mergedCreatorsMap = new Map();
+  for (const item of mapSorted(legacyContentCreatorsSnap)) {
+    mergedCreatorsMap.set(item.id, item);
+  }
+  for (const item of mapSorted(creatorsSnap)) {
+    mergedCreatorsMap.set(item.id, item);
+  }
+  const mergedCreators = Array.from(mergedCreatorsMap.values()).sort(
+    (a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0)
+  );
+
   return {
     bookings: mapSorted(bookingsSnap),
     models: mapSorted(modelsSnap),
     gallery: mapSorted(gallerySnap),
     announcements: mapSorted(announcementsSnap),
     companies: mapSorted(companiesSnap),
-    companyBookings: mapSorted(companyBookingsSnap)
+    companyBookings: mapSorted(companyBookingsSnap),
+    contentCreators: mergedCreators
   };
 }
 
@@ -1549,6 +1680,7 @@ export async function adminUpdateBookingStatus(bookingId, status, { slotStatusOv
       // Non-blocking slot sync cleanup
     }
   }
+  triggerSparkEmailRelay("booking_status_changed", bookingId).catch(() => {});
 }
 
 export async function adminMarkBookingSlotStatus(bookingId, marking) {
@@ -1785,6 +1917,9 @@ export async function adminUpdateModelStatus(modelId, status, adminNotes = "", m
     adminNotes,
     isDisabled: nextDisabled
   });
+  if (status === "approved" || status === "rejected") {
+    triggerSparkEmailRelay("model_status_changed", modelId).catch(() => {});
+  }
 }
 
 export async function adminSetModelDisabled(modelId, isDisabled, adminNotes = "", modelData = null) {
@@ -1833,6 +1968,7 @@ export async function adminUpdateCompanyBookingStatus(requestId, status, adminNo
     adminNotes: String(adminNotes || "").trim(),
     updatedAt: fsMod.serverTimestamp()
   });
+  triggerSparkEmailRelay("creator_booking_status_changed", requestId).catch(() => {});
 }
 
 export async function adminDeleteCompanyBooking(requestId) {
@@ -2115,7 +2251,17 @@ export async function adminLogEmailAlert(record = {}) {
   const ctx = await initFirebaseClient();
   requireAuthorizedAdmin(ctx);
   const { fsMod, db } = ctx;
-  const safeType = record.type === "model" ? "model" : record.type === "company" ? "company" : "booking";
+  const allowedAlertTypes = [
+    "booking",
+    "model",
+    "company",
+    "creator",
+    "hiring",
+    "outsourcing",
+    "payment",
+    "test"
+  ];
+  const safeType = allowedAlertTypes.includes(record.type) ? record.type : "booking";
   const safeRecordId =
     String(record.recordId || `${safeType}_${Date.now()}`)
       .replace(/[^a-zA-Z0-9_-]/g, "")
@@ -2133,7 +2279,7 @@ export async function adminLogEmailAlert(record = {}) {
     status: ["queued", "sent", "failed", "skipped", "acknowledged"].includes(record.status)
       ? record.status
       : "queued",
-    source: ["cloud-function", "dashboard-live", "manual-resend"].includes(record.source)
+    source: ["cloud-function", "dashboard-live", "manual-resend", "apps-script-relay"].includes(record.source)
       ? record.source
       : "dashboard-live",
     messageId: String(record.messageId || "").trim().slice(0, 200),
@@ -2277,6 +2423,7 @@ export async function submitHiringRequest(payload) {
     createdAt: fsMod.serverTimestamp(),
     updatedAt: fsMod.serverTimestamp()
   });
+  triggerSparkEmailRelay("professional_hiring_created", reqId).catch(() => {});
   return reqId;
 }
 
@@ -2361,6 +2508,7 @@ export async function submitOutsourcingRequest(payload) {
     createdAt: fsMod.serverTimestamp(),
     updatedAt: fsMod.serverTimestamp()
   });
+  triggerSparkEmailRelay("outsourcing_request_created", outId).catch(() => {});
   return outId;
 }
 
@@ -3268,6 +3416,7 @@ export async function submitCustomerPaymentUtr({ paymentId, utrNumber, screensho
       });
     }
   });
+  triggerSparkEmailRelay("payment_submitted", String(paymentId)).catch(() => {});
 }
 
 export async function requestCustomerPaymentRefund({ paymentId, refundReason = "" } = {}) {
@@ -3401,6 +3550,7 @@ export async function adminVerifyBookingPayment({ paymentId, verifiedAmount, con
       updatedAt: fsMod.serverTimestamp()
     });
   }
+  triggerSparkEmailRelay("payment_status_changed", String(paymentId)).catch(() => {});
 }
 
 export async function adminRejectBookingPayment({ paymentId, rejectionReason = "" } = {}) {
@@ -3427,6 +3577,7 @@ export async function adminRejectBookingPayment({ paymentId, rejectionReason = "
     history: prevHistory,
     updatedAt: fsMod.serverTimestamp()
   });
+  triggerSparkEmailRelay("payment_status_changed", String(paymentId)).catch(() => {});
 }
 
 export async function adminProcessBookingPaymentRefund({ paymentId, refundAmount, refundReference = "" } = {}) {
@@ -3459,6 +3610,112 @@ export async function adminProcessBookingPaymentRefund({ paymentId, refundAmount
     updatedAt: fsMod.serverTimestamp()
   });
 }
+
+// ============================================================================
+// SPARK-FREE (₹0) GOOGLE APPS SCRIPT GMAIL EMAIL RELAY (ALL 7 ALERT CATEGORIES)
+// ============================================================================
+let sparkRelayConfigCache = { value: null, fetchedAt: 0 };
+
+export async function fetchSparkEmailRelayConfig({ forceRefresh = false } = {}) {
+  const now = Date.now();
+  if (!forceRefresh && sparkRelayConfigCache.value && now - sparkRelayConfigCache.fetchedAt < 60_000) {
+    return sparkRelayConfigCache.value;
+  }
+  const ctx = await initFirebaseClient();
+  if (!ctx.ready || !ctx.auth?.currentUser) {
+    return { ...DEFAULT_SPARK_EMAIL_RELAY_CONFIG };
+  }
+  const { fsMod, db } = ctx;
+  try {
+    const snap = await fsMod.getDoc(fsMod.doc(db, "studioConfig", "emailRelay"));
+    const normalized = snap.exists()
+      ? normalizeSparkEmailRelayConfig(snap.data())
+      : { ...DEFAULT_SPARK_EMAIL_RELAY_CONFIG };
+    sparkRelayConfigCache = { value: normalized, fetchedAt: now };
+    return normalized;
+  } catch {
+    return { ...DEFAULT_SPARK_EMAIL_RELAY_CONFIG };
+  }
+}
+
+export async function adminSaveSparkEmailRelayConfig(payload = {}) {
+  const ctx = await initFirebaseClient();
+  const adminUser = requireAuthorizedAdmin(ctx);
+  const rawUrl = String(payload.relayUrl || "").trim();
+  if (!isValidAppsScriptRelayUrl(rawUrl)) {
+    throw new Error("Relay URL must be a valid Google Apps Script Web App URL (https://script.google.com/macros/s/.../exec).");
+  }
+  const clean = normalizeSparkEmailRelayConfig({ ...payload, relayUrl: rawUrl });
+  const { fsMod, db } = ctx;
+  await fsMod.setDoc(fsMod.doc(db, "studioConfig", "emailRelay"), {
+    enabled: clean.enabled,
+    relayUrl: clean.relayUrl,
+    notifyAdminOnNew: clean.notifyAdminOnNew,
+    notifyCreatorOnReg: clean.notifyCreatorOnReg,
+    notifyModelStatus: clean.notifyModelStatus,
+    notifyWeddingBooking: clean.notifyWeddingBooking,
+    notifyProHiring: clean.notifyProHiring,
+    notifyPayments: clean.notifyPayments,
+    notifyCreatorBookingStatus: clean.notifyCreatorBookingStatus,
+    updatedByEmail: String(adminUser.email || STUDIO_CONTACT.adminEmail).trim().toLowerCase(),
+    updatedAt: fsMod.serverTimestamp()
+  });
+  sparkRelayConfigCache = { value: clean, fetchedAt: Date.now() };
+  return clean;
+}
+
+export async function triggerSparkEmailRelay(eventType, docId = "") {
+  try {
+    const ctx = await initFirebaseClient();
+    const user = ctx.auth?.currentUser;
+    if (!ctx.ready || !user) {
+      return { ok: false, sent: false, skipped: true, reason: "not_signed_in" };
+    }
+    const relayConfig = await fetchSparkEmailRelayConfig();
+    if (!relayConfig.enabled || !relayConfig.relayUrl) {
+      return { ok: false, sent: false, skipped: true, reason: "relay_not_configured" };
+    }
+    const idToken = await user.getIdToken(false);
+    return await dispatchSparkEmailEvent({
+      relayConfig,
+      eventType,
+      docId,
+      idToken
+    });
+  } catch (err) {
+    return { ok: false, sent: false, reason: "client_error", message: String(err?.message || err || "") };
+  }
+}
+
+export async function adminSendSparkRelayTestEmail() {
+  const ctx = await initFirebaseClient();
+  const adminUser = requireAuthorizedAdmin(ctx);
+  const relayConfig = await fetchSparkEmailRelayConfig({ forceRefresh: true });
+  if (!relayConfig.enabled || !relayConfig.relayUrl) {
+    throw new Error("Please enter your Google Apps Script Web App URL and enable the relay first.");
+  }
+  const idToken = await adminUser.getIdToken(true);
+  const result = await dispatchSparkEmailEvent({
+    relayConfig,
+    eventType: "admin_test_email",
+    docId: "admin_test",
+    idToken
+  });
+  if (result?.ok && result?.sent) {
+    await adminLogEmailAlert({
+      type: "test",
+      recordId: `relay_test_${Date.now()}`,
+      subject: "Spark-Free Gmail Relay Test Email",
+      summary: `Live test sent to ${STUDIO_CONTACT.adminEmail} (Remaining quota: ${result.remainingDailyQuota ?? "n/a"})`,
+      recipientEmail: STUDIO_CONTACT.adminEmail,
+      status: "sent",
+      source: "apps-script-relay",
+      isRead: true
+    }).catch(() => {});
+  }
+  return result;
+}
+
 
 
 

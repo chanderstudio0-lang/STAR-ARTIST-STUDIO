@@ -63,6 +63,7 @@ import {
   isAuthenticatedMember,
   isPublicInfoRoute,
   extractAuthRouteFromUrl,
+  isCreatorAuthIntent,
   resolveAuthenticatedAccess,
   validateRegistrationInput,
   validateLoginInput,
@@ -116,6 +117,11 @@ import {
   summarizeAdminEmailAlerts,
   renderAdminEmailAlertsSectionHtml
 } from "./admin-email-alerts.js";
+import {
+  DEFAULT_SPARK_EMAIL_RELAY_CONFIG,
+  normalizeSparkEmailRelayConfig,
+  renderSparkEmailRelayPanelHtml
+} from "./email-relay.js";
 import { renderCatalogTierSectionHtml } from "./tier-info.js";
 import {
   renderLazyBlurImageHtml,
@@ -195,6 +201,21 @@ import {
   renderAdminCompanyRequestsSectionHtml
 } from "./company-booking.js";
 import {
+  sanitizeCreatorProfilePhotoUrl,
+  renderContentCreatorProfileCardHtml,
+  renderCreatorBookingRequestsHtml,
+  renderAdminContentCreatorsDirectoryHtml
+} from "./content-creator.js";
+import {
+  registerCreatorWithEmail,
+  signInCreatorWithEmail,
+  authenticateCreatorWithGoogle,
+  syncCreatorProfileAfterAuth,
+  loadCreatorProfileManagement,
+  renderCreatorAuthStatusHtml,
+  createCreatorRegistrationController
+} from "./modules/creator-registration.js";
+import {
   DEFAULT_MODEL_DISCOVERY_FILTERS,
   getAvailableStatesFromModels,
   getAvailableCitiesFromModels,
@@ -254,6 +275,8 @@ import {
   fetchMyCompanyBookings,
   submitCompanyModelBooking,
   cancelMyCompanyBooking,
+  fetchMyContentCreatorProfile,
+  saveContentCreatorProfile,
   adminFetchDashboardData,
   adminUpdateBookingStatus,
   adminMarkBookingSlotStatus,
@@ -279,6 +302,9 @@ import {
   adminLogEmailAlert,
   adminMarkEmailAlertRead,
   adminMarkAllEmailAlertsRead,
+  fetchSparkEmailRelayConfig,
+  adminSaveSparkEmailRelayConfig,
+  adminSendSparkRelayTestEmail,
   fetchWeddingPackageConfigs,
   adminSaveWeddingPackageConfig,
   adminResetWeddingPackageConfig,
@@ -450,6 +476,10 @@ const state = {
   adminEmailAlertFilter: "all",
   isSavingEmailAlertSettings: false,
   dispatchingEmailAlertKey: "",
+  sparkEmailRelayConfig: { ...DEFAULT_SPARK_EMAIL_RELAY_CONFIG },
+  isSavingSparkEmailRelay: false,
+  isTestingSparkEmailRelay: false,
+  sparkEmailRelayTestResult: null,
   _knownBookingIds: null,
   _knownModelIds: null,
   publicModels: [],
@@ -544,7 +574,13 @@ const state = {
   uploadedGalleryMedia: null,
   isEncodingGalleryImage: false,
   adminCsvExportStatus: "idle",
-  adminData: { bookings: [], models: [], gallery: [], announcements: [], companies: [], companyBookings: [] },
+  adminData: { bookings: [], models: [], gallery: [], announcements: [], companies: [], companyBookings: [], contentCreators: [] },
+  authAccountType: "member",
+  myContentCreatorProfile: null,
+  creatorTab: "profile",
+  creatorPhotoDraft: "",
+  creatorModelSearch: "",
+  creatorModelGender: "all",
   proTab: "join",
   proDirCategory: "all",
   proDirSearch: "",
@@ -796,6 +832,7 @@ function applyTranslations() {
   if (isAuthenticatedMember(state.user)) {
     renderProNetworkView();
     renderCustomerPortalView();
+    renderContentCreatorDashboard();
     updateHeaderNotificationsBadge();
     if (state.route === "notifications") {
       renderNotificationsView();
@@ -859,9 +896,41 @@ function setAuthMode(mode = "login", { updateUrl = true, clearAlert = true, admi
     authResolved: state.authResolved
   });
   if (updateUrl && !isAuthenticatedMember(state.user)) {
-    const targetHash = `#${normalized}`;
+    const targetHash = state.authAccountType === "creator" && (normalized === "login" || normalized === "signup")
+      ? `#creator-${normalized}`
+      : `#${normalized}`;
     if (window.location.hash !== targetHash) {
       history.replaceState(null, "", `/${targetHash}`);
+    }
+  }
+}
+
+function setAuthAccountType(type = "member", { updatePostAuth = true, updateUrl = false } = {}) {
+  const normalized = type === "creator" ? "creator" : "member";
+  state.authAccountType = normalized;
+  if (updatePostAuth) {
+    state.postAuthRoute = normalized === "creator" ? "creators" : "home";
+  }
+  const memberBtn = document.getElementById("authAccountMemberBtn");
+  const creatorBtn = document.getElementById("authAccountCreatorBtn");
+  const banner = document.getElementById("authCreatorModeBanner");
+  if (memberBtn) {
+    const isMember = normalized === "member";
+    memberBtn.classList.toggle("active", isMember);
+    memberBtn.setAttribute("aria-pressed", isMember ? "true" : "false");
+  }
+  if (creatorBtn) {
+    const isCreator = normalized === "creator";
+    creatorBtn.classList.toggle("active", isCreator);
+    creatorBtn.setAttribute("aria-pressed", isCreator ? "true" : "false");
+  }
+  if (banner) {
+    banner.classList.toggle("hidden", normalized !== "creator");
+  }
+  if (updateUrl && !isAuthenticatedMember(state.user) && (state.authMode === "login" || state.authMode === "signup")) {
+    const nextHash = normalized === "creator" ? `#creator-${state.authMode}` : `#${state.authMode}`;
+    if (window.location.hash !== nextHash) {
+      history.replaceState(null, "", `/${nextHash}`);
     }
   }
 }
@@ -888,7 +957,7 @@ function navigateTo(route, { silentBlock = false } = {}) {
   if (route !== "portal") {
     closePortalQrScannerModal();
   }
-  const validRoutes = ["home", "portal", "catalog", "booking", "models", "companies", "network", "gallery", "notifications", "about", "privacy", "terms", "admin"];
+  const validRoutes = ["home", "portal", "catalog", "booking", "models", "companies", "creators", "network", "gallery", "notifications", "about", "privacy", "terms", "admin"];
   const authenticated = isAuthenticatedMember(state.user);
   const isAdminNow = hasVerifiedAdminSession();
   const access = resolveAuthenticatedAccess({
@@ -957,12 +1026,24 @@ function navigateTo(route, { silentBlock = false } = {}) {
       publicInfoRoute: ""
     });
 
+    if (access.creatorIntent) {
+      setAuthAccountType("creator", { updatePostAuth: true, updateUrl: false });
+    } else if (state.authAccountType === "creator") {
+      state.postAuthRoute = "creators";
+      setAuthAccountType("creator", { updatePostAuth: false, updateUrl: false });
+    } else {
+      setAuthAccountType("member", { updatePostAuth: false, updateUrl: false });
+    }
+
     const adminGateHint = document.getElementById("authAdminGateHint");
     if (adminGateHint) {
       adminGateHint.classList.toggle("hidden", !access.blockedAdminAttempt);
     }
 
-    const authHash = `#${access.authMode}`;
+    const authHash =
+      state.authAccountType === "creator" && (access.authMode === "login" || access.authMode === "signup")
+        ? `#creator-${access.authMode}`
+        : `#${access.authMode}`;
     if (access.shouldNormalizeUrl || window.location.hash !== authHash) {
       history.replaceState(null, "", `/${authHash}`);
     }
@@ -1027,6 +1108,9 @@ function navigateTo(route, { silentBlock = false } = {}) {
     if (state.firebaseReady && !state.portalBookingStatusLoading) {
       loadCustomerBookingStatusTracker();
     }
+  }
+  if (target === "creators") {
+    renderContentCreatorDashboard();
   }
   if (target === "network") {
     renderProNetworkView();
@@ -1536,6 +1620,8 @@ function renderPublicModels() {
     btn.classList.toggle("active", isActive);
     btn.setAttribute("aria-pressed", isActive ? "true" : "false");
   });
+
+  renderCreatorModelsGrid();
 }
 
 function renderActiveModelProfileModal() {
@@ -1684,8 +1770,9 @@ function startCastingInquiryForModel(modelId, fullName) {
     }
     state.selectedRequestedModels.push({ id: modelId, fullName: resolvedName });
   }
+  const inCreatorHub = state.route === "creators";
   if (model && state.selectedRequestedModels.length === 1) {
-    const reqSel = document.getElementById("compBookRequirement");
+    const reqSel = document.getElementById(inCreatorHub ? "creatorBookRequirement" : "compBookRequirement");
     if (reqSel) {
       const g = String(model.gender || "").toLowerCase();
       if (g === "female") reqSel.value = "Female Models";
@@ -1695,6 +1782,14 @@ function startCastingInquiryForModel(modelId, fullName) {
   closeModelProfileModal();
   renderPublicModels();
   renderSelectedRequestedModels();
+  if (inCreatorHub) {
+    const kindSel = document.getElementById("creatorBookRequestKind");
+    if (kindSel) kindSel.value = "Casting Inquiry";
+    setCreatorTab("booking");
+    showToast(t("creatorBookingPrefillToast").replace("{name}", resolvedName));
+    document.getElementById("creatorBookingForm")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    return;
+  }
   showToast(t("castingInquiryAddedToast").replace("{name}", resolvedName));
   document.getElementById("companyBookingForm")?.scrollIntoView({ behavior: "smooth", block: "start" });
 }
@@ -1707,15 +1802,16 @@ function startAuditionRequestForModel(modelId, fullName) {
       state.selectedRequestedModels.push({ id: modelId, fullName: resolvedName });
     }
   }
+  const inCreatorHub = state.route === "creators";
   if (model && state.selectedRequestedModels.length === 1) {
-    const reqSel = document.getElementById("compBookRequirement");
+    const reqSel = document.getElementById(inCreatorHub ? "creatorBookRequirement" : "compBookRequirement");
     if (reqSel) {
       const g = String(model.gender || "").toLowerCase();
       if (g === "female") reqSel.value = "Female Models";
       else if (g === "male") reqSel.value = "Male Models";
     }
   }
-  const detailsEl = document.getElementById("compBookDetails");
+  const detailsEl = document.getElementById(inCreatorHub ? "creatorBookDetails" : "compBookDetails");
   if (detailsEl) {
     const auditionHeader = `[AUDITION REQUEST] Requesting audition & look-test for approved model: ${resolvedName}${model?.city ? ` (${model.city})` : ""}. Please share audition slot availability.`;
     if (!detailsEl.value.includes("[AUDITION REQUEST]") || !detailsEl.value.includes(resolvedName)) {
@@ -1725,6 +1821,15 @@ function startAuditionRequestForModel(modelId, fullName) {
   closeModelProfileModal();
   renderPublicModels();
   renderSelectedRequestedModels();
+  if (inCreatorHub) {
+    const kindSel = document.getElementById("creatorBookRequestKind");
+    if (kindSel) kindSel.value = "Audition Request";
+    setCreatorTab("booking");
+    showToast(t("castingAuditionPrefillToast").replace("{name}", resolvedName));
+    document.getElementById("creatorBookingForm")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    document.getElementById("creatorBookEventDate")?.focus();
+    return;
+  }
   showToast(t("castingAuditionPrefillToast").replace("{name}", resolvedName));
   document.getElementById("companyBookingForm")?.scrollIntoView({ behavior: "smooth", block: "start" });
   document.getElementById("compBookEventDate")?.focus();
@@ -1734,6 +1839,36 @@ function startShootBookingForModel(modelId, fullName) {
   const model = state.publicModels.find((m) => m.id === modelId);
   const resolvedName = fullName || model?.fullName || "Roster Model";
   closeModelProfileModal();
+
+  if (state.route === "creators") {
+    if (!state.selectedRequestedModels.some((m) => m.id === modelId) && state.selectedRequestedModels.length < 20) {
+      state.selectedRequestedModels.push({ id: modelId, fullName: resolvedName });
+    }
+    const kindSel = document.getElementById("creatorBookRequestKind");
+    if (kindSel) kindSel.value = "Model Shoot Booking";
+    const reqSel = document.getElementById("creatorBookRequirement");
+    if (reqSel && model && state.selectedRequestedModels.length === 1) {
+      const g = String(model.gender || "").toLowerCase();
+      if (g === "female") reqSel.value = "Female Models";
+      else if (g === "male") reqSel.value = "Male Models";
+    }
+    const detailsEl = document.getElementById("creatorBookDetails");
+    if (detailsEl) {
+      const locationStr = model ? [model.cityName || model.city, model.state].filter(Boolean).join(", ") : "";
+      const briefLine = `[SHOOT BOOKING] Requesting shoot booking with approved model: ${resolvedName}${locationStr ? ` (${locationStr})` : ""}${model?.category ? ` • ${model.category}` : ""}.`;
+      if (!detailsEl.value.includes(resolvedName)) {
+        detailsEl.value = detailsEl.value.trim() ? `${briefLine}\n${detailsEl.value.trim()}` : briefLine;
+      }
+    }
+    renderPublicModels();
+    renderSelectedRequestedModels();
+    setCreatorTab("booking");
+    showToast(t("creatorBookingPrefillToast").replace("{name}", resolvedName));
+    document.getElementById("creatorBookingForm")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    document.getElementById("creatorBookEventDate")?.focus();
+    return;
+  }
+
   setRoute("booking");
   const notesEl = document.getElementById("bookingNotes");
   if (notesEl) {
@@ -1748,13 +1883,15 @@ function startShootBookingForModel(modelId, fullName) {
 }
 
 function renderSelectedRequestedModels() {
-  const bar = document.getElementById("selectedRequestedModelsBar");
-  if (!bar) return;
-  bar.innerHTML = renderSelectedRequestedModelsHtml({
+  const html = renderSelectedRequestedModelsHtml({
     selectedModels: state.selectedRequestedModels,
     t,
     escapeHtml
   });
+  const bar = document.getElementById("selectedRequestedModelsBar");
+  if (bar) bar.innerHTML = html;
+  const creatorBar = document.getElementById("creatorSelectedModelsBar");
+  if (creatorBar) creatorBar.innerHTML = html;
 }
 
 function prefillCompanyFormsFromProfile(profile) {
@@ -1797,6 +1934,173 @@ function renderMyCompanyBookings() {
     t,
     escapeHtml
   });
+}
+
+function setCreatorTab(tabId = "profile") {
+  const allowed = ["profile", "models", "booking", "requests", "contact"];
+  const active = allowed.includes(tabId) ? tabId : "profile";
+  state.creatorTab = active;
+
+  document.querySelectorAll("[data-creator-tab]").forEach((btn) => {
+    const isMatch = btn.getAttribute("data-creator-tab") === active;
+    btn.classList.toggle("active", isMatch);
+    btn.setAttribute("aria-selected", isMatch ? "true" : "false");
+  });
+
+  const panelMap = {
+    profile: "creatorTabProfile",
+    models: "creatorTabModels",
+    booking: "creatorTabBooking",
+    requests: "creatorTabRequests",
+    contact: "creatorTabContact"
+  };
+  Object.entries(panelMap).forEach(([key, panelId]) => {
+    const panel = document.getElementById(panelId);
+    if (!panel) return;
+    const show = key === active;
+    panel.classList.toggle("hidden", !show);
+    panel.hidden = !show;
+  });
+
+  if (active === "models") renderCreatorModelsGrid();
+  if (active === "booking") renderSelectedRequestedModels();
+  if (active === "requests") renderCreatorMyBookings();
+}
+
+function renderCreatorPhotoPreview(photoUrl = "") {
+  const preview = document.getElementById("creatorPhotoPreview");
+  const removeBtn = document.getElementById("creatorRemovePhotoBtn");
+  const safe = sanitizeCreatorProfilePhotoUrl(photoUrl);
+  if (preview) {
+    preview.innerHTML = safe
+      ? `<img src="${escapeHtml(safe)}" alt="Creator profile photo preview" />`
+      : "★";
+  }
+  if (removeBtn) {
+    removeBtn.classList.toggle("hidden", !safe);
+  }
+}
+
+function prefillContentCreatorForms(profile = null) {
+  const setVal = (id, val) => {
+    const el = document.getElementById(id);
+    if (el && val !== undefined && val !== null && String(val).trim() !== "") {
+      el.value = String(val);
+    }
+  };
+
+  if (profile) {
+    setVal("creatorFullName", profile.fullName);
+    setVal("creatorBrandName", profile.creatorName);
+    setVal("creatorCity", profile.city);
+    setVal("creatorState", profile.state);
+    setVal("creatorEmail", profile.email);
+    setVal("creatorMobile", profile.mobileNumber);
+    if (profile.profileCompleted !== false && profile.contentCategory) {
+      setVal("creatorCategory", profile.contentCategory);
+    }
+    setVal("creatorExperience", profile.experience);
+    if (Array.isArray(profile.portfolioLinks)) {
+      const linksEl = document.getElementById("creatorPortfolioLinks");
+      if (linksEl) linksEl.value = profile.portfolioLinks.join("\n");
+    }
+    state.creatorPhotoDraft = sanitizeCreatorProfilePhotoUrl(profile.profilePhotoUrl);
+    renderCreatorPhotoPreview(state.creatorPhotoDraft);
+
+    const cityState = [profile.city, profile.state].filter(Boolean).join(", ");
+    setVal("creatorBookBrandName", profile.creatorName);
+    setVal("creatorBookContactPerson", profile.fullName);
+    setVal("creatorBookMobile", profile.mobileNumber);
+    setVal("creatorBookEmail", profile.email);
+    setVal("creatorBookAddress", cityState);
+    if (!document.getElementById("creatorBookLocation")?.value && cityState) {
+      setVal("creatorBookLocation", cityState);
+    }
+  } else if (state.user) {
+    if (!document.getElementById("creatorFullName")?.value && state.user.displayName) {
+      setVal("creatorFullName", state.user.displayName);
+    }
+    if (!document.getElementById("creatorEmail")?.value && state.user.email) {
+      setVal("creatorEmail", state.user.email);
+    }
+    if (!document.getElementById("creatorBookContactPerson")?.value && state.user.displayName) {
+      setVal("creatorBookContactPerson", state.user.displayName);
+    }
+    if (!document.getElementById("creatorBookEmail")?.value && state.user.email) {
+      setVal("creatorBookEmail", state.user.email);
+    }
+    renderCreatorPhotoPreview(state.creatorPhotoDraft);
+  }
+}
+
+function renderCreatorModelsGrid() {
+  const grid = document.getElementById("creatorPublicModelsGrid");
+  if (!grid) return;
+
+  const visible = filterPublicModels(state.publicModels, {
+    ...DEFAULT_MODEL_DISCOVERY_FILTERS,
+    gender: state.creatorModelGender || "all",
+    search: state.creatorModelSearch || ""
+  });
+  const selectedIds = state.selectedRequestedModels.map((m) => m.id);
+  grid.innerHTML = renderPublicModelPortfolioCardsHtml({
+    models: visible,
+    selectedModelIds: selectedIds,
+    t,
+    escapeHtml
+  });
+
+  const countBadge = document.getElementById("creatorModelsCountBadge");
+  if (countBadge) {
+    countBadge.textContent = `${visible.length} / ${state.publicModels.length}`;
+  }
+
+  document.querySelectorAll("[data-creator-model-gender]").forEach((btn) => {
+    const isMatch = (btn.getAttribute("data-creator-model-gender") || "all") === (state.creatorModelGender || "all");
+    btn.classList.toggle("active", isMatch);
+    btn.setAttribute("aria-pressed", isMatch ? "true" : "false");
+  });
+}
+
+function renderCreatorMyBookings() {
+  const container = document.getElementById("creatorMyBookingsList");
+  if (!container) return;
+  container.innerHTML = renderCreatorBookingRequestsHtml({
+    requests: state.myCompanyBookings,
+    t,
+    escapeHtml
+  });
+}
+
+function renderContentCreatorDashboard() {
+  const summaryCard = document.getElementById("creatorProfileSummaryCard");
+  if (summaryCard) {
+    summaryCard.innerHTML = renderContentCreatorProfileCardHtml({
+      profile: state.myContentCreatorProfile,
+      t,
+      escapeHtml
+    });
+  }
+  const authStrip = document.getElementById("creatorAuthStatusBar");
+  if (authStrip) {
+    authStrip.classList.toggle("is-unauth", !isAuthenticatedMember(state.user));
+    authStrip.innerHTML = renderCreatorAuthStatusHtml({
+      user: state.user,
+      t,
+      escapeHtml
+    });
+  }
+  if (state.user?.email) {
+    const creatorEmailEl = document.getElementById("creatorEmail");
+    if (creatorEmailEl && !String(creatorEmailEl.value || "").trim()) {
+      creatorEmailEl.value = state.user.email;
+    }
+  }
+  renderCreatorPhotoPreview(state.creatorPhotoDraft || state.myContentCreatorProfile?.profilePhotoUrl || "");
+  renderCreatorModelsGrid();
+  renderSelectedRequestedModels();
+  renderCreatorMyBookings();
+  setCreatorTab(state.creatorTab);
 }
 
 function renderAdminModelGrowthChart() {
@@ -2091,7 +2395,7 @@ function renderAdminBookingTracker() {
 async function loadAdminConsole() {
   if (!hasVerifiedAdminSession()) {
     stopAdminRealtimeTracker();
-    state.adminData = { bookings: [], models: [], gallery: [], announcements: [], companies: [], companyBookings: [] };
+    state.adminData = { bookings: [], models: [], gallery: [], announcements: [], companies: [], companyBookings: [], contentCreators: [] };
     state.adminEmailAlerts = [];
     unmountModelGrowthChart(document.getElementById("adminModelGrowthChartMount"));
     unmountPaymentTrendsChart(document.getElementById("adminPaymentTrendsChartMount"));
@@ -2105,7 +2409,7 @@ async function loadAdminConsole() {
   syncAdminUiVisibility(document, { isAdmin: true, adminEmail: state.user?.email || "" });
 
   try {
-    const [dashData, weddingConfigs, alertSettings, alertLogs, proNetData, portalAdminData, payConfig, allPayments, liveBookedSlots, newsletterSubs] = await Promise.all([
+    const [dashData, weddingConfigs, alertSettings, alertLogs, proNetData, portalAdminData, payConfig, allPayments, liveBookedSlots, newsletterSubs, sparkRelayCfg] = await Promise.all([
       adminFetchDashboardData(),
       fetchWeddingPackageConfigs(),
       adminFetchEmailAlertSettings(),
@@ -2123,7 +2427,8 @@ async function loadAdminConsole() {
       fetchPaymentSettings({ throwOnError: true }).catch(() => state.paymentConfig || { ...DEFAULT_PAYMENT_CONFIG }),
       adminFetchAllBookingPayments().catch(() => []),
       fetchStudioBookedSlots().catch(() => state.studioBookedSlots || []),
-      adminFetchNewsletterSubscribers().catch(() => [])
+      adminFetchNewsletterSubscribers().catch(() => []),
+      fetchSparkEmailRelayConfig({ forceRefresh: true }).catch(() => ({ ...DEFAULT_SPARK_EMAIL_RELAY_CONFIG }))
     ]);
     state.adminData = dashData;
     state.studioBookedSlots = Array.isArray(liveBookedSlots) ? liveBookedSlots : [];
@@ -2135,6 +2440,7 @@ async function loadAdminConsole() {
     state.adminEmailAlertSettings = normalizeAdminEmailAlertSettings(alertSettings);
     state.adminEmailAlerts = Array.isArray(alertLogs) ? alertLogs : [];
     state.adminNewsletterSubscribers = Array.isArray(newsletterSubs) ? newsletterSubs : [];
+    state.sparkEmailRelayConfig = normalizeSparkEmailRelayConfig(sparkRelayCfg);
     if (!(state._knownBookingIds instanceof Set)) {
       state._knownBookingIds = new Set((dashData.bookings || []).map((b) => String(b?.id || "")).filter(Boolean));
     }
@@ -2255,12 +2561,18 @@ function renderAdminConsole() {
     });
     renderAdminModelExperienceChart();
   } else if (state.adminTab === "companies") {
+    const creatorsDirHtml = renderAdminContentCreatorsDirectoryHtml({
+      creators: Array.isArray(state.adminData.contentCreators) ? state.adminData.contentCreators : [],
+      t,
+      escapeHtml
+    });
     body.innerHTML = renderAdminCompanyRequestsSectionHtml({
       requests: companyRequests,
       companies: registeredCompanies,
       filter: state.adminCompanyFilter,
       searchQuery: state.adminCompanySearch,
       drafts: state.adminCompanyNoteDrafts,
+      contentCreatorsHtml: creatorsDirHtml,
       t,
       escapeHtml
     });
@@ -2290,6 +2602,13 @@ function renderAdminConsole() {
     });
   } else if (state.adminTab === "email-alerts") {
     body.innerHTML =
+      renderSparkEmailRelayPanelHtml({
+        relayConfig: state.sparkEmailRelayConfig,
+        isSaving: state.isSavingSparkEmailRelay,
+        isTesting: state.isTestingSparkEmailRelay,
+        lastTestResult: state.sparkEmailRelayTestResult,
+        escapeHtml
+      }) +
       renderAdminEmailAlertsSectionHtml({
         settings: state.adminEmailAlertSettings,
         alerts: state.adminEmailAlerts,
@@ -2486,7 +2805,8 @@ async function refreshCloudData() {
         mySlotsRes,
         bookedSlotsRes,
         paymentSettingsRes,
-        myPaymentsRes
+        myPaymentsRes,
+        contentCreatorProfileRes
       ] = await Promise.allSettled([
         fetchMyBookings(state.user.uid),
         fetchMyModels(state.user.uid),
@@ -2505,7 +2825,8 @@ async function refreshCloudData() {
         fetchMyCustomerSlots(state.user.uid),
         fetchStudioBookedSlots(),
         fetchPaymentSettings(),
-        fetchMyUpiPaymentHistory(state.user.uid).catch(() => fetchMyBookingPayments(state.user.uid))
+        fetchMyUpiPaymentHistory(state.user.uid).catch(() => fetchMyBookingPayments(state.user.uid)),
+        loadCreatorProfileManagement(state.user.uid)
       ]);
       if (bookingsRes.status === "fulfilled") state.myBookings = bookingsRes.value;
       if (modelsRes.status === "fulfilled") state.myModels = modelsRes.value;
@@ -2517,6 +2838,16 @@ async function refreshCloudData() {
       }
       if (companyBookingsRes.status === "fulfilled") {
         state.myCompanyBookings = companyBookingsRes.value;
+      }
+      if (contentCreatorProfileRes.status === "fulfilled") {
+        let creatorProfile = contentCreatorProfileRes.value;
+        if (!creatorProfile && state.authAccountType === "creator") {
+          creatorProfile = await syncCreatorProfileAfterAuth(state.user, {
+            isCreatorIntent: true
+          }).catch(() => null);
+        }
+        state.myContentCreatorProfile = creatorProfile;
+        prefillContentCreatorForms(state.myContentCreatorProfile);
       }
       if (publicProsRes.status === "fulfilled") state.publicProfessionals = publicProsRes.value;
       if (myProsRes.status === "fulfilled") state.myProfessionals = myProsRes.value;
@@ -2535,6 +2866,7 @@ async function refreshCloudData() {
       renderBookingSlotCalendar();
       renderMyModels();
       renderMyCompanyBookings();
+      renderContentCreatorDashboard();
       renderCatalog();
       renderTestimonialCarousel();
       renderProNetworkView();
@@ -2553,6 +2885,8 @@ async function refreshCloudData() {
       state.myModels = [];
       state.myNotifications = [];
       state.myUserProfile = null;
+      state.myContentCreatorProfile = null;
+      state.creatorPhotoDraft = "";
       state.myCustomerCatalogs = [];
       state.myCustomerSlots = [];
       state.portalDeniedNotice = "";
@@ -3572,6 +3906,34 @@ function wireEvents() {
       return;
     }
 
+    const sparkRelayTestBtn = e.target.closest("[data-spark-relay-test]");
+    if (sparkRelayTestBtn) {
+      if (!hasVerifiedAdminSession()) {
+        showToast(t("adminAccessDeniedToast"));
+        return;
+      }
+      if (state.isTestingSparkEmailRelay) return;
+      state.isTestingSparkEmailRelay = true;
+      state.sparkEmailRelayTestResult = null;
+      renderAdminConsole();
+      try {
+        const res = await adminSendSparkRelayTestEmail();
+        state.sparkEmailRelayTestResult = res;
+        showToast(
+          res?.ok && res?.sent
+            ? `Live test email sent via Gmail Relay to ${STUDIO_CONTACT.adminEmail}!`
+            : `Relay notice: ${res?.reason || res?.message || "Please verify your Apps Script Web App URL."}`
+        );
+      } catch (err) {
+        state.sparkEmailRelayTestResult = { ok: false, reason: "test_failed", message: err?.message || "Test failed" };
+        showToast(err?.message || "Unable to send live relay test email.");
+      } finally {
+        state.isTestingSparkEmailRelay = false;
+        renderAdminConsole();
+      }
+      return;
+    }
+
     const admModelFilterBtn = e.target.closest("[data-adm-model-filter]");
     if (admModelFilterBtn) {
       if (!hasVerifiedAdminSession()) return;
@@ -4296,6 +4658,13 @@ function wireEvents() {
     });
   });
 
+  document.querySelectorAll("[data-auth-account-type]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const type = btn.getAttribute("data-auth-account-type") === "creator" ? "creator" : "member";
+      setAuthAccountType(type, { updatePostAuth: true, updateUrl: true });
+    });
+  });
+
   document.getElementById("adminSignOutBtn")?.addEventListener("click", async () => {
     await signOutFirebase();
     showToast("Signed out.");
@@ -4940,7 +5309,17 @@ function wireEvents() {
           return;
         }
       }
-      const res = await signInWithGooglePopup({ mode });
+      let res = null;
+      if (state.authAccountType === "creator") {
+        const creatorAuth = await authenticateCreatorWithGoogle({ mode });
+        res = creatorAuth?.result || null;
+        if (creatorAuth?.profile) {
+          state.myContentCreatorProfile = creatorAuth.profile;
+          prefillContentCreatorForms(state.myContentCreatorProfile);
+        }
+      } else {
+        res = await signInWithGooglePopup({ mode });
+      }
       closeAuthModal();
       if (mode === "signup") {
         showToast(res?.alreadyRegistered ? t("authGoogleAlreadyRegisteredToast") : t("authSignupSuccessToast"));
@@ -4966,15 +5345,29 @@ function wireEvents() {
     setAuthGateAlert("");
     const email = document.getElementById("loginEmail")?.value || "";
     const password = document.getElementById("loginPassword")?.value || "";
-    const validation = validateLoginInput({ email, password });
-    if (!validation.valid) {
-      const msg = t(validation.errorKey);
-      setAuthGateAlert(msg);
-      showToast(msg);
-      return;
-    }
     try {
-      await signInWithEmailPassword(validation.clean.email, validation.clean.password);
+      if (state.authAccountType === "creator") {
+        const creatorRes = await signInCreatorWithEmail({ email, password, ensureCreatorDoc: true });
+        if (!creatorRes.ok) {
+          const msg = t(creatorRes.errorKey);
+          setAuthGateAlert(msg);
+          showToast(msg);
+          return;
+        }
+        if (creatorRes.profile) {
+          state.myContentCreatorProfile = creatorRes.profile;
+          prefillContentCreatorForms(state.myContentCreatorProfile);
+        }
+      } else {
+        const validation = validateLoginInput({ email, password });
+        if (!validation.valid) {
+          const msg = t(validation.errorKey);
+          setAuthGateAlert(msg);
+          showToast(msg);
+          return;
+        }
+        await signInWithEmailPassword(validation.clean.email, validation.clean.password);
+      }
       e.target.reset();
       closeAuthModal();
       showToast(t("authLoginSuccessToast"));
@@ -4992,17 +5385,36 @@ function wireEvents() {
     const email = document.getElementById("signupEmail")?.value || "";
     const password = document.getElementById("signupPassword")?.value || "";
     const confirmPassword = document.getElementById("signupConfirmPassword")?.value || "";
-    const validation = validateRegistrationInput({ fullName, email, password, confirmPassword });
-    if (!validation.valid) {
-      const msg = t(validation.errorKey);
-      setAuthGateAlert(msg);
-      showToast(msg);
-      return;
-    }
     try {
-      await registerWithEmailPassword(validation.clean.email, validation.clean.password, {
-        fullName: validation.clean.fullName
-      });
+      if (state.authAccountType === "creator") {
+        const creatorRes = await registerCreatorWithEmail({
+          fullName,
+          email,
+          password,
+          confirmPassword
+        });
+        if (!creatorRes.ok) {
+          const msg = t(creatorRes.errorKey);
+          setAuthGateAlert(msg);
+          showToast(msg);
+          return;
+        }
+        if (creatorRes.profile) {
+          state.myContentCreatorProfile = creatorRes.profile;
+          prefillContentCreatorForms(state.myContentCreatorProfile);
+        }
+      } else {
+        const validation = validateRegistrationInput({ fullName, email, password, confirmPassword });
+        if (!validation.valid) {
+          const msg = t(validation.errorKey);
+          setAuthGateAlert(msg);
+          showToast(msg);
+          return;
+        }
+        await registerWithEmailPassword(validation.clean.email, validation.clean.password, {
+          fullName: validation.clean.fullName
+        });
+      }
       e.target.reset();
       closeAuthModal();
       showToast(t("authSignupSuccessToast"));
@@ -5433,6 +5845,137 @@ function wireEvents() {
       await refreshCloudData();
     } catch (err) {
       showToast(err.message || "Unable to submit model requirement booking.");
+    }
+  });
+
+  // --- CONTENT CREATOR REGISTRATION & DASHBOARD HANDLERS ---
+  document.querySelectorAll("[data-creator-tab]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const tab = btn.getAttribute("data-creator-tab") || "profile";
+      setCreatorTab(tab);
+    });
+  });
+
+  document.getElementById("creatorModelsSearchInput")?.addEventListener("input", (e) => {
+    state.creatorModelSearch = e.target.value || "";
+    renderCreatorModelsGrid();
+  });
+
+  document.querySelectorAll("[data-creator-model-gender]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.creatorModelGender = btn.getAttribute("data-creator-model-gender") || "all";
+      renderCreatorModelsGrid();
+    });
+  });
+
+  createCreatorRegistrationController({
+    doc: document,
+    getUser: () => state.user,
+    getLang: () => state.lang,
+    getPhotoDraft: () => state.creatorPhotoDraft,
+    setPhotoDraft: (photo) => {
+      state.creatorPhotoDraft = photo;
+    },
+    onPhotoPreviewChange: (photo) => renderCreatorPhotoPreview(photo),
+    onProfileSaved: (savedProfile) => {
+      state.myContentCreatorProfile = savedProfile;
+      prefillContentCreatorForms(state.myContentCreatorProfile);
+      renderContentCreatorDashboard();
+    },
+    onAuthRequired: () => openAuthModal({ adminNotice: false }),
+    showToast,
+    t
+  }).bind();
+
+  document.getElementById("creatorBookingForm")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const profile = state.myContentCreatorProfile;
+    const requestKind = document.getElementById("creatorBookRequestKind")?.value || "Model Shoot Booking";
+    const creatorCategory =
+      profile?.contentCategory ||
+      document.getElementById("creatorCategory")?.value ||
+      "YouTube";
+
+    const validation = validateCompanyModelBooking(
+      {
+        companyName: document.getElementById("creatorBookBrandName")?.value || profile?.creatorName || "",
+        organizationType: "Verified Content Creator",
+        contactPerson: document.getElementById("creatorBookContactPerson")?.value || profile?.fullName || "",
+        mobileNumber: document.getElementById("creatorBookMobile")?.value || profile?.mobileNumber || "",
+        email: document.getElementById("creatorBookEmail")?.value || profile?.email || state.user?.email || "",
+        address:
+          document.getElementById("creatorBookAddress")?.value ||
+          [profile?.city, profile?.state].filter(Boolean).join(", ") ||
+          "",
+        modelRequirement: document.getElementById("creatorBookRequirement")?.value,
+        modelsCount: document.getElementById("creatorBookCount")?.value,
+        eventType: document.getElementById("creatorBookEventType")?.value,
+        eventDate: document.getElementById("creatorBookEventDate")?.value,
+        eventLocation: document.getElementById("creatorBookLocation")?.value,
+        budget: document.getElementById("creatorBookBudget")?.value,
+        detailedRequirements: document.getElementById("creatorBookDetails")?.value,
+        requestedModelIds: state.selectedRequestedModels.map((m) => m.id),
+        requestedModelNames: state.selectedRequestedModels.map((m) => m.fullName)
+      },
+      state.lang
+    );
+    if (!validation.valid) {
+      showToast(validation.errors[0]);
+      return;
+    }
+    if (!state.user) {
+      showToast(t("authRequiredNotice"));
+      openAuthModal({ adminNotice: false });
+      return;
+    }
+    const submitBtn = document.getElementById("submitCreatorBookingBtn");
+    if (submitBtn) submitBtn.disabled = true;
+    try {
+      await submitCompanyModelBooking({
+        ...validation.cleaned,
+        organizationType: "Verified Content Creator",
+        requestKind,
+        creatorCategory
+      });
+      state.selectedRequestedModels = [];
+      e.target.reset();
+      prefillContentCreatorForms(state.myContentCreatorProfile);
+      renderPublicModels();
+      renderSelectedRequestedModels();
+      showToast(t("creatorBookingSubmittedToast"));
+      await refreshCloudData();
+      setCreatorTab("requests");
+    } catch (err) {
+      showToast(err?.message || "Unable to submit Creator booking request.");
+    } finally {
+      if (submitBtn) submitBtn.disabled = false;
+    }
+  });
+
+  document.getElementById("creatorContactAdminChatBtn")?.addEventListener("click", async () => {
+    if (!isAuthenticatedMember(state.user)) {
+      showToast(t("authMustSignInToast"));
+      return;
+    }
+    try {
+      const creatorLabel = state.myContentCreatorProfile?.creatorName
+        ? `Content Creator: ${state.myContentCreatorProfile.creatorName}`
+        : "Content Creator Studio Support";
+      const chatId = await openOrCreatePrivateChatThread({
+        participantUid: state.user.uid,
+        participantName: state.myContentCreatorProfile?.fullName || state.user.displayName || state.user.email || "Content Creator",
+        participantEmail: state.myContentCreatorProfile?.email || state.user.email || "",
+        participantRole: "customer",
+        contextType: "hiring",
+        contextId: "creator-support",
+        contextLabel: creatorLabel
+      });
+      state.proTab = "messages";
+      navigateTo("network");
+      await selectUserChatThread(chatId);
+      renderProNetworkView();
+    } catch (err) {
+      showToast(err?.message || "Unable to open Studio Admin chat.");
     }
   });
 
@@ -6218,6 +6761,38 @@ function wireEvents() {
       return;
     }
 
+    if (e.target.id === "sparkEmailRelayForm") {
+      e.preventDefault();
+      if (!hasVerifiedAdminSession()) {
+        showToast(t("adminAccessDeniedToast"));
+        return;
+      }
+      if (state.isSavingSparkEmailRelay) return;
+      state.isSavingSparkEmailRelay = true;
+      renderAdminConsole();
+      try {
+        const saved = await adminSaveSparkEmailRelayConfig({
+          relayUrl: document.getElementById("sparkRelayUrlInput")?.value || "",
+          enabled: Boolean(document.getElementById("sparkRelayEnabled")?.checked),
+          notifyAdminOnNew: document.getElementById("sparkRelayAdminNew")?.checked !== false,
+          notifyCreatorOnReg: document.getElementById("sparkRelayCreatorReg")?.checked !== false,
+          notifyModelStatus: document.getElementById("sparkRelayModelStatus")?.checked !== false,
+          notifyWeddingBooking: document.getElementById("sparkRelayWedding")?.checked !== false,
+          notifyProHiring: document.getElementById("sparkRelayProHiring")?.checked !== false,
+          notifyPayments: document.getElementById("sparkRelayPayments")?.checked !== false,
+          notifyCreatorBookingStatus: document.getElementById("sparkRelayCreatorBooking")?.checked !== false
+        });
+        state.sparkEmailRelayConfig = normalizeSparkEmailRelayConfig(saved);
+        showToast(saved.enabled ? "Spark-Free Gmail Email Relay saved & active!" : "Relay settings saved.");
+      } catch (err) {
+        showToast(err?.message || "Unable to save Spark-Free Email Relay settings.");
+      } finally {
+        state.isSavingSparkEmailRelay = false;
+        renderAdminConsole();
+      }
+      return;
+    }
+
     if (e.target.id === "adminAnnouncementForm") {
       e.preventDefault();
       if (!hasVerifiedAdminSession()) {
@@ -6378,6 +6953,8 @@ function clearProtectedStudioViews() {
   state.editModelDraftPhotos = [];
   state.myCompanyProfile = null;
   state.myCompanyBookings = [];
+  state.myContentCreatorProfile = null;
+  state.creatorPhotoDraft = "";
   state.selectedRequestedModels = [];
   state.publicProfessionals = [];
   state.myProfessionals = [];
@@ -6410,6 +6987,10 @@ function clearProtectedStudioViews() {
     "myModelsList",
     "myCompanyBookingsList",
     "selectedRequestedModelsBar",
+    "creatorProfileSummaryCard",
+    "creatorPublicModelsGrid",
+    "creatorSelectedModelsBar",
+    "creatorMyBookingsList",
     "offlineBookingsQueueBox",
     "bookingService",
     "approvedProfessionalsDirectory",
@@ -11690,7 +12271,7 @@ async function connectFirebaseCloud() {
         adminBookingTracker.resetSessionLog();
         state.adminSelectedModelIds = [];
         state.adminBulkModelNote = "";
-        state.adminData = { bookings: [], models: [], gallery: [], announcements: [], companies: [], companyBookings: [] };
+        state.adminData = { bookings: [], models: [], gallery: [], announcements: [], companies: [], companyBookings: [], contentCreators: [] };
       }
 
       if (!authenticated) {

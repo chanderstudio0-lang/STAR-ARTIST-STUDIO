@@ -29,7 +29,10 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 
-class StudioRepository(private val db: FirebaseFirestore) {
+class StudioRepository(
+    private val db: FirebaseFirestore,
+    private val emailRelay: SparkEmailRelayService = SparkEmailRelayService(db)
+) {
 
     constructor(context: Context) : this(
         FirebaseFirestore.getInstance(
@@ -388,6 +391,7 @@ class StudioRepository(private val db: FirebaseFirestore) {
                 "updatedAt" to FieldValue.serverTimestamp()
             )
             docRef.set(payload).await()
+            emailRelay.triggerAsync(SparkEmailRelayService.EVENT_NEW_MODEL, docRef.id)
             Result.success(docRef.id)
         } catch (e: CancellationException) {
             throw e
@@ -407,6 +411,9 @@ class StudioRepository(private val db: FirebaseFirestore) {
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
+            if (newStatus.equals("approved", ignoreCase = true) || newStatus.equals("rejected", ignoreCase = true)) {
+                emailRelay.triggerAsync(SparkEmailRelayService.EVENT_MODEL_STATUS_CHANGED, modelId)
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -502,6 +509,7 @@ class StudioRepository(private val db: FirebaseFirestore) {
                 "updatedAt" to FieldValue.serverTimestamp()
             )
             docRef.set(payload).await()
+            emailRelay.triggerAsync(SparkEmailRelayService.EVENT_NEW_BOOKING, docRef.id)
             Result.success(docRef.id)
         } catch (e: CancellationException) {
             throw e
@@ -520,6 +528,7 @@ class StudioRepository(private val db: FirebaseFirestore) {
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
+            emailRelay.triggerAsync(SparkEmailRelayService.EVENT_BOOKING_STATUS_CHANGED, bookingId)
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e

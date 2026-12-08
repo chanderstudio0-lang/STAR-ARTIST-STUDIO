@@ -171,22 +171,23 @@ fun EntertainmentServicesSection(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp)
+            .padding(horizontal = 14.dp, vertical = 8.dp)
             .testTag("entertainment_services_section"),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         // Section Eyebrow & Heading
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(
                 text = if (isHindi) "लाइव इवेंट्स और मीडिया" else "LIVE EVENTS & MEDIA",
                 color = GoldPrimary,
-                fontSize = 11.sp,
+                fontSize = 10.sp,
                 fontWeight = FontWeight.ExtraBold,
-                letterSpacing = 1.2.sp
+                letterSpacing = 1.sp
             )
             Text(
                 text = if (isHindi) "एंटरटेनमेंट सेवाएँ" else "Entertainment Services",
                 style = MaterialTheme.typography.titleLarge,
+                fontSize = 16.sp,
                 color = TextPrimary,
                 fontWeight = FontWeight.ExtraBold
             )
@@ -197,8 +198,9 @@ fun EntertainmentServicesSection(
                     "Book verified live singers, full orchestras, pro DJs, and 4K studio podcasts."
                 },
                 style = MaterialTheme.typography.bodySmall,
+                fontSize = 11.5.sp,
                 color = TextSecondary,
-                lineHeight = 18.sp
+                lineHeight = 16.sp
             )
         }
 
@@ -206,7 +208,7 @@ fun EntertainmentServicesSection(
         entertainmentServicesCatalog.chunked(2).forEach { rowItems ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 rowItems.forEach { item ->
                     EntertainmentServiceCard(
@@ -364,8 +366,8 @@ private fun EntertainmentServiceCard(
                         )
                     )
                 )
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -374,21 +376,21 @@ private fun EntertainmentServiceCard(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(44.dp)
-                        .clip(RoundedCornerShape(12.dp))
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(10.dp))
                         .background(
                             Brush.linearGradient(
                                 listOf(GoldPrimary.copy(alpha = 0.28f), GoldDark.copy(alpha = 0.14f))
                             )
                         )
-                        .border(1.dp, GoldPrimary.copy(alpha = 0.45f), RoundedCornerShape(12.dp)),
+                        .border(1.dp, GoldPrimary.copy(alpha = 0.45f), RoundedCornerShape(10.dp)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = item.icon,
                         contentDescription = if (isHindi) item.titleHi else item.titleEn,
                         tint = if (StudioTheme.isLight) GoldDark else GoldLight,
-                        modifier = Modifier.size(24.dp)
+                        modifier = Modifier.size(19.dp)
                     )
                 }
 
@@ -397,11 +399,11 @@ private fun EntertainmentServiceCard(
                         .clip(RoundedCornerShape(999.dp))
                         .background(GoldPrimary.copy(alpha = 0.14f))
                         .border(0.75.dp, GoldPrimary.copy(alpha = 0.32f), RoundedCornerShape(999.dp))
-                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
                 ) {
                     Text(
                         text = if (isHindi) item.tagHi else item.tagEn,
-                        fontSize = 10.sp,
+                        fontSize = 9.sp,
                         fontWeight = FontWeight.Bold,
                         color = if (StudioTheme.isLight) GoldDark else GoldLight,
                         maxLines = 1,
@@ -413,6 +415,7 @@ private fun EntertainmentServiceCard(
             Text(
                 text = if (isHindi) item.titleHi else item.titleEn,
                 style = MaterialTheme.typography.titleMedium,
+                fontSize = 13.5.sp,
                 fontWeight = FontWeight.ExtraBold,
                 color = TextPrimary,
                 maxLines = 1,
@@ -422,23 +425,24 @@ private fun EntertainmentServiceCard(
             Text(
                 text = if (isHindi) item.descHi else item.descEn,
                 style = MaterialTheme.typography.bodySmall,
+                fontSize = 11.sp,
                 color = TextSecondary,
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
-                lineHeight = 16.sp,
-                modifier = Modifier.height(48.dp)
+                lineHeight = 14.5.sp,
+                modifier = Modifier.height(44.dp)
             )
 
-            Spacer(modifier = Modifier.height(2.dp))
+            Spacer(modifier = Modifier.height(1.dp))
 
             Button(
                 onClick = onViewAndBook,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .minimumInteractiveComponentSize()
+                    .height(40.dp)
                     .testTag("ent_view_book_${item.id}"),
-                shape = RoundedCornerShape(10.dp),
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                shape = RoundedCornerShape(9.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = GoldPrimary,
                     contentColor = DarkStudioBlack
@@ -446,7 +450,7 @@ private fun EntertainmentServiceCard(
             ) {
                 Text(
                     text = if (isHindi) "देखें और बुक करें" else "View & Book",
-                    fontSize = 12.sp,
+                    fontSize = 11.sp,
                     fontWeight = FontWeight.ExtraBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis

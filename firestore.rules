@@ -241,6 +241,8 @@ service cloud.firestore {
              data.detailedRequirements is string && data.detailedRequirements.size() >= 10 && data.detailedRequirements.size() <= 2000 &&
              (!('requestedModelIds' in data) || (data.requestedModelIds is list && data.requestedModelIds.size() <= 20)) &&
              (!('requestedModelNames' in data) || (data.requestedModelNames is list && data.requestedModelNames.size() <= 20)) &&
+             (!('requestKind' in data) || (data.requestKind in ['Model Shoot Booking', 'Casting Inquiry', 'Audition Request'])) &&
+             (!('creatorCategory' in data) || (data.creatorCategory is string && data.creatorCategory.size() <= 80)) &&
              data.status in ['Pending', 'Approved', 'Contacted', 'Completed', 'Rejected', 'Cancelled'] &&
              (!('adminNotes' in data) || (data.adminNotes is string && data.adminNotes.size() <= 1000)) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
@@ -296,20 +298,41 @@ service cloud.firestore {
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
+    function isValidStudioEmailRelayConfig(data, configId) {
+      return configId == 'emailRelay' &&
+             data.keys().hasOnly([
+               'enabled', 'relayUrl', 'notifyAdminOnNew', 'notifyCreatorOnReg',
+               'notifyModelStatus', 'notifyWeddingBooking', 'notifyProHiring',
+               'notifyPayments', 'notifyCreatorBookingStatus', 'updatedByEmail', 'updatedAt'
+             ]) &&
+             data.enabled is bool &&
+             data.relayUrl is string &&
+             (data.relayUrl == '' || data.relayUrl.matches('^https://script\\.google\\.com/macros/s/[A-Za-z0-9_-]{10,200}/exec$')) &&
+             (!('notifyAdminOnNew' in data) || data.notifyAdminOnNew is bool) &&
+             (!('notifyCreatorOnReg' in data) || data.notifyCreatorOnReg is bool) &&
+             (!('notifyModelStatus' in data) || data.notifyModelStatus is bool) &&
+             (!('notifyWeddingBooking' in data) || data.notifyWeddingBooking is bool) &&
+             (!('notifyProHiring' in data) || data.notifyProHiring is bool) &&
+             (!('notifyPayments' in data) || data.notifyPayments is bool) &&
+             (!('notifyCreatorBookingStatus' in data) || data.notifyCreatorBookingStatus is bool) &&
+             (!('updatedByEmail' in data) || (data.updatedByEmail is string && data.updatedByEmail.lower() == 'chanderstudio0@gmail.com')) &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
     function isValidAdminEmailAlert(data) {
       return data.keys().hasOnly([
                'type', 'recordId', 'recipientEmail', 'subject', 'summary',
                'status', 'source', 'messageId', 'errorMessage', 'isRead',
                'createdAt', 'updatedAt'
              ]) &&
-             data.type in ['booking', 'model', 'company'] &&
+             data.type in ['booking', 'model', 'company', 'creator', 'hiring', 'outsourcing', 'payment', 'test'] &&
              data.recordId is string && data.recordId.size() > 0 && data.recordId.size() <= 128 &&
              data.recipientEmail is string &&
              data.recipientEmail.lower() == 'chanderstudio0@gmail.com' &&
              data.subject is string && data.subject.size() > 0 && data.subject.size() <= 200 &&
              (!('summary' in data) || (data.summary is string && data.summary.size() <= 500)) &&
              data.status in ['queued', 'sent', 'failed', 'skipped', 'acknowledged'] &&
-             (!('source' in data) || data.source in ['cloud-function', 'dashboard-live', 'manual-resend']) &&
+             (!('source' in data) || data.source in ['cloud-function', 'dashboard-live', 'manual-resend', 'apps-script-relay']) &&
              (!('messageId' in data) || (data.messageId is string && data.messageId.size() <= 200)) &&
              (!('errorMessage' in data) || (data.errorMessage is string && data.errorMessage.size() <= 300)) &&
              (!('isRead' in data) || data.isRead is bool) &&
@@ -936,10 +959,19 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // Strictly Admin-only studio configuration (e.g., emailAlerts notification toggles)
+    // Admin-only studio operational settings (e.g., studioConfig/emailAlerts)
     match /studioConfig/{configId} {
       allow get, list: if isAdmin();
       allow create, update: if isAdmin() && isValidStudioEmailConfig(incoming(), configId);
+      allow delete: if isAdmin();
+    }
+
+    // Spark-Free (₹0) Google Apps Script Email Relay endpoint config:
+    // Signed-in members may get this single doc to dispatch authenticated email events; writes & list strictly Admin-only.
+    match /studioConfig/emailRelay {
+      allow get: if isSignedIn();
+      allow list: if isAdmin();
+      allow create, update: if isAdmin() && isValidStudioEmailRelayConfig(incoming(), 'emailRelay');
       allow delete: if isAdmin();
     }
 
@@ -1398,6 +1430,119 @@ service cloud.firestore {
                        (incoming().userId == request.auth.uid || isAdmin());
       allow update: if isAdmin() && isValidNewsletterSubscriberAdminUpdate(incoming(), existing());
       allow delete: if isAdmin();
+    }
+
+    function isValidCreatorPortfolioUrl(item) {
+      return item is string &&
+             item.size() >= 10 &&
+             item.size() <= 300 &&
+             item.matches('^https?://[^\\s]+$');
+    }
+
+    function isValidCreatorPortfolioLinks(links) {
+      return links is list &&
+             links.size() <= 6 &&
+             (links.size() < 1 || isValidCreatorPortfolioUrl(links[0])) &&
+             (links.size() < 2 || isValidCreatorPortfolioUrl(links[1])) &&
+             (links.size() < 3 || isValidCreatorPortfolioUrl(links[2])) &&
+             (links.size() < 4 || isValidCreatorPortfolioUrl(links[3])) &&
+             (links.size() < 5 || isValidCreatorPortfolioUrl(links[4])) &&
+             (links.size() < 6 || isValidCreatorPortfolioUrl(links[5]));
+    }
+
+    function isValidContentCreator(data) {
+      return data.keys().hasOnly([
+               'userId', 'fullName', 'creatorName', 'city', 'state',
+               'email', 'mobileNumber', 'contentCategory', 'experience',
+               'portfolioLinks', 'profilePhotoUrl', 'accountStatus',
+               'profileCompleted', 'authProvider',
+               'createdAt', 'updatedAt'
+             ]) &&
+             data.userId is string && data.userId.size() > 0 && data.userId.size() <= 128 &&
+             data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 100 &&
+             data.email is string && data.email.size() >= 5 && data.email.size() <= 128 &&
+             data.email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$') &&
+             (!('profileCompleted' in data) || data.profileCompleted is bool) &&
+             (!('authProvider' in data) || (data.authProvider is string && data.authProvider.size() <= 40)) &&
+             (
+               ('profileCompleted' in data && data.profileCompleted == false) ? (
+                 (!('creatorName' in data) || (data.creatorName is string && data.creatorName.size() <= 120)) &&
+                 (!('city' in data) || (data.city is string && data.city.size() <= 80)) &&
+                 (!('state' in data) || (data.state is string && data.state.size() <= 80)) &&
+                 (!('mobileNumber' in data) || (data.mobileNumber is string && data.mobileNumber.size() <= 20)) &&
+                 (!('contentCategory' in data) || data.contentCategory == '' || data.contentCategory in [
+                   'YouTube', 'Instagram Reels / Shorts', 'Music Video Production',
+                   'Brand Commercial / Ads', 'Podcast / Talk Show',
+                   'Fashion & Lifestyle', 'Film / Web Series', 'Other'
+                 ]) &&
+                 (!('experience' in data) || data.experience == '' || data.experience in ['Fresher', '1-2 Years', '3-5 Years', '5+ Years'])
+               ) : (
+                 data.creatorName is string && data.creatorName.size() >= 2 && data.creatorName.size() <= 120 &&
+                 data.city is string && data.city.size() >= 2 && data.city.size() <= 80 &&
+                 data.state is string && data.state.size() >= 2 && data.state.size() <= 80 &&
+                 data.mobileNumber is string && data.mobileNumber.size() >= 8 && data.mobileNumber.size() <= 20 &&
+                 data.contentCategory in [
+                   'YouTube', 'Instagram Reels / Shorts', 'Music Video Production',
+                   'Brand Commercial / Ads', 'Podcast / Talk Show',
+                   'Fashion & Lifestyle', 'Film / Web Series', 'Other'
+                 ] &&
+                 data.experience in ['Fresher', '1-2 Years', '3-5 Years', '5+ Years'] &&
+                 ('portfolioLinks' in data && data.portfolioLinks is list && data.portfolioLinks.size() >= 1 && isValidCreatorPortfolioLinks(data.portfolioLinks))
+               )
+             ) &&
+             (!('portfolioLinks' in data) || isValidCreatorPortfolioLinks(data.portfolioLinks)) &&
+             (!('profilePhotoUrl' in data) || (
+               data.profilePhotoUrl is string && (
+                 data.profilePhotoUrl == '' || isValidPaymentImageDataUrl(data.profilePhotoUrl)
+               )
+             )) &&
+             (!('accountStatus' in data) || data.accountStatus in ['active', 'suspended']) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             (!('updatedAt' in data) || (data.updatedAt is timestamp && data.updatedAt <= request.time));
+    }
+
+    // Primary UID-locked Content Creator profiles (creators collection — Spark-free, strict owner + Admin access)
+    match /creators/{creatorId} {
+      allow get: if isSignedIn() && (request.auth.uid == creatorId || resource.data.userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() &&
+                       request.auth.uid == creatorId &&
+                       incoming().userId == request.auth.uid &&
+                       (!('accountStatus' in incoming()) || incoming().accountStatus == 'active') &&
+                       isValidContentCreator(incoming());
+      allow update: if isSignedIn() && (
+                       isAdmin() ||
+                       (request.auth.uid == creatorId &&
+                        existing().userId == request.auth.uid &&
+                        incoming().userId == existing().userId &&
+                        incoming().createdAt == existing().createdAt &&
+                        (!('accountStatus' in incoming()) ||
+                          ('accountStatus' in existing() && incoming().accountStatus == existing().accountStatus) ||
+                          incoming().accountStatus == 'active'))
+                     ) && isValidContentCreator(incoming());
+      allow delete: if isSignedIn() && (request.auth.uid == creatorId || isAdmin());
+    }
+
+    // Legacy UID-locked Content Creator profiles (retained for backwards compatibility)
+    match /contentCreators/{creatorId} {
+      allow get: if isSignedIn() && (request.auth.uid == creatorId || resource.data.userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() &&
+                       request.auth.uid == creatorId &&
+                       incoming().userId == request.auth.uid &&
+                       (!('accountStatus' in incoming()) || incoming().accountStatus == 'active') &&
+                       isValidContentCreator(incoming());
+      allow update: if isSignedIn() && (
+                       isAdmin() ||
+                       (request.auth.uid == creatorId &&
+                        existing().userId == request.auth.uid &&
+                        incoming().userId == existing().userId &&
+                        incoming().createdAt == existing().createdAt &&
+                        (!('accountStatus' in incoming()) ||
+                          ('accountStatus' in existing() && incoming().accountStatus == existing().accountStatus) ||
+                          incoming().accountStatus == 'active'))
+                     ) && isValidContentCreator(incoming());
+      allow delete: if isSignedIn() && (request.auth.uid == creatorId || isAdmin());
     }
   }
 }

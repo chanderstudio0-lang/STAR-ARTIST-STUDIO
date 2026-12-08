@@ -31,7 +31,8 @@ import java.util.UUID
  * `utrClaims`, and `paymentTransactions`).
  */
 class StudioUpiPaymentRepository(
-    private val db: FirebaseFirestore
+    private val db: FirebaseFirestore,
+    private val emailRelay: SparkEmailRelayService = SparkEmailRelayService(db)
 ) {
     constructor(context: Context) : this(
         FirebaseFirestore.getInstance(
@@ -222,6 +223,7 @@ class StudioUpiPaymentRepository(
                 )
             )
             batch.commit().await()
+            emailRelay.triggerAsync(SparkEmailRelayService.EVENT_PAYMENT_SUBMITTED, cleanPaymentId)
             UtrSubmissionOutcome.Submitted(utrKey)
         } catch (e: CancellationException) {
             throw e

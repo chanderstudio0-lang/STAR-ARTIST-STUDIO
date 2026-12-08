@@ -32,7 +32,8 @@ import java.util.UUID
  * and `bookedSlots/{categoryId__date__slotCode}` with 1:1 parity with `firestore.rules`.
  */
 class StudioSlotBookingRepository(
-    private val db: FirebaseFirestore
+    private val db: FirebaseFirestore,
+    private val emailRelay: SparkEmailRelayService = SparkEmailRelayService(db)
 ) {
     constructor(context: Context) : this(
         FirebaseFirestore.getInstance(
@@ -149,6 +150,7 @@ class StudioSlotBookingRepository(
             batch.set(bookingRef, bookingPayload)
             batch.set(slotRef, slotPayload)
             batch.commit().await()
+            emailRelay.triggerAsync(SparkEmailRelayService.EVENT_NEW_BOOKING, bookingId)
             SlotBookingOutcome.Reserved(bookingId = bookingId, slotKey = slotKey)
         } catch (e: CancellationException) {
             throw e

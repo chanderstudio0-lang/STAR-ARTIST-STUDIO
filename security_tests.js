@@ -2286,3 +2286,249 @@ test("19. Phase 4 Production House & Photographer Network: companies UID lock, p
     })
   );
 });
+
+// ============================================================================
+// CONTENT CREATOR REGISTRATION & MODEL/SHOOT BOOKING RULES
+// ============================================================================
+
+test("Content Creator profiles (contentCreators/{uid}) and Creator booking requests enforce strict ownership, schema, and Admin-only approval", async () => {
+  const createdAt = pastDate();
+  const aliceDb = getCustomerAContext().firestore();
+  const bobDb = getCustomerBContext().firestore();
+  const adminDb = getAdminContext().firestore();
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+
+  const validCreatorDoc = {
+    userId: CUSTOMER_A_UID,
+    fullName: "Rohan Verma",
+    creatorName: "Rohan Beats Official",
+    city: "Sirsa",
+    state: "Haryana",
+    email: "rohan.beats@example.com",
+    mobileNumber: "+91 9876543210",
+    contentCategory: "Music Video Production",
+    experience: "3-5 Years",
+    portfolioLinks: ["https://youtube.com/@rohanbeats", "https://instagram.com/rohanbeats"],
+    profilePhotoUrl: `data:image/jpeg;base64,${"A".repeat(160)}==`,
+    accountStatus: "active",
+    createdAt,
+    updatedAt: createdAt,
+  };
+
+  // 1. Unauthenticated access blocked
+  await assertFails(unauthDb.collection("contentCreators").doc(CUSTOMER_A_UID).set(validCreatorDoc));
+  await assertFails(unauthDb.collection("contentCreators").get());
+
+  // 2. Owner can create and update own profile
+  await assertSucceeds(
+    aliceDb.collection("contentCreators").doc(CUSTOMER_A_UID).set(validCreatorDoc)
+  );
+  await assertSucceeds(
+    aliceDb.collection("contentCreators").doc(CUSTOMER_A_UID).get()
+  );
+
+  // 3. Reject unsafe portfolio links, oversized photo, or wrong UID
+  await assertFails(
+    aliceDb.collection("contentCreators").doc(CUSTOMER_A_UID).set({
+      ...validCreatorDoc,
+      portfolioLinks: ["javascript:alert(1)"],
+    })
+  );
+  await assertFails(
+    aliceDb.collection("contentCreators").doc(CUSTOMER_A_UID).set({
+      ...validCreatorDoc,
+      profilePhotoUrl: `data:image/jpeg;base64,${"A".repeat(185000)}`,
+    })
+  );
+  await assertFails(
+    aliceDb.collection("contentCreators").doc(CUSTOMER_B_UID).set({
+      ...validCreatorDoc,
+      userId: CUSTOMER_B_UID,
+    })
+  );
+
+  // 4. Cross-user read/list/write blocked
+  await assertFails(bobDb.collection("contentCreators").doc(CUSTOMER_A_UID).get());
+  await assertFails(bobDb.collection("contentCreators").get());
+  await assertFails(
+    bobDb.collection("contentCreators").doc(CUSTOMER_A_UID).update({
+      city: "Hacked",
+      updatedAt: pastDate(1000),
+    })
+  );
+
+  // 5. Admin can list and read registered contentCreators
+  await assertSucceeds(adminDb.collection("contentCreators").get());
+
+  // 6. Content Creator can submit a Pending booking request with requestKind + creatorCategory
+  const reqId = "creator_booking_a1";
+  const creatorBookingDoc = {
+    userId: CUSTOMER_A_UID,
+    companyName: "Rohan Beats Official",
+    organizationType: "Verified Content Creator",
+    contactPerson: "Rohan Verma",
+    mobileNumber: "+91 9876543210",
+    email: "rohan.beats@example.com",
+    address: "Sirsa, Haryana",
+    modelRequirement: "Female Models",
+    modelsCount: 2,
+    eventType: "Music Video",
+    eventDate: "2026-12-28",
+    eventLocation: "Sirsa",
+    budget: "₹45,000",
+    detailedRequirements: "Lead female models for 4K Punjabi music video production.",
+    requestedModelIds: ["model_1"],
+    requestedModelNames: ["Ananya Verma"],
+    requestKind: "Model Shoot Booking",
+    creatorCategory: "Music Video Production",
+    status: "Pending",
+    adminNotes: "",
+    createdAt,
+    updatedAt: createdAt,
+  };
+  await assertSucceeds(
+    aliceDb.collection("companyBookings").doc(reqId).set(creatorBookingDoc)
+  );
+
+  // Creator CANNOT self-approve or self-reject
+  await assertFails(
+    aliceDb.collection("companyBookings").doc(reqId).update({
+      status: "Approved",
+      updatedAt: pastDate(1000),
+    })
+  );
+
+  // Admin CAN approve and attach studio notes
+  await assertSucceeds(
+    adminDb.collection("companyBookings").doc(reqId).update({
+      status: "Approved",
+      adminNotes: "Confirmed shoot date and model availability.",
+      updatedAt: pastDate(1000),
+    })
+  );
+});
+
+test("Primary Firestore creators/{uid} collection enforces Auth bootstrap stub, full profile completion, strict owner lock, and Admin access", async () => {
+  const createdAt = pastDate();
+  const aliceDb = getCustomerAContext().firestore();
+  const bobDb = getCustomerBContext().firestore();
+  const adminDb = getAdminContext().firestore();
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+
+  const authBootstrapDoc = {
+    userId: CUSTOMER_A_UID,
+    fullName: "Priya Kapoor",
+    creatorName: "",
+    city: "",
+    state: "",
+    email: "priya.reels@example.com",
+    mobileNumber: "",
+    contentCategory: "YouTube",
+    experience: "1-2 Years",
+    portfolioLinks: [],
+    profilePhotoUrl: "",
+    profileCompleted: false,
+    authProvider: "password",
+    accountStatus: "active",
+    createdAt,
+    updatedAt: createdAt,
+  };
+
+  // 1. Unauthenticated blocked
+  await assertFails(unauthDb.collection("creators").doc(CUSTOMER_A_UID).set(authBootstrapDoc));
+  await assertFails(unauthDb.collection("creators").get());
+
+  // 2. Authenticated creator can create Auth bootstrap doc in creators/{uid}
+  await assertSucceeds(
+    aliceDb.collection("creators").doc(CUSTOMER_A_UID).set(authBootstrapDoc)
+  );
+
+  // 3. Cannot mark profileCompleted: true without required fields or without at least 1 valid portfolio link
+  await assertFails(
+    aliceDb.collection("creators").doc(CUSTOMER_A_UID).update({
+      profileCompleted: true,
+      updatedAt: pastDate(1500),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("creators").doc(CUSTOMER_A_UID).update({
+      creatorName: "Priya Glam Reels",
+      city: "Chandigarh",
+      state: "Punjab",
+      mobileNumber: "+91 9811122233",
+      contentCategory: "Instagram Reels / Shorts",
+      experience: "1-2 Years",
+      portfolioLinks: [],
+      profileCompleted: true,
+      updatedAt: pastDate(1200),
+    })
+  );
+
+  // 4. Owner can complete full 9-field profile in creators/{uid}
+  await assertSucceeds(
+    aliceDb.collection("creators").doc(CUSTOMER_A_UID).update({
+      creatorName: "Priya Glam Reels",
+      city: "Chandigarh",
+      state: "Punjab",
+      mobileNumber: "+91 9811122233",
+      contentCategory: "Instagram Reels / Shorts",
+      experience: "1-2 Years",
+      portfolioLinks: ["https://instagram.com/priyaglam"],
+      profilePhotoUrl: `data:image/jpeg;base64,${"A".repeat(160)}==`,
+      profileCompleted: true,
+      updatedAt: pastDate(1000),
+    })
+  );
+
+  // 5. Cross-user read/list/write blocked; Admin can read/list
+  await assertFails(bobDb.collection("creators").doc(CUSTOMER_A_UID).get());
+  await assertFails(bobDb.collection("creators").get());
+  await assertFails(
+    bobDb.collection("creators").doc(CUSTOMER_A_UID).update({
+      city: "Tampered",
+      updatedAt: pastDate(500),
+    })
+  );
+  await assertSucceeds(adminDb.collection("creators").get());
+});
+
+test("35. Spark-Free Email Relay Config (studioConfig/emailRelay): strict Apps Script URL allowlist, Admin-only writes, signed-in member get allowed, unauthenticated blocked", async () => {
+  const updatedAt = pastDate();
+  const aliceDb = getCustomerAContext().firestore();
+  const adminDb = getAdminContext().firestore();
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+
+  const validRelayDoc = {
+    enabled: true,
+    relayUrl: "https://script.google.com/macros/s/AKfycbxTestRelayDeployment123456/exec",
+    notifyAdminOnNew: true,
+    notifyCreatorOnReg: true,
+    notifyModelStatus: true,
+    notifyWeddingBooking: true,
+    notifyProHiring: true,
+    notifyPayments: true,
+    notifyCreatorBookingStatus: true,
+    updatedByEmail: "chanderstudio0@gmail.com",
+    updatedAt,
+  };
+
+  // 1. Non-admin & unauthenticated CANNOT write studioConfig/emailRelay
+  await assertFails(unauthDb.collection("studioConfig").doc("emailRelay").set(validRelayDoc));
+  await assertFails(aliceDb.collection("studioConfig").doc("emailRelay").set(validRelayDoc));
+
+  // 2. Admin CANNOT save an arbitrary non-Apps-Script URL (prevents SSRF / token exfiltration!)
+  await assertFails(
+    adminDb.collection("studioConfig").doc("emailRelay").set({
+      ...validRelayDoc,
+      relayUrl: "https://evil.example.com/steal-token",
+    })
+  );
+
+  // 3. Admin CAN save a valid Google Apps Script Web App URL
+  await assertSucceeds(adminDb.collection("studioConfig").doc("emailRelay").set(validRelayDoc));
+
+  // 4. Unauthenticated CANNOT read emailRelay config; signed-in members CAN get (to dispatch authenticated events) but CANNOT list studioConfig
+  await assertFails(unauthDb.collection("studioConfig").doc("emailRelay").get());
+  await assertSucceeds(aliceDb.collection("studioConfig").doc("emailRelay").get());
+  await assertFails(aliceDb.collection("studioConfig").get());
+});

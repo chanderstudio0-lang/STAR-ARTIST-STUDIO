@@ -222,6 +222,9 @@ data class CompanyBookingRequestRecord(
     val budget: String = "",
     val detailedRequirements: String = "",
     val status: String = "Pending",
+    val adminNotes: String = "",
+    val requestKind: String = "",
+    val creatorCategory: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )

@@ -76,6 +76,7 @@ sealed interface StudioScreen {
     data object CategorySlotBooking : StudioScreen
     data object ProductionHouse : StudioScreen
     data object PhotographerNetwork : StudioScreen
+    data object ContentCreator : StudioScreen
 }
 
 enum class PhotoPreviewDestination {

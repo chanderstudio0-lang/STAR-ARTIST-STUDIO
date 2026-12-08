@@ -436,10 +436,20 @@ export function filterAdminCompanyRequests(requests = [], filter = "all", search
 
   return (Array.isArray(requests) ? requests : []).filter((r) => {
     const st = normalizeCompanyBookingStatus(r?.status).toLowerCase();
-    if (f !== "all" && st !== f) return false;
+    const isCreator =
+      String(r?.organizationType || "").trim().toLowerCase() === "verified content creator" ||
+      Boolean(String(r?.creatorCategory || "").trim());
+    if (f === "creators") {
+      if (!isCreator) return false;
+    } else if (f !== "all" && st !== f) {
+      return false;
+    }
     if (!q) return true;
     const hay = [
       r?.companyName,
+      r?.organizationType,
+      r?.creatorCategory,
+      r?.requestKind,
       r?.contactPerson,
       r?.email,
       r?.mobileNumber,
@@ -658,6 +668,7 @@ export function renderMyCompanyBookingsHtml({
 export function renderAdminCompanyRequestsSectionHtml({
   requests = [],
   companies = [],
+  contentCreatorsHtml = "",
   filter = "all",
   searchQuery = "",
   drafts = {},
@@ -665,10 +676,16 @@ export function renderAdminCompanyRequestsSectionHtml({
   escapeHtml = defaultEscapeHtml
 } = {}) {
   const counts = summarizeCompanyRequests(requests);
+  const creatorsCount = (Array.isArray(requests) ? requests : []).filter(
+    (r) =>
+      String(r?.organizationType || "").trim().toLowerCase() === "verified content creator" ||
+      Boolean(String(r?.creatorCategory || "").trim())
+  ).length;
   const visible = filterAdminCompanyRequests(requests, filter, searchQuery);
 
   const pills = [
     { key: "all", label: `${t("statusAll")} (${counts.total})` },
+    { key: "creators", label: `${t("adminCompanyFilterCreators")} (${creatorsCount})` },
     { key: "pending", label: `${t("statusPending")} (${counts.pending})` },
     { key: "approved", label: `${t("adminCompanyFilterApproved")} (${counts.approved})` },
     { key: "contacted", label: `${t("adminCompanyFilterContacted")} (${counts.contacted})` },
@@ -704,6 +721,8 @@ export function renderAdminCompanyRequestsSectionHtml({
             <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;">
               <div>
                 <strong style="font-size:1.05rem;color:var(--gold-light);">${escapeHtml(r.companyName)} (${escapeHtml(r.organizationType || "Company")})</strong>
+                ${r.requestKind ? `<span class="badge" style="margin-left:6px;">${escapeHtml(r.requestKind)}</span>` : ""}
+                ${r.creatorCategory ? `<span class="badge" style="margin-left:4px;">${escapeHtml(r.creatorCategory)}</span>` : ""}
                 <div style="font-size:0.84rem;color:var(--text-secondary);margin-top:2px;">
                   Contact: <strong>${escapeHtml(r.contactPerson)}</strong> • ${escapeHtml(r.mobileNumber)} • ${escapeHtml(r.email)}
                 </div>
@@ -804,5 +823,6 @@ export function renderAdminCompanyRequestsSectionHtml({
     <div style="display:flex;flex-direction:column;gap:12px;">
       ${cardsHtml}
     </div>
+    ${contentCreatorsHtml}
     ${directoryHtml}`;
 }
