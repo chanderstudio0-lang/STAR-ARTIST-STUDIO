@@ -38,6 +38,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -173,11 +174,11 @@ fun AdminSummaryDashboard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp)
+                .padding(horizontal = 12.dp, vertical = 12.dp)
         ) {
             // Header Row: Section Title & Live Status
             BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                val isCompactHeader = maxWidth < 420.dp
+                val isCompactHeader = maxWidth < 420.dp || LocalDensity.current.fontScale > 1.15f
                 val titleBlock: @Composable (Modifier) -> Unit = { titleModifier ->
                     Row(
                         modifier = titleModifier,
@@ -207,7 +208,8 @@ fun AdminSummaryDashboard(
                                 color = GoldLight,
                                 fontSize = 13.5.sp,
                                 maxLines = 2,
-                                lineHeight = 16.sp
+                                lineHeight = 16.sp,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -216,17 +218,19 @@ fun AdminSummaryDashboard(
                 val statusChipsRow: @Composable () -> Unit = {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         // Analytics Quick Action Button (Jumps to Recharts Visual Analytics tab)
                         Box(
                             modifier = Modifier
+                                .defaultMinSize(minHeight = 26.dp)
                                 .clip(RoundedCornerShape(6.dp))
                                 .background(GoldPrimary.copy(alpha = 0.16f))
                                 .border(0.8.dp, GoldPrimary.copy(alpha = 0.6f), RoundedCornerShape(6.dp))
                                 .clickable { onSelectTab(4) }
-                                .padding(horizontal = 7.dp, vertical = 3.dp)
-                                .testTag("admin_summary_analytics_chip")
+                                .padding(horizontal = 9.dp, vertical = 5.dp)
+                                .testTag("admin_summary_analytics_chip"),
+                            contentAlignment = Alignment.Center
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -236,12 +240,13 @@ fun AdminSummaryDashboard(
                                     imageVector = Icons.Default.TrendingUp,
                                     contentDescription = "View Visual Analytics",
                                     tint = GoldPrimary,
-                                    modifier = Modifier.size(11.dp)
+                                    modifier = Modifier.size(12.dp)
                                 )
                                 Text(
                                     text = if (language == AppLanguage.HINDI) "एनालिटिक्स" else "ANALYTICS",
                                     color = GoldLight,
-                                    fontSize = 9.sp,
+                                    fontSize = 10.sp,
+                                    lineHeight = 12.sp,
                                     fontWeight = FontWeight.Bold,
                                     letterSpacing = 0.4.sp,
                                     maxLines = 1,
@@ -253,10 +258,12 @@ fun AdminSummaryDashboard(
                         // Live Sync Badge with glowing emerald dot
                         Box(
                             modifier = Modifier
+                                .defaultMinSize(minHeight = 26.dp)
                                 .clip(RoundedCornerShape(6.dp))
                                 .background(Color(0xFF0F2618))
                                 .border(1.dp, SuccessGreen.copy(alpha = 0.5f), RoundedCornerShape(6.dp))
-                                .padding(horizontal = 7.dp, vertical = 3.dp)
+                                .padding(horizontal = 9.dp, vertical = 5.dp),
+                            contentAlignment = Alignment.Center
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -271,7 +278,8 @@ fun AdminSummaryDashboard(
                                 Text(
                                     text = s.adminLiveSyncLabel,
                                     color = SuccessGreen,
-                                    fontSize = 9.sp,
+                                    fontSize = 10.sp,
+                                    lineHeight = 12.sp,
                                     fontWeight = FontWeight.Bold,
                                     letterSpacing = 0.4.sp,
                                     maxLines = 1,
@@ -285,7 +293,7 @@ fun AdminSummaryDashboard(
                 if (isCompactHeader) {
                     Column(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         titleBlock(Modifier.fillMaxWidth())
                         statusChipsRow()
@@ -296,13 +304,13 @@ fun AdminSummaryDashboard(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        titleBlock(Modifier.weight(1f).padding(end = 6.dp))
+                        titleBlock(Modifier.weight(1f).padding(end = 8.dp))
                         statusChipsRow()
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             // Responsive 2x2 or 4x1 metrics grid depending on screen width
             val isHindi = language == AppLanguage.HINDI
@@ -518,7 +526,7 @@ private fun AdminMetricCard(
 ) {
     Box(
         modifier = modifier
-            .defaultMinSize(minHeight = 84.dp)
+            .defaultMinSize(minHeight = 82.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(StudioElevatedSurface)
             .border(
@@ -527,7 +535,7 @@ private fun AdminMetricCard(
             )
             .clickable(onClick = onClick)
             .testTag(testTag)
-            .padding(10.dp)
+            .padding(horizontal = 10.dp, vertical = 10.dp)
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -575,9 +583,12 @@ private fun AdminMetricCard(
                 fontWeight = FontWeight.SemiBold,
                 color = TextPrimary,
                 fontSize = 11.5.sp,
+                lineHeight = 15.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+
+            Spacer(modifier = Modifier.height(2.dp))
 
             // Subtitle / Breakdown
             Text(
@@ -585,6 +596,7 @@ private fun AdminMetricCard(
                 style = MaterialTheme.typography.bodySmall,
                 color = TextSecondary,
                 fontSize = 9.sp,
+                lineHeight = 12.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )

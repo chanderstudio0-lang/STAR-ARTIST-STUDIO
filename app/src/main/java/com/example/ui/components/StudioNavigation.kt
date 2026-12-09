@@ -67,6 +67,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
@@ -168,8 +169,12 @@ fun ThemeToggleComponent(
             Text(
                 text = if (isStudioLight) "Studio Light" else "Black & Gold",
                 fontSize = 11.sp,
+                lineHeight = 14.sp,
                 fontWeight = FontWeight.Bold,
-                color = if (isStudioLight) GoldPrimary else GoldLight
+                color = if (isStudioLight) GoldPrimary else GoldLight,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -198,7 +203,7 @@ fun StudioTopAppBar(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(36.dp)
+                        .size(34.dp)
                         .clip(CircleShape)
                         .background(GoldPrimary),
                     contentAlignment = Alignment.Center
@@ -207,10 +212,10 @@ fun StudioTopAppBar(
                         imageVector = Icons.Default.Star,
                         contentDescription = "Studio Emblem",
                         tint = if (isStudioLight) Color.White else DarkStudioBlack,
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(20.dp)
                     )
                 }
-                Spacer(modifier = Modifier.width(10.dp))
+                Spacer(modifier = Modifier.width(8.dp))
                 Column {
                     Text(
                         text = StudioConstants.STUDIO_NAME,
@@ -221,7 +226,8 @@ fun StudioTopAppBar(
                         color = GoldPrimary,
                         letterSpacing = 0.1.sp,
                         maxLines = 2,
-                        softWrap = true
+                        softWrap = true,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = "Sirsa, Haryana",
@@ -230,7 +236,8 @@ fun StudioTopAppBar(
                         lineHeight = 12.sp,
                         color = if (isStudioLight) Color(0xFF5F6368) else GoldLight.copy(alpha = 0.7f),
                         maxLines = 1,
-                        softWrap = false
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -265,8 +272,6 @@ fun StudioTopAppBar(
                     )
                 }
             }
-
-            Spacer(modifier = Modifier.width(2.dp))
 
             // User Profile & Data Management
             IconButton(
@@ -553,11 +558,12 @@ private fun StudioAdaptiveNavTabItem(
         Text(
             text = tab.label,
             fontSize = 10.sp,
-            lineHeight = 14.sp,
+            lineHeight = 12.sp,
             fontWeight = if (tab.selected) FontWeight.Bold else FontWeight.Medium,
             color = if (tab.selected) selectedTextColor else unselectedTextColor,
-            maxLines = 2,
-            softWrap = true,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center
         )
     }

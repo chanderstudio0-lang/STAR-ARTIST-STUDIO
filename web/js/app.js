@@ -93,6 +93,12 @@ import {
   unmountPaymentTrendsChart
 } from "./admin-payment-trends.js";
 import {
+  MONTHLY_ANALYTICS_DEFAULT_MONTHS,
+  MONTHLY_ANALYTICS_DEFAULT_MODE,
+  mountMonthlyAnalyticsChart,
+  unmountMonthlyAnalyticsChart
+} from "./admin-monthly-analytics.js";
+import {
   exportBookingsToCsv,
   applyAdminCsvButtonState,
   runAdminBookingsCsvExport,
@@ -445,6 +451,8 @@ const state = {
   adminQrUploadState: { status: "idle", previewDataUrl: "", fileName: "", error: "", approxKb: 0 },
   adminGrowthChartType: "area",
   adminPaymentTrendsDays: PAYMENT_TRENDS_DEFAULT_DAYS,
+  adminMonthlyAnalyticsMonths: MONTHLY_ANALYTICS_DEFAULT_MONTHS,
+  adminMonthlyAnalyticsMode: MONTHLY_ANALYTICS_DEFAULT_MODE,
   adminModelExperienceScope: "all",
   adminModelFilter: "pending",
   adminModelSearch: "",
@@ -845,6 +853,7 @@ function applyTranslations() {
     renderAdminBookingTracker();
     renderAdminModelGrowthChart();
     renderAdminPaymentTrendsChart();
+    renderAdminMonthlyAnalyticsChart();
     renderAdminConsole();
   }
 }
@@ -858,6 +867,7 @@ function applyTheme() {
   if (hasVerifiedAdminSession() && state.route === "admin") {
     renderAdminModelGrowthChart();
     renderAdminPaymentTrendsChart();
+    renderAdminMonthlyAnalyticsChart();
     if (state.adminTab === "models") {
       renderAdminModelExperienceChart();
     }
@@ -2154,6 +2164,40 @@ function renderAdminPaymentTrendsChart() {
   });
 }
 
+function renderAdminMonthlyAnalyticsChart() {
+  const chartHost = document.getElementById("adminMonthlyAnalyticsChartMount");
+  if (!hasVerifiedAdminSession()) {
+    unmountMonthlyAnalyticsChart(chartHost);
+    return;
+  }
+
+  const activeMonths = Number(state.adminMonthlyAnalyticsMonths) || MONTHLY_ANALYTICS_DEFAULT_MONTHS;
+  const activeMode = state.adminMonthlyAnalyticsMode === "split" ? "split" : MONTHLY_ANALYTICS_DEFAULT_MODE;
+  document.querySelectorAll("[data-monthly-analytics-months]").forEach((btn) => {
+    const isActive = Number(btn.getAttribute("data-monthly-analytics-months")) === activeMonths;
+    btn.classList.toggle("active", isActive);
+    btn.setAttribute("aria-pressed", isActive ? "true" : "false");
+  });
+  document.querySelectorAll("[data-monthly-analytics-mode]").forEach((btn) => {
+    const isActive = btn.getAttribute("data-monthly-analytics-mode") === activeMode;
+    btn.classList.toggle("active", isActive);
+    btn.setAttribute("aria-pressed", isActive ? "true" : "false");
+  });
+
+  mountMonthlyAnalyticsChart(chartHost, {
+    bookings: state.adminData?.bookings || [],
+    payments: state.adminBookingPayments || [],
+    metricsEl: document.getElementById("adminMonthlyAnalyticsMetrics"),
+    statusEl: document.getElementById("adminMonthlyAnalyticsStatus"),
+    months: activeMonths,
+    viewMode: activeMode,
+    theme: state.theme,
+    lang: state.lang,
+    t,
+    escapeHtml
+  });
+}
+
 function renderAdminModelExperienceChart() {
   const chartHost = document.getElementById("adminModelExperienceChartMount");
   if (!hasVerifiedAdminSession()) {
@@ -2399,6 +2443,7 @@ async function loadAdminConsole() {
     state.adminEmailAlerts = [];
     unmountModelGrowthChart(document.getElementById("adminModelGrowthChartMount"));
     unmountPaymentTrendsChart(document.getElementById("adminPaymentTrendsChartMount"));
+    unmountMonthlyAnalyticsChart(document.getElementById("adminMonthlyAnalyticsChartMount"));
     unmountModelExperienceChart(document.getElementById("adminModelExperienceChartMount"));
     syncAdminUiVisibility(document, { isAdmin: false });
     if (state.route === "admin") {
@@ -2462,6 +2507,7 @@ function renderAdminConsole() {
     stopAdminRealtimeTracker();
     unmountModelGrowthChart(document.getElementById("adminModelGrowthChartMount"));
     unmountPaymentTrendsChart(document.getElementById("adminPaymentTrendsChartMount"));
+    unmountMonthlyAnalyticsChart(document.getElementById("adminMonthlyAnalyticsChartMount"));
     unmountModelExperienceChart(document.getElementById("adminModelExperienceChartMount"));
     syncAdminUiVisibility(document, { isAdmin: false });
     return;
@@ -2481,6 +2527,7 @@ function renderAdminConsole() {
   renderAdminBookingTracker();
   renderAdminModelGrowthChart();
   renderAdminPaymentTrendsChart();
+  renderAdminMonthlyAnalyticsChart();
 
   const emailAlertSummary = summarizeAdminEmailAlerts({
     alerts: state.adminEmailAlerts,
@@ -3043,6 +3090,7 @@ function updateFirebaseUiStatus() {
   if (!isAdminNow) {
     unmountModelGrowthChart(document.getElementById("adminModelGrowthChartMount"));
     unmountPaymentTrendsChart(document.getElementById("adminPaymentTrendsChartMount"));
+    unmountMonthlyAnalyticsChart(document.getElementById("adminMonthlyAnalyticsChartMount"));
     unmountModelExperienceChart(document.getElementById("adminModelExperienceChartMount"));
   }
   syncAdminUiVisibility(document, {
@@ -3587,6 +3635,32 @@ function wireEvents() {
       const parsedDays = Number(payTrendsDaysBtn.getAttribute("data-payment-trends-days"));
       state.adminPaymentTrendsDays = [7, 14, 30].includes(parsedDays) ? parsedDays : PAYMENT_TRENDS_DEFAULT_DAYS;
       renderAdminPaymentTrendsChart();
+      return;
+    }
+
+    const monthlyModeBtn = e.target.closest("[data-monthly-analytics-mode]");
+    if (monthlyModeBtn) {
+      if (!hasVerifiedAdminSession()) {
+        showToast(t("adminAccessDeniedToast"));
+        return;
+      }
+      const nextMode = monthlyModeBtn.getAttribute("data-monthly-analytics-mode") === "split" ? "split" : "combined";
+      state.adminMonthlyAnalyticsMode = nextMode;
+      renderAdminMonthlyAnalyticsChart();
+      return;
+    }
+
+    const monthlyRangeBtn = e.target.closest("[data-monthly-analytics-months]");
+    if (monthlyRangeBtn) {
+      if (!hasVerifiedAdminSession()) {
+        showToast(t("adminAccessDeniedToast"));
+        return;
+      }
+      const parsedMonths = Number(monthlyRangeBtn.getAttribute("data-monthly-analytics-months"));
+      state.adminMonthlyAnalyticsMonths = [6, 12].includes(parsedMonths)
+        ? parsedMonths
+        : MONTHLY_ANALYTICS_DEFAULT_MONTHS;
+      renderAdminMonthlyAnalyticsChart();
       return;
     }
 

@@ -1929,13 +1929,6 @@
         </p>
       </div>
       <div id="adminConsoleContent" class="hidden" hidden aria-hidden="true">
-        <div id="adminVerifiedBar" class="studio-card admin-verified-bar">
-          <div class="admin-verified-meta">
-            <span class="admin-verified-pill" data-i18n="adminVerifiedLabel">Verified Studio Admin</span>
-            <strong id="adminVerifiedEmailBadge"></strong>
-          </div>
-          <button id="adminSignOutBtn" type="button" class="btn-outline btn-sm" data-i18n="signOutBtn">Sign Out</button>
-        </div>
         <div id="adminStatsGrid" class="stats-grid"></div>
         <section id="adminBookingTrackerCard" class="studio-card booking-tracker-card" aria-labelledby="adminBookingTrackerHeading"></section>
         <section id="adminModelGrowthCard" class="studio-card model-growth-card" aria-labelledby="adminModelGrowthHeading">
@@ -1979,6 +1972,29 @@
           </div>
           <div id="adminPaymentTrendsChartMount" class="payment-trends-chart-host" role="region" aria-label="Payment Trends Recharts visualization"></div>
           <div id="adminPaymentTrendsStatus" class="model-growth-status"></div>
+        </section>
+        <section id="adminMonthlyAnalyticsCard" class="studio-card payment-trends-card" aria-labelledby="adminMonthlyAnalyticsHeading">
+          <div class="model-growth-header">
+            <div>
+              <span class="eyebrow" data-i18n="adminMonthlyEyebrow">EXECUTIVE ANALYTICS • MONTHLY PERFORMANCE</span>
+              <h3 id="adminMonthlyAnalyticsHeading" class="model-growth-title" data-i18n="adminMonthlyTitle">Monthly Revenue &amp; Booking Volume</h3>
+              <p class="model-growth-subtitle" data-i18n="adminMonthlySubtitle">Monthly verified UPI revenue (₹) and confirmed vs. pending booking volume powered by Recharts.</p>
+            </div>
+            <div class="model-growth-controls" role="group" aria-label="Monthly Analytics view and range">
+              <button type="button" class="chip-btn active" data-monthly-analytics-mode="combined" aria-pressed="true" data-i18n="adminMonthlyViewCombined">Combined</button>
+              <button type="button" class="chip-btn" data-monthly-analytics-mode="split" aria-pressed="false" data-i18n="adminMonthlyViewSplit">Split</button>
+              <button type="button" class="chip-btn active" data-monthly-analytics-months="6" aria-pressed="true" data-i18n="adminMonthlyRange6m">6M</button>
+              <button type="button" class="chip-btn" data-monthly-analytics-months="12" aria-pressed="false" data-i18n="adminMonthlyRange12m">12M</button>
+            </div>
+          </div>
+          <div id="adminMonthlyAnalyticsMetrics" class="payment-trends-kpis"></div>
+          <div class="model-growth-legend" aria-hidden="true">
+            <span class="model-growth-legend-item"><span class="model-growth-dot is-gold"></span><span data-i18n="adminMonthlySeriesRevenue">Monthly Revenue (₹)</span></span>
+            <span class="model-growth-legend-item"><span class="model-growth-dot is-emerald"></span><span data-i18n="adminMonthlySeriesConfirmed">Confirmed</span></span>
+            <span class="model-growth-legend-item"><span class="model-growth-dot" style="background:#60A5FA;"></span><span data-i18n="adminMonthlySeriesPending">Pending</span></span>
+          </div>
+          <div id="adminMonthlyAnalyticsChartMount" class="payment-trends-chart-host" role="region" aria-label="Monthly Revenue and Booking Volume Recharts visualization"></div>
+          <div id="adminMonthlyAnalyticsStatus" class="model-growth-status"></div>
         </section>
         <div class="filter-bar">
           <button type="button" class="chip-btn active" data-admin-tab="bookings">

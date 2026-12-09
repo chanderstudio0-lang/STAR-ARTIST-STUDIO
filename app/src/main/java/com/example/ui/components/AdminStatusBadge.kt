@@ -178,6 +178,7 @@ fun BookingStatusChip(
                 text = displayText,
                 color = status.primaryColor,
                 fontSize = 11.5.sp,
+                lineHeight = 14.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 0.2.sp,
                 maxLines = 1,
@@ -203,7 +204,7 @@ fun AdminStatusBadge(
             .clip(RoundedCornerShape(8.dp))
             .background(status.backgroundColor)
             .border(1.dp, status.borderColor, RoundedCornerShape(8.dp))
-            .padding(horizontal = 9.dp, vertical = 4.dp),
+            .padding(horizontal = 9.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp)
     ) {
@@ -223,6 +224,7 @@ fun AdminStatusBadge(
             text = if (language == AppLanguage.HINDI) status.hindiLabel else status.displayLabel,
             color = status.primaryColor,
             fontSize = 10.5.sp,
+            lineHeight = 13.sp,
             fontWeight = FontWeight.ExtraBold,
             letterSpacing = 0.4.sp,
             maxLines = 1,
@@ -262,7 +264,7 @@ fun StatusFilterChip(
             .background(bgColor)
             .border(1.dp, borderColor, RoundedCornerShape(20.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 7.dp)
+            .padding(horizontal = 12.dp, vertical = 6.dp)
             .testTag(testTag),
         contentAlignment = Alignment.Center
     ) {
@@ -281,6 +283,7 @@ fun StatusFilterChip(
             Text(
                 text = "$label ($count)",
                 fontSize = 11.5.sp,
+                lineHeight = 14.sp,
                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                 color = if (isSelected) {
                     if (indicatorColor != null) indicatorColor else GoldLight

@@ -59,6 +59,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.AppLanguage
+import com.example.data.model.BookingPaymentRecord
 import com.example.data.model.ShootBooking
 import com.example.ui.components.StudioVisualAnalyticsDashboard
 import com.example.ui.components.isPendingBookingStatus
@@ -84,6 +85,7 @@ fun StudioAnalyticsScreen(
     language: AppLanguage,
     bookings: List<ShootBooking>,
     isAdmin: Boolean,
+    payments: List<BookingPaymentRecord> = emptyList(),
     isLoading: Boolean = false,
     onBack: () -> Unit,
     onRefresh: () -> Unit = {},
@@ -498,9 +500,10 @@ fun StudioAnalyticsScreen(
                 }
             }
 
-            // Recharts Interactive Analytics Dashboard (Trends Area Chart, Popular Services Bar, 30D Service Bar, Donut Mix)
+            // Recharts Interactive Analytics Dashboard (Monthly Revenue & Volume, Trends Area Chart, Popular Services Bar, 30D Service Bar, Donut Mix)
             StudioVisualAnalyticsDashboard(
                 bookings = bookings,
+                payments = payments,
                 language = language,
                 includeStudioBaseline = !liveFirestoreOnly,
                 onBookService = onBookShoot

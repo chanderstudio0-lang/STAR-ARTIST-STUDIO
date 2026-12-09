@@ -90,6 +90,29 @@ class StudioUpiPaymentRepository(
             }
     }
 
+    fun observeAllBookingPayments(isAdmin: Boolean): Flow<List<BookingPaymentRecord>> {
+        if (!isAdmin) return flowOf(emptyList())
+        val collection = db.collection(UpiPaymentConstants.COLLECTION_BOOKING_PAYMENTS)
+        return collection.snapshots()
+            .map { snapshot ->
+                snapshot.documents.mapNotNull { doc ->
+                    runCatching {
+                        doc.toObject(
+                            BookingPaymentRecord::class.java,
+                            DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                        )
+                    }.getOrNull()
+                }.sortedByDescending {
+                    it.verifiedAt?.seconds ?: it.updatedAt?.seconds ?: it.createdAt?.seconds ?: 0L
+                }
+            }
+            .catch { err ->
+                if (err is CancellationException) throw err
+                handleFirestoreError(err, OperationType.LIST, UpiPaymentConstants.COLLECTION_BOOKING_PAYMENTS)
+                emit(emptyList())
+            }
+    }
+
     suspend fun createPaymentRequest(
         customerName: String,
         paymentCategory: String,

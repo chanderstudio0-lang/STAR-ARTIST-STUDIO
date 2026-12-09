@@ -527,6 +527,11 @@ fun StudioMainContent(
 
     val allModels by studioViewModel.allModels.collectAsState()
     val allBookings by studioViewModel.allBookings.collectAsState()
+    val allBookingPayments by upiPaymentViewModel.allBookingPayments.collectAsStateWithLifecycle()
+    val myBookingPayments by upiPaymentViewModel.myPayments.collectAsStateWithLifecycle()
+    LaunchedEffect(isAdmin) {
+        upiPaymentViewModel.setAdminMode(isAdmin)
+    }
     val bookingTrackerState by studioViewModel.bookingTrackerState.collectAsStateWithLifecycle()
     val allGalleryItems by studioViewModel.allGalleryItems.collectAsState()
     val blogPosts by studioViewModel.blogPosts.collectAsState()
@@ -1191,6 +1196,7 @@ fun StudioMainContent(
                         isLoading = isLoadingAdmin,
                         allModels = allModels,
                         allBookings = allBookings,
+                        allBookingPayments = allBookingPayments,
                         bookingTrackerState = bookingTrackerState,
                         onToggleBookingTracker = {
                             studioViewModel.toggleRealtimeBookingTracker()
@@ -1279,6 +1285,7 @@ fun StudioMainContent(
                     StudioAnalyticsScreen(
                         language = language,
                         bookings = if (isAdmin) allBookings else myBookings,
+                        payments = if (isAdmin) allBookingPayments else myBookingPayments,
                         isAdmin = isAdmin,
                         isLoading = if (isAdmin) isLoadingAdmin else isLoadingUserData,
                         onBack = { studioViewModel.navigateTo(StudioScreen.Home) },

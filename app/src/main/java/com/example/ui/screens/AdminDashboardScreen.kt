@@ -7,6 +7,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -69,14 +70,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.credentials.CredentialManager
 import com.example.data.model.AppLanguage
 import com.example.data.model.BlogPost
+import com.example.data.model.BookingPaymentRecord
 import com.example.data.model.CompanyBookingRequestRecord
 import com.example.data.model.ContentCreatorProfile
 import com.example.data.model.GalleryItem
@@ -110,6 +114,7 @@ import com.example.ui.components.AdminEmailPreviewSection
 import com.example.ui.components.AdminItemStatus
 import com.example.ui.components.AdminModelVerificationCard
 import com.example.ui.components.AdminModelVerificationSection
+import com.example.ui.components.AdminMonthlyRevenueAndBookingChartsCard
 import com.example.ui.components.AdminRealtimeBookingTrackerCard
 import com.example.ui.components.AdminSkeletonList
 import com.example.ui.components.AdminSparkEmailRelayCard
@@ -128,6 +133,7 @@ fun AdminDashboardScreen(
     allModels: List<ModelRegistration>,
     allBookings: List<ShootBooking>,
     allGalleryItems: List<GalleryItem>,
+    allBookingPayments: List<BookingPaymentRecord> = emptyList(),
     allBlogPosts: List<BlogPost> = emptyList(),
     allAnnouncements: List<StudioAnnouncement> = emptyList(),
     isLoading: Boolean = false,
@@ -203,7 +209,7 @@ fun AdminDashboardScreen(
         Card(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp)
+                .padding(horizontal = 16.dp, vertical = 6.dp)
                 .border(
                     BorderStroke(1.dp, Brush.horizontalGradient(listOf(GoldPrimary.copy(alpha = 0.6f), StudioOutline))),
                     RoundedCornerShape(14.dp)
@@ -211,76 +217,102 @@ fun AdminDashboardScreen(
             colors = CardDefaults.cardColors(containerColor = StudioCardSurface),
             shape = RoundedCornerShape(14.dp)
         ) {
-            Row(
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
             ) {
-                Row(
-                    modifier = Modifier.weight(1f).padding(end = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                val isCompactAdminHeader = maxWidth < 284.dp || LocalDensity.current.fontScale > 1.15f
+                val adminIdentityBlock: @Composable (Modifier) -> Unit = { blockModifier ->
+                    Row(
+                        modifier = blockModifier,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(GoldContainer)
+                                .border(1.dp, GoldPrimary.copy(alpha = 0.5f), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.AdminPanelSettings,
+                                contentDescription = "Admin Verified",
+                                tint = GoldPrimary,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column {
+                            Text(
+                                text = s.adminTitle,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = GoldLight,
+                                maxLines = 2,
+                                lineHeight = 16.sp,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            val currentAdminEmail = remember {
+                                runCatching { Firebase.auth.currentUser?.email }.getOrNull()
+                            }
+                            Text(
+                                text = if (language == AppLanguage.HINDI) {
+                                    "एडमिन: ${currentAdminEmail ?: StudioContactDetails.ADMIN_EMAIL}"
+                                } else {
+                                    "Admin: ${currentAdminEmail ?: StudioContactDetails.ADMIN_EMAIL}"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = GoldPrimary,
+                                fontSize = 11.sp,
+                                maxLines = 2,
+                                lineHeight = 14.sp,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+
+                val verifiedBadge: @Composable () -> Unit = {
                     Box(
                         modifier = Modifier
-                            .size(38.dp)
-                            .clip(CircleShape)
-                            .background(GoldContainer)
-                            .border(1.dp, GoldPrimary.copy(alpha = 0.5f), CircleShape),
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(Color(0xFF282010))
+                            .border(1.dp, GoldPrimary, RoundedCornerShape(6.dp))
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.AdminPanelSettings,
-                            contentDescription = "Admin Verified",
-                            tint = GoldPrimary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Column {
                         Text(
-                            text = s.adminTitle,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = GoldLight,
-                            maxLines = 2,
-                            lineHeight = 16.sp
-                        )
-                        val currentAdminEmail = remember {
-                            runCatching { Firebase.auth.currentUser?.email }.getOrNull()
-                        }
-                        Text(
-                            text = if (language == AppLanguage.HINDI) {
-                                "एडमिन: ${currentAdminEmail ?: StudioContactDetails.ADMIN_EMAIL}"
-                            } else {
-                                "Admin: ${currentAdminEmail ?: StudioContactDetails.ADMIN_EMAIL}"
-                            },
-                            style = MaterialTheme.typography.labelSmall,
+                            text = if (language == AppLanguage.HINDI) "सत्यापित" else "VERIFIED",
                             color = GoldPrimary,
-                            fontSize = 11.sp,
-                            maxLines = 2,
-                            lineHeight = 14.sp
+                            fontSize = 9.5.sp,
+                            lineHeight = 12.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = 0.5.sp,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
 
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(Color(0xFF282010))
-                        .border(1.dp, GoldPrimary, RoundedCornerShape(6.dp))
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                ) {
-                    Text(
-                        text = if (language == AppLanguage.HINDI) "सत्यापित" else "VERIFIED",
-                        color = GoldPrimary,
-                        fontSize = 9.5.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 0.5.sp,
-                        maxLines = 1,
-                        softWrap = false
-                    )
+                if (isCompactAdminHeader) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        adminIdentityBlock(Modifier.fillMaxWidth())
+                        verifiedBadge()
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        adminIdentityBlock(Modifier.weight(1f).padding(end = 8.dp))
+                        verifiedBadge()
+                    }
                 }
             }
         }
@@ -714,10 +746,26 @@ fun AdminDashboardScreen(
                         }
                     }
                     item {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 6.dp)
+                        ) {
+                            AdminMonthlyRevenueAndBookingChartsCard(
+                                bookings = allBookings,
+                                payments = allBookingPayments,
+                                language = language,
+                                includeStudioBaseline = false
+                            )
+                        }
+                    }
+                    item {
                         StudioVisualAnalyticsDashboard(
                             bookings = allBookings,
+                            payments = allBookingPayments,
                             language = language,
-                            includeStudioBaseline = false
+                            includeStudioBaseline = false,
+                            showMonthlyRevenueSection = false
                         )
                     }
                 }

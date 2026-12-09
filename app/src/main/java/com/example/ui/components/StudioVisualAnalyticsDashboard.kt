@@ -84,6 +84,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.AppLanguage
+import com.example.data.model.BookingPaymentRecord
 import com.example.data.model.ShootBooking
 import com.example.ui.theme.DarkGoldPrimary
 import com.example.ui.theme.DarkStudioBlack
@@ -534,7 +535,9 @@ fun StudioVisualAnalyticsDashboard(
     bookings: List<ShootBooking>,
     language: AppLanguage,
     modifier: Modifier = Modifier,
+    payments: List<BookingPaymentRecord> = emptyList(),
     includeStudioBaseline: Boolean = true,
+    showMonthlyRevenueSection: Boolean = true,
     onBookService: ((String) -> Unit)? = null
 ) {
     val s = StudioStrings(language)
@@ -796,6 +799,20 @@ fun StudioVisualAnalyticsDashboard(
         }
 
         Spacer(modifier = Modifier.height(14.dp))
+
+        if (showMonthlyRevenueSection) {
+            // =====================================================================
+            // 2A. MONTHLY REVENUE (₹) & BOOKING VOLUME RECHARTS ANALYTICS
+            // =====================================================================
+            AdminMonthlyRevenueAndBookingChartsCard(
+                bookings = bookings,
+                payments = payments,
+                language = language,
+                includeStudioBaseline = includeStudioBaseline
+            )
+
+            Spacer(modifier = Modifier.height(14.dp))
+        }
 
         // =====================================================================
         // 2B. LAST 30 DAYS BOOKINGS PER SERVICE TYPE (NATIVE COMPOSE BAR CHART)

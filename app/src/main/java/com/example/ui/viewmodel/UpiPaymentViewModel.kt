@@ -8,10 +8,12 @@ import com.example.data.model.PaymentSettingsConfig
 import com.example.data.model.UpiPaymentConstants
 import com.example.data.model.UtrSubmissionOutcome
 import com.example.data.repository.StudioUpiPaymentRepository
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -40,6 +42,25 @@ class UpiPaymentViewModel(
             started = SharingStarted.WhileSubscribed(5000L),
             initialValue = emptyList()
         )
+
+    private val _isAdminMode = MutableStateFlow(false)
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val allBookingPayments: StateFlow<List<BookingPaymentRecord>> = _isAdminMode
+        .flatMapLatest { adminEnabled ->
+            repository.observeAllBookingPayments(adminEnabled)
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = emptyList()
+        )
+
+    fun setAdminMode(isAdmin: Boolean) {
+        if (_isAdminMode.value != isAdmin) {
+            _isAdminMode.value = isAdmin
+        }
+    }
 
     private val _isSubmitting = MutableStateFlow(false)
     val isSubmitting: StateFlow<Boolean> = _isSubmitting.asStateFlow()
