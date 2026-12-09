@@ -2480,6 +2480,17 @@ async function loadAdminConsole() {
     state.adminProData = proNetData;
     state.adminPortalData = portalAdminData;
     state.paymentConfig = payConfig;
+    if (state.adminQrUploadState?.status !== "uploading") {
+      const savedQrUrl = String(payConfig?.qrImageDataUrl || "").trim();
+      const hasSavedQr = isUploadedQrImageDataUrl(savedQrUrl);
+      state.adminQrUploadState = {
+        status: hasSavedQr ? "saved" : "idle",
+        previewDataUrl: "",
+        fileName: hasSavedQr ? state.adminQrUploadState?.fileName || "" : "",
+        error: "",
+        approxKb: hasSavedQr ? Math.max(1, Math.round((savedQrUrl.length * 0.75) / 1024)) : 0
+      };
+    }
     state.adminBookingPayments = Array.isArray(allPayments) ? allPayments : [];
     state.weddingPackageConfigs = weddingConfigs;
     state.adminEmailAlertSettings = normalizeAdminEmailAlertSettings(alertSettings);
@@ -4120,43 +4131,56 @@ function wireEvents() {
       return;
     }
 
-    if (e.target.matches("[data-adm-bk-mark-id]")) {
+    const admMarkBtn = e.target.closest("[data-adm-bk-mark-id]");
+    if (admMarkBtn) {
       if (!hasVerifiedAdminSession()) {
         showToast(t("adminAccessDeniedToast"));
         return;
       }
       try {
-        const bkId = e.target.getAttribute("data-adm-bk-mark-id");
-        const markVal = e.target.getAttribute("data-adm-bk-mark");
+        const bkId = admMarkBtn.getAttribute("data-adm-bk-mark-id");
+        const markVal = admMarkBtn.getAttribute("data-adm-bk-mark");
         await adminMarkBookingSlotStatus(bkId, markVal);
         showToast(`Booking marked ${markVal}.`);
         await loadAdminConsole();
+        await refreshCloudData();
       } catch (markErr) {
         showToast(markErr?.message || "Could not update slot marking.");
       }
       return;
     }
 
-    if (e.target.matches("[data-adm-bk-id]")) {
+    const admBkStatusBtn = e.target.closest("[data-adm-bk-id]");
+    const admBkDelBtn = e.target.closest("[data-adm-bk-del]");
+    if (admBkStatusBtn) {
       if (!hasVerifiedAdminSession()) {
         showToast(t("adminAccessDeniedToast"));
         return;
       }
       try {
-        await adminUpdateBookingStatus(e.target.getAttribute("data-adm-bk-id"), e.target.getAttribute("data-adm-bk-st"));
+        await adminUpdateBookingStatus(
+          admBkStatusBtn.getAttribute("data-adm-bk-id"),
+          admBkStatusBtn.getAttribute("data-adm-bk-st")
+        );
         showToast("Booking status updated.");
         await loadAdminConsole();
+        await refreshCloudData();
       } catch (bkErr) {
         showToast(bkErr?.message || "Could not update booking status.");
       }
-    } else if (e.target.matches("[data-adm-bk-del]")) {
+    } else if (admBkDelBtn) {
       if (!hasVerifiedAdminSession()) {
         showToast(t("adminAccessDeniedToast"));
         return;
       }
-      await adminDeleteBooking(e.target.getAttribute("data-adm-bk-del"));
-      showToast("Booking removed.");
-      await loadAdminConsole();
+      try {
+        await adminDeleteBooking(admBkDelBtn.getAttribute("data-adm-bk-del"));
+        showToast("Booking removed.");
+        await loadAdminConsole();
+        await refreshCloudData();
+      } catch (delErr) {
+        showToast(delErr?.message || "Could not remove booking.");
+      }
     } else if (e.target.matches("[data-adm-mdl-id]")) {
       if (!hasVerifiedAdminSession()) {
         showToast(t("adminAccessDeniedToast"));
@@ -4439,22 +4463,37 @@ function wireEvents() {
       } catch (err) {
         showToast(err.message || "Unable to remove company booking.");
       }
-    } else if (e.target.matches("[data-adm-gal-id]")) {
+    } else if (e.target.closest("[data-adm-gal-id]")) {
       if (!hasVerifiedAdminSession()) {
         showToast(t("adminAccessDeniedToast"));
         return;
       }
-      await adminUpdateGalleryStatus(e.target.getAttribute("data-adm-gal-id"), e.target.getAttribute("data-adm-gal-st"));
-      showToast("Gallery item updated.");
-      await loadAdminConsole();
-    } else if (e.target.matches("[data-adm-gal-del]")) {
+      const galBtn = e.target.closest("[data-adm-gal-id]");
+      try {
+        await adminUpdateGalleryStatus(
+          galBtn.getAttribute("data-adm-gal-id"),
+          galBtn.getAttribute("data-adm-gal-st")
+        );
+        showToast("Gallery item updated.");
+        await loadAdminConsole();
+        await refreshCloudData();
+      } catch (galErr) {
+        showToast(galErr?.message || "Unable to update gallery item.");
+      }
+    } else if (e.target.closest("[data-adm-gal-del]")) {
       if (!hasVerifiedAdminSession()) {
         showToast(t("adminAccessDeniedToast"));
         return;
       }
-      await adminDeleteGalleryItem(e.target.getAttribute("data-adm-gal-del"));
-      showToast("Gallery item deleted.");
-      await loadAdminConsole();
+      const galDelBtn = e.target.closest("[data-adm-gal-del]");
+      try {
+        await adminDeleteGalleryItem(galDelBtn.getAttribute("data-adm-gal-del"));
+        showToast("Gallery item deleted.");
+        await loadAdminConsole();
+        await refreshCloudData();
+      } catch (galDelErr) {
+        showToast(galDelErr?.message || "Unable to delete gallery item.");
+      }
     }
   });
 
@@ -5570,8 +5609,11 @@ function wireEvents() {
     }
   });
 
+  let isSubmittingBooking = false;
   document.getElementById("bookingForm")?.addEventListener("submit", async (e) => {
     e.preventDefault();
+    if (isSubmittingBooking) return;
+    const bookingSubmitBtn = e.target.querySelector('button[type="submit"]');
     const selectedServiceType = document.getElementById("bookingService").value;
     const matchedWeddingTier = findWeddingTierByBookingValue(
       getEffectiveStudioServices(),
@@ -5643,16 +5685,18 @@ function wireEvents() {
       showToast(t("offlineBookingSavedToast"));
     };
 
-    if (typeof navigator !== "undefined" && !navigator.onLine) {
-      try {
-        await queueBookingOffline();
-      } catch (queueErr) {
-        showToast(queueErr.message || "Could not save offline booking.");
-      }
-      return;
-    }
-
+    isSubmittingBooking = true;
+    if (bookingSubmitBtn) bookingSubmitBtn.disabled = true;
     try {
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
+        try {
+          await queueBookingOffline();
+        } catch (queueErr) {
+          showToast(queueErr.message || "Could not save offline booking.");
+        }
+        return;
+      }
+
       await createShootBooking(payload);
       state.selectedWeddingAddonIds = [];
       e.target.reset();
@@ -5673,6 +5717,9 @@ function wireEvents() {
       if (!state.user && state.firebaseReady) {
         document.getElementById("authModal")?.classList.remove("hidden");
       }
+    } finally {
+      isSubmittingBooking = false;
+      if (bookingSubmitBtn) bookingSubmitBtn.disabled = false;
     }
   });
 
@@ -5779,8 +5826,11 @@ function wireEvents() {
     }
   });
 
+  let isSubmittingModelForm = false;
   document.getElementById("modelForm")?.addEventListener("submit", async (e) => {
     e.preventDefault();
+    if (isSubmittingModelForm) return;
+    const modelSubmitBtn = e.target.querySelector('button[type="submit"]');
     const payload = {
       fullName: document.getElementById("modelName").value,
       gender: document.getElementById("modelGender").value,
@@ -5806,6 +5856,8 @@ function wireEvents() {
       showToast(check.errors[0]);
       return;
     }
+    isSubmittingModelForm = true;
+    if (modelSubmitBtn) modelSubmitBtn.disabled = true;
     try {
       await submitModelRegistration(check.cleaned);
       e.target.reset();
@@ -5821,6 +5873,9 @@ function wireEvents() {
       if (!state.user && state.firebaseReady) {
         document.getElementById("authModal")?.classList.remove("hidden");
       }
+    } finally {
+      isSubmittingModelForm = false;
+      if (modelSubmitBtn) modelSubmitBtn.disabled = false;
     }
   });
 
@@ -7021,6 +7076,7 @@ function clearProtectedStudioViews() {
   state.adminPortalData = { catalogs: [], slots: [] };
   state.studioBookedSlots = [];
   state.paymentConfig = { ...DEFAULT_PAYMENT_CONFIG };
+  state.adminQrUploadState = { status: "idle", previewDataUrl: "", fileName: "", error: "", approxKb: 0 };
   state.myBookingPayments = [];
   state.adminBookingPayments = [];
   state.editingModelId = null;

@@ -9,9 +9,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -30,7 +35,9 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -141,6 +148,7 @@ data class AdminDashboardMetrics(
  * - Total Active Users (Deduplicated talent & client roster)
  * - Approved Showcase (Live portfolio media works)
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AdminSummaryDashboard(
     metrics: AdminDashboardMetrics,
@@ -216,37 +224,37 @@ fun AdminSummaryDashboard(
                 }
 
                 val statusChipsRow: @Composable () -> Unit = {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        // Analytics Quick Action Button (Jumps to Recharts Visual Analytics tab)
-                        Box(
+                        // Analytics Quick Action Button (48dp M3 touch target; jumps to Visual Analytics tab)
+                        Surface(
+                            onClick = { onSelectTab(4) },
+                            shape = RoundedCornerShape(8.dp),
+                            color = GoldPrimary.copy(alpha = 0.16f),
+                            border = BorderStroke(1.dp, GoldPrimary.copy(alpha = 0.65f)),
                             modifier = Modifier
-                                .defaultMinSize(minHeight = 26.dp)
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(GoldPrimary.copy(alpha = 0.16f))
-                                .border(0.8.dp, GoldPrimary.copy(alpha = 0.6f), RoundedCornerShape(6.dp))
-                                .clickable { onSelectTab(4) }
-                                .padding(horizontal = 9.dp, vertical = 5.dp)
-                                .testTag("admin_summary_analytics_chip"),
-                            contentAlignment = Alignment.Center
+                                .minimumInteractiveComponentSize()
+                                .defaultMinSize(minHeight = 36.dp)
+                                .testTag("admin_summary_analytics_chip")
                         ) {
                             Row(
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.TrendingUp,
                                     contentDescription = "View Visual Analytics",
                                     tint = GoldPrimary,
-                                    modifier = Modifier.size(12.dp)
+                                    modifier = Modifier.size(14.dp)
                                 )
                                 Text(
                                     text = if (language == AppLanguage.HINDI) "एनालिटिक्स" else "ANALYTICS",
                                     color = GoldLight,
-                                    fontSize = 10.sp,
-                                    lineHeight = 12.sp,
+                                    fontSize = 11.sp,
+                                    lineHeight = 13.sp,
                                     fontWeight = FontWeight.Bold,
                                     letterSpacing = 0.4.sp,
                                     maxLines = 1,
@@ -256,16 +264,14 @@ fun AdminSummaryDashboard(
                         }
 
                         // Live Sync Badge with glowing emerald dot
-                        Box(
-                            modifier = Modifier
-                                .defaultMinSize(minHeight = 26.dp)
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(Color(0xFF0F2618))
-                                .border(1.dp, SuccessGreen.copy(alpha = 0.5f), RoundedCornerShape(6.dp))
-                                .padding(horizontal = 9.dp, vertical = 5.dp),
-                            contentAlignment = Alignment.Center
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = Color(0xFF0F2618),
+                            border = BorderStroke(1.dp, SuccessGreen.copy(alpha = 0.5f)),
+                            modifier = Modifier.defaultMinSize(minHeight = 36.dp)
                         ) {
                             Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
@@ -278,8 +284,8 @@ fun AdminSummaryDashboard(
                                 Text(
                                     text = s.adminLiveSyncLabel,
                                     color = SuccessGreen,
-                                    fontSize = 10.sp,
-                                    lineHeight = 12.sp,
+                                    fontSize = 10.5.sp,
+                                    lineHeight = 13.sp,
                                     fontWeight = FontWeight.Bold,
                                     letterSpacing = 0.4.sp,
                                     maxLines = 1,
@@ -336,130 +342,123 @@ fun AdminSummaryDashboard(
             }
 
             BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                val isWide = maxWidth >= 540.dp
+                val fontScale = LocalDensity.current.fontScale
+                val isWide = maxWidth >= 540.dp && fontScale <= 1.25f
+                val isUltraCompact = maxWidth < 290.dp || fontScale > 1.35f
 
-                if (isWide) {
-                    // Expanded screen / Tablet: 4 cards in single row
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        AdminMetricCard(
-                            modifier = Modifier.weight(1f),
-                            title = s.metricPendingApprovals,
-                            count = metrics.pendingApprovalsTotal,
-                            subtitle = pendingSubtitle,
-                            accentColor = Color(0xFFFBBF24), // Amber Gold
-                            icon = Icons.Default.HourglassTop,
-                            testTag = "metric_card_pending_approvals",
-                            onClick = {
-                                when {
-                                    metrics.pendingModelsCount > 0 -> onSelectTab(0)
-                                    metrics.pendingBookingsCount > 0 -> onSelectTab(1)
-                                    metrics.pendingGalleryCount > 0 -> onSelectTab(2)
-                                    else -> onSelectTab(0)
-                                }
+                val pendingCard: @Composable (Modifier) -> Unit = { cardMod ->
+                    AdminMetricCard(
+                        modifier = cardMod,
+                        title = s.metricPendingApprovals,
+                        count = metrics.pendingApprovalsTotal,
+                        subtitle = pendingSubtitle,
+                        accentColor = Color(0xFFFBBF24), // Amber Gold
+                        icon = Icons.Default.HourglassTop,
+                        testTag = "metric_card_pending_approvals",
+                        onClick = {
+                            when {
+                                metrics.pendingModelsCount > 0 -> onSelectTab(0)
+                                metrics.pendingBookingsCount > 0 -> onSelectTab(1)
+                                metrics.pendingGalleryCount > 0 -> onSelectTab(2)
+                                else -> onSelectTab(0)
                             }
-                        )
-
-                        AdminMetricCard(
-                            modifier = Modifier.weight(1f),
-                            title = s.metricUpcomingBookings,
-                            count = metrics.upcomingBookingsTotal,
-                            subtitle = upcomingSubtitle,
-                            accentColor = Color(0xFF10B981), // Emerald Green
-                            icon = Icons.Default.CalendarMonth,
-                            testTag = "metric_card_upcoming_bookings",
-                            onClick = { onSelectTab(1) }
-                        )
-
-                        AdminMetricCard(
-                            modifier = Modifier.weight(1f),
-                            title = s.metricActiveUsers,
-                            count = metrics.activeUsersTotal,
-                            subtitle = activeUsersSubtitle,
-                            accentColor = Color(0xFF38BDF8), // Royal Sky Blue
-                            icon = Icons.Default.Group,
-                            testTag = "metric_card_active_users",
-                            onClick = { onSelectTab(0) }
-                        )
-
-                        AdminMetricCard(
-                            modifier = Modifier.weight(1f),
-                            title = s.metricGalleryShowcase,
-                            count = metrics.approvedGalleryCount,
-                            subtitle = gallerySubtitle,
-                            accentColor = GoldPrimary,
-                            icon = Icons.Default.PhotoLibrary,
-                            testTag = "metric_card_gallery_showcase",
-                            onClick = { onSelectTab(2) }
-                        )
-                    }
-                } else {
-                    // Compact / Mobile Handheld: 2x2 grid
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            AdminMetricCard(
-                                modifier = Modifier.weight(1f),
-                                title = s.metricPendingApprovals,
-                                count = metrics.pendingApprovalsTotal,
-                                subtitle = pendingSubtitle,
-                                accentColor = Color(0xFFFBBF24), // Amber Gold
-                                icon = Icons.Default.HourglassTop,
-                                testTag = "metric_card_pending_approvals",
-                                onClick = {
-                                    when {
-                                        metrics.pendingModelsCount > 0 -> onSelectTab(0)
-                                        metrics.pendingBookingsCount > 0 -> onSelectTab(1)
-                                        metrics.pendingGalleryCount > 0 -> onSelectTab(2)
-                                        else -> onSelectTab(0)
-                                    }
-                                }
-                            )
-
-                            AdminMetricCard(
-                                modifier = Modifier.weight(1f),
-                                title = s.metricUpcomingBookings,
-                                count = metrics.upcomingBookingsTotal,
-                                subtitle = upcomingSubtitle,
-                                accentColor = Color(0xFF10B981), // Emerald Green
-                                icon = Icons.Default.CalendarMonth,
-                                testTag = "metric_card_upcoming_bookings",
-                                onClick = { onSelectTab(1) }
-                            )
                         }
+                    )
+                }
 
+                val upcomingCard: @Composable (Modifier) -> Unit = { cardMod ->
+                    AdminMetricCard(
+                        modifier = cardMod,
+                        title = s.metricUpcomingBookings,
+                        count = metrics.upcomingBookingsTotal,
+                        subtitle = upcomingSubtitle,
+                        accentColor = Color(0xFF10B981), // Emerald Green
+                        icon = Icons.Default.CalendarMonth,
+                        testTag = "metric_card_upcoming_bookings",
+                        onClick = { onSelectTab(1) }
+                    )
+                }
+
+                val activeUsersCard: @Composable (Modifier) -> Unit = { cardMod ->
+                    AdminMetricCard(
+                        modifier = cardMod,
+                        title = s.metricActiveUsers,
+                        count = metrics.activeUsersTotal,
+                        subtitle = activeUsersSubtitle,
+                        accentColor = Color(0xFF38BDF8), // Royal Sky Blue
+                        icon = Icons.Default.Group,
+                        testTag = "metric_card_active_users",
+                        onClick = { onSelectTab(0) }
+                    )
+                }
+
+                val galleryCard: @Composable (Modifier) -> Unit = { cardMod ->
+                    AdminMetricCard(
+                        modifier = cardMod,
+                        title = s.metricGalleryShowcase,
+                        count = metrics.approvedGalleryCount,
+                        subtitle = gallerySubtitle,
+                        accentColor = GoldPrimary,
+                        icon = Icons.Default.PhotoLibrary,
+                        testTag = "metric_card_gallery_showcase",
+                        onClick = { onSelectTab(2) }
+                    )
+                }
+
+                when {
+                    isWide -> {
+                        // Expanded screen / Tablet: 4 equal-height cards in single row
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(IntrinsicSize.Max),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            AdminMetricCard(
-                                modifier = Modifier.weight(1f),
-                                title = s.metricActiveUsers,
-                                count = metrics.activeUsersTotal,
-                                subtitle = activeUsersSubtitle,
-                                accentColor = Color(0xFF38BDF8), // Royal Sky Blue
-                                icon = Icons.Default.Group,
-                                testTag = "metric_card_active_users",
-                                onClick = { onSelectTab(0) }
-                            )
+                            pendingCard(Modifier.weight(1f).fillMaxHeight())
+                            upcomingCard(Modifier.weight(1f).fillMaxHeight())
+                            activeUsersCard(Modifier.weight(1f).fillMaxHeight())
+                            galleryCard(Modifier.weight(1f).fillMaxHeight())
+                        }
+                    }
 
-                            AdminMetricCard(
-                                modifier = Modifier.weight(1f),
-                                title = s.metricGalleryShowcase,
-                                count = metrics.approvedGalleryCount,
-                                subtitle = gallerySubtitle,
-                                accentColor = GoldPrimary,
-                                icon = Icons.Default.PhotoLibrary,
-                                testTag = "metric_card_gallery_showcase",
-                                onClick = { onSelectTab(2) }
-                            )
+                    isUltraCompact -> {
+                        // Ultra-narrow phone or high accessibility font scale: 1-column stack
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            pendingCard(Modifier.fillMaxWidth())
+                            upcomingCard(Modifier.fillMaxWidth())
+                            activeUsersCard(Modifier.fillMaxWidth())
+                            galleryCard(Modifier.fillMaxWidth())
+                        }
+                    }
+
+                    else -> {
+                        // Compact / Mobile Handheld: equal-height 2x2 grid
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(IntrinsicSize.Max),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                pendingCard(Modifier.weight(1f).fillMaxHeight())
+                                upcomingCard(Modifier.weight(1f).fillMaxHeight())
+                            }
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(IntrinsicSize.Max),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                activeUsersCard(Modifier.weight(1f).fillMaxHeight())
+                                galleryCard(Modifier.weight(1f).fillMaxHeight())
+                            }
                         }
                     }
                 }
@@ -526,7 +525,7 @@ private fun AdminMetricCard(
 ) {
     Box(
         modifier = modifier
-            .defaultMinSize(minHeight = 82.dp)
+            .defaultMinSize(minHeight = 92.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(StudioElevatedSurface)
             .border(
@@ -535,10 +534,10 @@ private fun AdminMetricCard(
             )
             .clickable(onClick = onClick)
             .testTag(testTag)
-            .padding(horizontal = 10.dp, vertical = 10.dp)
+            .padding(horizontal = 11.dp, vertical = 10.dp)
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxSize(),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
             Row(
@@ -553,13 +552,15 @@ private fun AdminMetricCard(
                     fontWeight = FontWeight.ExtraBold,
                     color = accentColor,
                     fontSize = 22.sp,
-                    lineHeight = 24.sp
+                    lineHeight = 25.sp,
+                    maxLines = 1,
+                    softWrap = false
                 )
 
                 // Icon in translucent badge
                 Box(
                     modifier = Modifier
-                        .size(26.dp)
+                        .size(28.dp)
                         .clip(CircleShape)
                         .background(accentColor.copy(alpha = 0.15f))
                         .border(0.5.dp, accentColor.copy(alpha = 0.3f), CircleShape),
@@ -569,37 +570,37 @@ private fun AdminMetricCard(
                         imageVector = icon,
                         contentDescription = title,
                         tint = accentColor,
-                        modifier = Modifier.size(14.dp)
+                        modifier = Modifier.size(15.dp)
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
-            // Title
-            Text(
-                text = title,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = TextPrimary,
-                fontSize = 11.5.sp,
-                lineHeight = 15.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                // Title
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = TextPrimary,
+                    fontSize = 12.sp,
+                    lineHeight = 15.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
 
-            Spacer(modifier = Modifier.height(2.dp))
-
-            // Subtitle / Breakdown
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = TextSecondary,
-                fontSize = 9.sp,
-                lineHeight = 12.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+                // Subtitle / Breakdown
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary,
+                    fontSize = 10.5.sp,
+                    lineHeight = 13.5.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }

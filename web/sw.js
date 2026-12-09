@@ -1,4 +1,4 @@
-const CACHE_VERSION = "star-artist-pwa-v104";
+const CACHE_VERSION = "star-artist-pwa-v105";
 const SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const MEDIA_CACHE = `${CACHE_VERSION}-media`;
 
@@ -26,6 +26,7 @@ const APP_SHELL_URLS = [
   "/js/admin-model-experience.js",
   "/js/admin-model-growth.js",
   "/js/admin-models.js",
+  "/js/admin-monthly-analytics.js",
   "/js/admin-payment-trends.js",
   "/js/admin-pro-network.js",
   "/js/app.js",
@@ -37,12 +38,14 @@ const APP_SHELL_URLS = [
   "/js/catalog-reviews.js",
   "/js/category-bookings.js",
   "/js/company-booking.js",
+  "/js/content-creator.js",
   "/js/customer-portal.js",
   "/js/data.js",
   "/js/email-relay.js",
   "/js/entertainment.js",
   "/js/exif-reader.js",
   "/js/firebase.js",
+  "/js/modules/creator-registration.js",
   "/js/footer-search.js",
   "/js/gallery-share.js",
   "/js/i18n.js",

@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -148,7 +149,13 @@ fun BookingStatusChip(
     val displayText = if (count != null) "$baseLabel ($count)" else baseLabel
 
     val baseModifier = modifier
-        .let { if (onClick != null) it.defaultMinSize(minHeight = 40.dp) else it }
+        .let {
+            if (onClick != null) {
+                it.minimumInteractiveComponentSize().defaultMinSize(minHeight = 40.dp)
+            } else {
+                it
+            }
+        }
         .semantics { contentDescription = "Booking status: $displayText" }
 
     Surface(

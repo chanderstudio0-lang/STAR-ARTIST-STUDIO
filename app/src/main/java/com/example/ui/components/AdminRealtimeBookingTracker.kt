@@ -10,11 +10,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -44,8 +47,10 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -295,177 +300,275 @@ fun AdminRealtimeBookingTrackerCard(
         colors = CardDefaults.cardColors(containerColor = StudioCardSurface),
         shape = RoundedCornerShape(14.dp)
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            // Header Row: Title + Live Pill
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Autorenew,
-                        contentDescription = null,
-                        tint = GoldPrimary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Column {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp)
+        ) {
+            val fontScale = LocalDensity.current.fontScale
+            val isCompactHeader = maxWidth < 360.dp || fontScale > 1.15f
+            val isTwoColKpis = maxWidth < 400.dp || fontScale > 1.15f
+            val isStackedControls = maxWidth < 330.dp || fontScale > 1.2f
+            val isStackedFooter = maxWidth < 340.dp || fontScale > 1.15f
+
+            Column(modifier = Modifier.fillMaxWidth()) {
+                val titleBlock: @Composable (Modifier) -> Unit = { titleMod ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = titleMod
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Autorenew,
+                            contentDescription = null,
+                            tint = GoldPrimary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column {
+                            Text(
+                                text = if (isHindi) "रीयल-टाइम बुकिंग स्थिति ट्रैकर" else "Real-Time Booking Status Tracker",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = GoldLight,
+                                maxLines = 2,
+                                lineHeight = 17.sp,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = if (isHindi)
+                                    "इवेंट तिथि बीतने पर पुष्ट → पूर्ण स्वतः अपडेट"
+                                else
+                                    "Auto-transitions past-date Confirmed events to Completed",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFFB5B5B5),
+                                fontSize = 10.5.sp,
+                                lineHeight = 14.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+
+                val liveStatusPill: @Composable () -> Unit = {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = statusDotColor.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, statusDotColor.copy(alpha = 0.55f))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .alpha(if (trackerState.isEnabled) pulseAlpha else 1f)
+                                    .clip(CircleShape)
+                                    .background(statusDotColor)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = statusLabel,
+                                color = statusDotColor,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
+
+                // Responsive Header: Stacks pill below title on narrow mobile screens
+                if (isCompactHeader) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        titleBlock(Modifier.fillMaxWidth())
+                        liveStatusPill()
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        titleBlock(Modifier.weight(1f).padding(end = 8.dp))
+                        liveStatusPill()
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Responsive 2x2 (mobile) or 4x1 (tablet/wide) equal-height KPI Counters
+                if (isTwoColKpis) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(IntrinsicSize.Max),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            TrackerKpiChip(
+                                label = if (isHindi) "आगामी" else "Upcoming",
+                                value = summary.confirmedUpcoming.toString(),
+                                accentColor = GoldLight,
+                                modifier = Modifier.weight(1f).fillMaxHeight()
+                            )
+                            TrackerKpiChip(
+                                label = if (isHindi) "आज" else "Today",
+                                value = summary.confirmedToday.toString(),
+                                accentColor = GoldPrimary,
+                                modifier = Modifier.weight(1f).fillMaxHeight()
+                            )
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(IntrinsicSize.Max),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            TrackerKpiChip(
+                                label = if (isHindi) "तिथि बीती" else "Past Due",
+                                value = summary.confirmedPastDue.toString(),
+                                accentColor = if (summary.confirmedPastDue > 0) Color(0xFFFFB74D) else Color(0xFF9E9E9E),
+                                modifier = Modifier.weight(1f).fillMaxHeight()
+                            )
+                            TrackerKpiChip(
+                                label = if (isHindi) "पूर्ण" else "Completed",
+                                value = summary.completed.toString(),
+                                accentColor = SuccessGreen,
+                                modifier = Modifier.weight(1f).fillMaxHeight()
+                            )
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(IntrinsicSize.Max),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        TrackerKpiChip(
+                            label = if (isHindi) "आगामी" else "Upcoming",
+                            value = summary.confirmedUpcoming.toString(),
+                            accentColor = GoldLight,
+                            modifier = Modifier.weight(1f).fillMaxHeight()
+                        )
+                        TrackerKpiChip(
+                            label = if (isHindi) "आज" else "Today",
+                            value = summary.confirmedToday.toString(),
+                            accentColor = GoldPrimary,
+                            modifier = Modifier.weight(1f).fillMaxHeight()
+                        )
+                        TrackerKpiChip(
+                            label = if (isHindi) "तिथि बीती" else "Past Due",
+                            value = summary.confirmedPastDue.toString(),
+                            accentColor = if (summary.confirmedPastDue > 0) Color(0xFFFFB74D) else Color(0xFF9E9E9E),
+                            modifier = Modifier.weight(1f).fillMaxHeight()
+                        )
+                        TrackerKpiChip(
+                            label = if (isHindi) "पूर्ण" else "Completed",
+                            value = summary.completed.toString(),
+                            accentColor = SuccessGreen,
+                            modifier = Modifier.weight(1f).fillMaxHeight()
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                val toggleButton: @Composable (Modifier) -> Unit = { btnMod ->
+                    OutlinedButton(
+                        onClick = onToggleAutoComplete,
+                        modifier = btnMod
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("admin_tracker_toggle_btn"),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                        border = BorderStroke(
+                            1.dp,
+                            if (trackerState.isEnabled) GoldPrimary else StudioOutline
+                        ),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = if (trackerState.isEnabled) GoldContainer.copy(alpha = 0.35f) else Color.Transparent,
+                            contentColor = if (trackerState.isEnabled) GoldLight else Color(0xFFB5B5B5)
+                        ),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Schedule,
+                            contentDescription = null,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = if (isHindi) "रीयल-टाइम बुकिंग स्थिति ट्रैकर" else "Real-Time Booking Status Tracker",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = GoldLight,
+                            text = if (trackerState.isEnabled) {
+                                if (isHindi) "ऑटो-पूर्ण: चालू" else "Auto-Complete: ON"
+                            } else {
+                                if (isHindi) "ऑटो-पूर्ण: बंद" else "Auto-Complete: OFF"
+                            },
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Text(
-                            text = if (isHindi)
-                                "इवेंट तिथि बीतने पर पुष्ट → पूर्ण स्वतः अपडेट"
-                            else
-                                "Auto-transitions past-date Confirmed events to Completed",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color(0xFFB5B5B5),
-                            fontSize = 10.5.sp
-                        )
                     }
                 }
 
-                Spacer(modifier = Modifier.width(8.dp))
-
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = statusDotColor.copy(alpha = 0.14f),
-                    border = BorderStroke(1.dp, statusDotColor.copy(alpha = 0.55f))
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                val checkNowButton: @Composable (Modifier) -> Unit = { btnMod ->
+                    OutlinedButton(
+                        onClick = onCheckNow,
+                        enabled = !trackerState.isSyncing,
+                        modifier = btnMod
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("admin_tracker_check_now_btn"),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        border = BorderStroke(1.dp, GoldPrimary.copy(alpha = 0.65f)),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = GoldPrimary
+                        ),
+                        shape = RoundedCornerShape(10.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(7.dp)
-                                .alpha(if (trackerState.isEnabled) pulseAlpha else 1f)
-                                .clip(CircleShape)
-                                .background(statusDotColor)
+                        Icon(
+                            imageVector = Icons.Default.Refresh,
+                            contentDescription = null,
+                            modifier = Modifier.size(15.dp)
                         )
                         Spacer(modifier = Modifier.width(5.dp))
                         Text(
-                            text = statusLabel,
-                            color = statusDotColor,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold
+                            text = if (isHindi) "अभी जाँचें" else "Check Now",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
-            }
 
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // 4 KPI Counters
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                TrackerKpiChip(
-                    label = if (isHindi) "आगामी" else "Upcoming",
-                    value = summary.confirmedUpcoming.toString(),
-                    accentColor = GoldLight,
-                    modifier = Modifier.weight(1f)
-                )
-                TrackerKpiChip(
-                    label = if (isHindi) "आज" else "Today",
-                    value = summary.confirmedToday.toString(),
-                    accentColor = GoldPrimary,
-                    modifier = Modifier.weight(1f)
-                )
-                TrackerKpiChip(
-                    label = if (isHindi) "तिथि बीती" else "Past Due",
-                    value = summary.confirmedPastDue.toString(),
-                    accentColor = if (summary.confirmedPastDue > 0) Color(0xFFFFB74D) else Color(0xFF9E9E9E),
-                    modifier = Modifier.weight(1f)
-                )
-                TrackerKpiChip(
-                    label = if (isHindi) "पूर्ण" else "Completed",
-                    value = summary.completed.toString(),
-                    accentColor = SuccessGreen,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // Controls Row: Toggle Auto-Complete + Check Now
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                OutlinedButton(
-                    onClick = onToggleAutoComplete,
-                    modifier = Modifier
-                        .weight(1f)
-                        .defaultMinSize(minHeight = 48.dp)
-                        .testTag("admin_tracker_toggle_btn"),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                    border = BorderStroke(
-                        1.dp,
-                        if (trackerState.isEnabled) GoldPrimary else StudioOutline
-                    ),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = if (trackerState.isEnabled) GoldContainer.copy(alpha = 0.35f) else Color.Transparent,
-                        contentColor = if (trackerState.isEnabled) GoldLight else Color(0xFFB5B5B5)
-                    ),
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Schedule,
-                        contentDescription = null,
-                        modifier = Modifier.size(15.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = if (trackerState.isEnabled) {
-                            if (isHindi) "ऑटो-पूर्ण: चालू" else "Auto-Complete: ON"
-                        } else {
-                            if (isHindi) "ऑटो-पूर्ण: बंद" else "Auto-Complete: OFF"
-                        },
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                // Controls: Side-by-side on standard mobile, stacked full-width on ultra-compact / high font scale
+                if (isStackedControls) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        toggleButton(Modifier.fillMaxWidth())
+                        checkNowButton(Modifier.fillMaxWidth())
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        toggleButton(Modifier.weight(1f))
+                        checkNowButton(Modifier)
+                    }
                 }
-
-                OutlinedButton(
-                    onClick = onCheckNow,
-                    enabled = !trackerState.isSyncing,
-                    modifier = Modifier
-                        .defaultMinSize(minHeight = 48.dp)
-                        .testTag("admin_tracker_check_now_btn"),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                    border = BorderStroke(1.dp, GoldPrimary.copy(alpha = 0.65f)),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = GoldPrimary
-                    ),
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Refresh,
-                        contentDescription = null,
-                        modifier = Modifier.size(15.dp)
-                    )
-                    Spacer(modifier = Modifier.width(5.dp))
-                    Text(
-                        text = if (isHindi) "अभी जाँचें" else "Check Now",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
 
             // Recent Auto-Completed Transitions Feed
             if (trackerState.recentTransitions.isNotEmpty()) {
@@ -540,20 +643,39 @@ fun AdminRealtimeBookingTrackerCard(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = if (isHindi) "अंतिम जाँच: $lastCheckedText" else "Last checked: $lastCheckedText",
-                    color = Color(0xFF9E9E9E),
-                    fontSize = 10.sp
-                )
-                Text(
-                    text = if (isHindi) "प्रत्येक 60 सेकंड में लाइव सिंक" else "Live Firestore sync • 60s check",
-                    color = GoldPrimary.copy(alpha = 0.85f),
-                    fontSize = 10.sp
-                )
+                if (isStackedFooter) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = if (isHindi) "अंतिम जाँच: $lastCheckedText" else "Last checked: $lastCheckedText",
+                            color = Color(0xFF9E9E9E),
+                            fontSize = 10.sp
+                        )
+                        Text(
+                            text = if (isHindi) "प्रत्येक 60 सेकंड में लाइव सिंक" else "Live Firestore sync • 60s check",
+                            color = GoldPrimary.copy(alpha = 0.85f),
+                            fontSize = 10.sp
+                        )
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = if (isHindi) "अंतिम जाँच: $lastCheckedText" else "Last checked: $lastCheckedText",
+                            color = Color(0xFF9E9E9E),
+                            fontSize = 10.sp
+                        )
+                        Text(
+                            text = if (isHindi) "प्रत्येक 60 सेकंड में लाइव सिंक" else "Live Firestore sync • 60s check",
+                            color = GoldPrimary.copy(alpha = 0.85f),
+                            fontSize = 10.sp
+                        )
+                    }
+                }
             }
         }
     }
@@ -571,20 +693,26 @@ private fun TrackerKpiChip(
             .clip(RoundedCornerShape(10.dp))
             .background(StudioElevatedSurface)
             .border(1.dp, StudioOutline, RoundedCornerShape(10.dp))
-            .padding(vertical = 7.dp, horizontal = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+            .padding(vertical = 8.dp, horizontal = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
     ) {
         Text(
             text = value,
             color = accentColor,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.ExtraBold
+            fontSize = 16.sp,
+            fontWeight = FontWeight.ExtraBold,
+            maxLines = 1,
+            softWrap = false
         )
+        Spacer(modifier = Modifier.height(2.dp))
         Text(
             text = label,
             color = Color(0xFFB5B5B5),
-            fontSize = 9.5.sp,
-            maxLines = 1,
+            fontSize = 10.5.sp,
+            lineHeight = 13.sp,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )
     }

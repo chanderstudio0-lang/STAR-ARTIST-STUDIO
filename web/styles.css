@@ -15336,7 +15336,166 @@ body.auth-gate-active .public-info-signed-in-only {
   .creator-req-stats-row {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+
+  /* Admin Dashboard Mobile Responsive Cards & Metric Buttons */
+  #view-admin .studio-card {
+    padding: 14px;
+    gap: 10px;
+  }
+
+  #adminStatsGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin: 14px 0 16px;
+  }
+
+  #adminStatsGrid > .studio-card {
+    padding: 14px;
+    gap: 6px;
+    min-width: 0;
+    justify-content: space-between;
+  }
+
+  #adminStatsGrid > .studio-card:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+
+  #adminStatsGrid .stat-value {
+    font-size: clamp(1.45rem, 6vw, 1.85rem);
+    line-height: 1.1;
+    font-variant-numeric: tabular-nums;
+  }
+
+  #adminStatsGrid .stat-label {
+    font-size: 0.82rem;
+    line-height: 1.3;
+    overflow-wrap: break-word;
+  }
+
+  #view-admin .model-growth-card,
+  #view-admin .payment-trends-card,
+  #view-admin .booking-tracker-card {
+    padding: 14px;
+    gap: 12px;
+  }
+
+  #view-admin .model-growth-header,
+  #view-admin .booking-tracker-header {
+    gap: 10px;
+  }
+
+  #view-admin .model-growth-title,
+  #view-admin .booking-tracker-title {
+    font-size: 1.06rem;
+    line-height: 1.28;
+  }
+
+  #view-admin .model-growth-controls {
+    width: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  #view-admin .model-growth-controls .chip-btn {
+    flex: 1 1 calc(50% - 6px);
+    min-width: 0;
+    min-height: 44px;
+    padding: 8px 10px;
+    font-size: 0.82rem;
+    justify-content: center;
+  }
+
+  #view-admin .booking-tracker-actions {
+    width: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  #view-admin .booking-tracker-actions button {
+    flex: 1 1 130px;
+    min-height: 44px;
+    justify-content: center;
+  }
+
+  #view-admin .model-growth-kpis,
+  #view-admin .payment-trends-kpis,
+  #view-admin .booking-tracker-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  #view-admin .model-growth-kpi,
+  #view-admin .payment-trends-kpi,
+  #view-admin .booking-tracker-kpi {
+    min-width: 0;
+    padding: 10px;
+  }
+
+  #view-admin .model-growth-kpi:last-child:nth-child(odd),
+  #view-admin .payment-trends-kpi:last-child:nth-child(odd),
+  #view-admin .booking-tracker-kpi:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+
+  #view-admin .model-growth-kpi-label,
+  #view-admin .payment-trends-kpi-label,
+  #view-admin .booking-tracker-kpi-label {
+    font-size: 0.7rem;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+  }
+
+  #view-admin .model-growth-kpi-value,
+  #view-admin .payment-trends-kpi-value,
+  #view-admin .booking-tracker-kpi-value {
+    font-size: 1.05rem;
+    overflow-wrap: anywhere;
+  }
+
+  /* Swipeable single-row Admin tab pill rail on mobile */
+  #view-admin .filter-bar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x proximity;
+    gap: 8px;
+    padding: 2px 2px 10px;
+    margin-bottom: 14px;
+    scrollbar-width: thin;
+  }
+
+  #view-admin .filter-bar .chip-btn {
+    min-height: 44px;
+    padding: 8px 14px;
+    font-size: 0.84rem;
+    scroll-snap-align: start;
+  }
+
+  #view-admin #adminTabBody .action-row,
+  #view-admin #adminTabBody .card-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  #view-admin #adminTabBody .action-row > button,
+  #view-admin #adminTabBody .card-actions > button {
+    min-height: 44px;
+  }
 }
+
+@media (max-width: 340px) {
+  #adminStatsGrid,
+  #view-admin .model-growth-kpis,
+  #view-admin .payment-trends-kpis,
+  #view-admin .booking-tracker-kpis {
+    grid-template-columns: 1fr;
+  }
+}
+
 
 
 

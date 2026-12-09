@@ -10,10 +10,15 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -51,6 +56,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -336,6 +342,7 @@ object AdminMonthlyAnalyticsEngine {
 /**
  * Recharts-styled Monthly Revenue (₹) & Booking Volume Analytics Section for Admin Dashboard.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AdminMonthlyRevenueAndBookingChartsCard(
     bookings: List<ShootBooking>,
@@ -388,137 +395,203 @@ fun AdminMonthlyRevenueAndBookingChartsCard(
         colors = CardDefaults.cardColors(containerColor = StudioCardSurface),
         shape = RoundedCornerShape(16.dp)
     ) {
-        Column(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(14.dp)
         ) {
-            // Header + 6M / 12M Range Selector
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(end = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(30.dp)
-                            .clip(CircleShape)
-                            .background(GoldContainer)
-                            .border(1.dp, GoldPrimary.copy(alpha = 0.55f), CircleShape),
-                        contentAlignment = Alignment.Center
+            val fontScale = LocalDensity.current.fontScale
+            val isCompactHeader = maxWidth < 380.dp || fontScale > 1.15f
+            val isCompactKpis = maxWidth < 350.dp || fontScale > 1.2f
+
+            Column(modifier = Modifier.fillMaxWidth()) {
+                val headerTitleBlock: @Composable (Modifier) -> Unit = { titleMod ->
+                    Row(
+                        modifier = titleMod,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.CurrencyRupee,
-                            contentDescription = null,
-                            tint = GoldPrimary,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Column {
-                        Text(
-                            text = if (isHindi) "मासिक राजस्व व बुकिंग एनालिटिक्स" else "Monthly Revenue & Booking Volume",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = GoldLight,
-                            fontSize = 13.5.sp,
-                            lineHeight = 16.sp,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = if (isHindi) {
-                                "Recharts मासिक UPI संग्रह (₹) और बुकिंग मात्रा"
-                            } else {
-                                "Recharts monthly UPI revenue (₹) & booking volume"
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = TextSecondary,
-                            fontSize = 9.5.sp,
-                            lineHeight = 12.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(CircleShape)
+                                .background(GoldContainer)
+                                .border(1.dp, GoldPrimary.copy(alpha = 0.55f), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.CurrencyRupee,
+                                contentDescription = null,
+                                tint = GoldPrimary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column {
+                            Text(
+                                text = if (isHindi) "मासिक राजस्व व बुकिंग एनालिटिक्स" else "Monthly Revenue & Booking Volume",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = GoldLight,
+                                fontSize = 13.5.sp,
+                                lineHeight = 16.5.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = if (isHindi) {
+                                    "Recharts मासिक UPI संग्रह (₹) और बुकिंग मात्रा"
+                                } else {
+                                    "Recharts monthly UPI revenue (₹) & booking volume"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TextSecondary,
+                                fontSize = 10.sp,
+                                lineHeight = 13.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    MonthlyAnalyticsWindow.entries.forEach { window ->
-                        val active = selectedWindow == window
-                        Surface(
-                            onClick = {
-                                selectedWindow = window
-                                selectedComposedMonthKey = null
-                                selectedRevenueMonthKey = null
-                                selectedVolumeMonthKey = null
-                            },
-                            shape = RoundedCornerShape(8.dp),
-                            color = if (active) GoldPrimary else StudioElevatedSurface,
-                            border = BorderStroke(1.dp, if (active) GoldLight else StudioOutline),
-                            modifier = Modifier
-                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                                .testTag("monthly_window_${window.name.lowercase(Locale.ENGLISH)}")
-                        ) {
-                            Box(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                contentAlignment = Alignment.Center
+                val windowButtonsRow: @Composable (Boolean) -> Unit = { stretchButtons ->
+                    Row(
+                        modifier = if (stretchButtons) Modifier.fillMaxWidth() else Modifier,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        MonthlyAnalyticsWindow.entries.forEach { window ->
+                            val active = selectedWindow == window
+                            Surface(
+                                onClick = {
+                                    selectedWindow = window
+                                    selectedComposedMonthKey = null
+                                    selectedRevenueMonthKey = null
+                                    selectedVolumeMonthKey = null
+                                },
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (active) GoldPrimary else StudioElevatedSurface,
+                                border = BorderStroke(1.dp, if (active) GoldLight else StudioOutline),
+                                modifier = (if (stretchButtons) Modifier.weight(1f) else Modifier)
+                                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                    .testTag("monthly_window_${window.name.lowercase(Locale.ENGLISH)}")
                             ) {
-                                Text(
-                                    text = if (isHindi) window.labelHi else window.labelEn,
-                                    color = if (active) MaterialTheme.colorScheme.onPrimary else TextPrimary,
-                                    fontSize = 11.sp,
-                                    lineHeight = 13.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
+                                Box(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = if (isHindi) window.labelHi else window.labelEn,
+                                        color = if (active) MaterialTheme.colorScheme.onPrimary else TextPrimary,
+                                        fontSize = 11.5.sp,
+                                        lineHeight = 14.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
                             }
                         }
                     }
                 }
-            }
 
-            Spacer(modifier = Modifier.height(12.dp))
+                // Responsive Header + 6M / 12M Range Selector
+                if (isCompactHeader) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        headerTitleBlock(Modifier.fillMaxWidth())
+                        windowButtonsRow(true)
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        headerTitleBlock(Modifier.weight(1f).padding(end = 8.dp))
+                        windowButtonsRow(false)
+                    }
+                }
 
-            // 3 Executive Monthly KPI Tiles
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                MonthlyKpiTile(
-                    label = if (isHindi) "मासिक राजस्व" else "Total Revenue",
-                    value = AdminMonthlyAnalyticsEngine.formatCompactInr(summary.totalRevenueInr),
-                    subtext = summary.revenueGrowthPercent?.let { pct ->
-                        val prefix = if (pct >= 0) "+" else ""
-                        if (isHindi) "$prefix$pct% पिछले माह से" else "$prefix$pct% MoM"
-                    } ?: if (isHindi) "पीक: ${summary.peakRevenueMonth}" else "Peak: ${summary.peakRevenueMonth}",
-                    accentColor = GoldPrimary,
-                    modifier = Modifier.weight(1f),
-                    testTag = "monthly_kpi_revenue"
-                )
-                MonthlyKpiTile(
-                    label = if (isHindi) "बुकिंग मात्रा" else "Booking Volume",
-                    value = summary.totalBookings.toString(),
-                    subtext = if (isHindi) "पीक माह: ${summary.peakBookingMonth}" else "Peak: ${summary.peakBookingMonth}",
-                    accentColor = SuccessGreen,
-                    modifier = Modifier.weight(1f),
-                    testTag = "monthly_kpi_bookings"
-                )
-                MonthlyKpiTile(
-                    label = if (isHindi) "औसत / बुकिंग" else "Avg / Booking",
-                    value = AdminMonthlyAnalyticsEngine.formatCompactInr(summary.averageRevenuePerBooking),
-                    subtext = if (isHindi) "${selectedWindow.months} माह अवधि" else "${selectedWindow.months}M Window",
-                    accentColor = Color(0xFF38BDF8),
-                    modifier = Modifier.weight(1f),
-                    testTag = "monthly_kpi_avg_value"
-                )
-            }
+                Spacer(modifier = Modifier.height(12.dp))
+
+                // 3 Executive Monthly KPI Tiles (2+1 on compact phones, 3-column equal-height on wider screens)
+                val revSubtext = summary.revenueGrowthPercent?.let { pct ->
+                    val prefix = if (pct >= 0) "+" else ""
+                    if (isHindi) "$prefix$pct% पिछले माह से" else "$prefix$pct% MoM"
+                } ?: if (isHindi) "पीक: ${summary.peakRevenueMonth}" else "Peak: ${summary.peakRevenueMonth}"
+
+                if (isCompactKpis) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(IntrinsicSize.Max),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            MonthlyKpiTile(
+                                label = if (isHindi) "मासिक राजस्व" else "Total Revenue",
+                                value = AdminMonthlyAnalyticsEngine.formatCompactInr(summary.totalRevenueInr),
+                                subtext = revSubtext,
+                                accentColor = GoldPrimary,
+                                modifier = Modifier.weight(1f).fillMaxHeight(),
+                                testTag = "monthly_kpi_revenue"
+                            )
+                            MonthlyKpiTile(
+                                label = if (isHindi) "बुकिंग मात्रा" else "Booking Volume",
+                                value = summary.totalBookings.toString(),
+                                subtext = if (isHindi) "पीक माह: ${summary.peakBookingMonth}" else "Peak: ${summary.peakBookingMonth}",
+                                accentColor = SuccessGreen,
+                                modifier = Modifier.weight(1f).fillMaxHeight(),
+                                testTag = "monthly_kpi_bookings"
+                            )
+                        }
+                        MonthlyKpiTile(
+                            label = if (isHindi) "औसत / बुकिंग" else "Avg / Booking",
+                            value = AdminMonthlyAnalyticsEngine.formatCompactInr(summary.averageRevenuePerBooking),
+                            subtext = if (isHindi) "${selectedWindow.months} माह अवधि" else "${selectedWindow.months}M Window",
+                            accentColor = Color(0xFF38BDF8),
+                            modifier = Modifier.fillMaxWidth(),
+                            testTag = "monthly_kpi_avg_value"
+                        )
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(IntrinsicSize.Max),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        MonthlyKpiTile(
+                            label = if (isHindi) "मासिक राजस्व" else "Total Revenue",
+                            value = AdminMonthlyAnalyticsEngine.formatCompactInr(summary.totalRevenueInr),
+                            subtext = revSubtext,
+                            accentColor = GoldPrimary,
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            testTag = "monthly_kpi_revenue"
+                        )
+                        MonthlyKpiTile(
+                            label = if (isHindi) "बुकिंग मात्रा" else "Booking Volume",
+                            value = summary.totalBookings.toString(),
+                            subtext = if (isHindi) "पीक माह: ${summary.peakBookingMonth}" else "Peak: ${summary.peakBookingMonth}",
+                            accentColor = SuccessGreen,
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            testTag = "monthly_kpi_bookings"
+                        )
+                        MonthlyKpiTile(
+                            label = if (isHindi) "औसत / बुकिंग" else "Avg / Booking",
+                            value = AdminMonthlyAnalyticsEngine.formatCompactInr(summary.averageRevenuePerBooking),
+                            subtext = if (isHindi) "${selectedWindow.months} माह अवधि" else "${selectedWindow.months}M Window",
+                            accentColor = Color(0xFF38BDF8),
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            testTag = "monthly_kpi_avg_value"
+                        )
+                    }
+                }
 
             Spacer(modifier = Modifier.height(12.dp))
 
@@ -599,21 +672,19 @@ fun AdminMonthlyRevenueAndBookingChartsCard(
 
                 Spacer(modifier = Modifier.height(8.dp))
 
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
+                    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     MonthlyLegendDot(
                         color = GoldPrimary,
                         label = if (isHindi) "राजस्व (₹)" else "Revenue (₹)"
                     )
-                    Spacer(modifier = Modifier.width(12.dp))
                     MonthlyLegendDot(
                         color = SuccessGreen,
                         label = if (isHindi) "पुष्ट बुकिंग" else "Confirmed"
                     )
-                    Spacer(modifier = Modifier.width(12.dp))
                     MonthlyLegendDot(
                         color = Color(0xFF38BDF8),
                         label = if (isHindi) "लंबित" else "Pending"
@@ -699,16 +770,15 @@ fun AdminMonthlyRevenueAndBookingChartsCard(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 // Legend Row
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
+                    horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     MonthlyLegendDot(
                         color = GoldPrimary,
                         label = if (isHindi) "राजस्व (₹) / लंबित" else "Revenue (₹) / Pending"
                     )
-                    Spacer(modifier = Modifier.width(14.dp))
                     MonthlyLegendDot(
                         color = SuccessGreen,
                         label = if (isHindi) "पुष्ट व पूर्ण बुकिंग" else "Confirmed & Completed"
@@ -790,6 +860,7 @@ fun AdminMonthlyRevenueAndBookingChartsCard(
                 lineHeight = 13.sp,
                 modifier = Modifier.testTag("monthly_live_telemetry_note")
             )
+            }
         }
     }
 }
@@ -858,42 +929,44 @@ private fun MonthlyKpiTile(
     modifier: Modifier = Modifier,
     testTag: String
 ) {
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(StudioElevatedSurface)
-            .border(0.8.dp, accentColor.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
-            .padding(horizontal = 8.dp, vertical = 8.dp)
-            .testTag(testTag)
-    ) {
-        Text(
-            text = label,
-            color = TextSecondary,
-            fontSize = 9.5.sp,
-            lineHeight = 12.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        Spacer(modifier = Modifier.height(2.dp))
-        Text(
-            text = value,
-            color = accentColor,
-            fontSize = 15.sp,
-            lineHeight = 18.sp,
-            fontWeight = FontWeight.ExtraBold,
-            fontFamily = FontFamily.Monospace,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        Text(
-            text = subtext,
-            color = TextSecondary,
-            fontSize = 8.5.sp,
-            lineHeight = 11.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
+        Column(
+            modifier = modifier
+                .clip(RoundedCornerShape(10.dp))
+                .background(StudioElevatedSurface)
+                .border(0.8.dp, accentColor.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
+                .padding(horizontal = 9.dp, vertical = 9.dp)
+                .testTag(testTag),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = label,
+                color = TextSecondary,
+                fontSize = 10.sp,
+                lineHeight = 13.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(3.dp))
+            Text(
+                text = value,
+                color = accentColor,
+                fontSize = 15.5.sp,
+                lineHeight = 18.sp,
+                fontWeight = FontWeight.ExtraBold,
+                fontFamily = FontFamily.Monospace,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = subtext,
+                color = TextSecondary,
+                fontSize = 9.5.sp,
+                lineHeight = 12.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
 }
 
 @Composable
