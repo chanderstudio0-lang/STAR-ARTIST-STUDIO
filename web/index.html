@@ -821,6 +821,7 @@
 
         <div class="studio-card">
           <h3 style="margin: 0; color: var(--gold);" data-i18n="myBookingsHeading">My Shoot Bookings</h3>
+          <div id="bookingPaymentHandoff" class="hidden" aria-live="polite"></div>
           <div id="myBookingsCategorySummary" class="booking-cat-summary-bar" aria-live="polite"></div>
           <div id="offlineBookingsQueueBox"></div>
           <div id="myBookingsStatusBar" class="booking-status-bar hidden" role="tablist" aria-label="Filter bookings by status"></div>
@@ -2768,6 +2769,18 @@
             <span class="portal-qr-manual-torch-label" data-i18n="portalScanQrManualTorchLabel">Torch</span>
             <span class="portal-qr-manual-torch-state" data-i18n="portalScanQrLiveTorchStateOff">OFF</span>
           </button>
+          <button
+            id="portalQrTutorialToggleBtn"
+            type="button"
+            class="portal-qr-tutorial-trigger-btn"
+            aria-label="How to scan QR code"
+            aria-expanded="false"
+            aria-controls="portalQrTutorialOverlay"
+            data-qr-tutorial-open="true"
+          >
+            <span aria-hidden="true">?</span>
+            <span data-i18n="portalScanQrTutorialTriggerBtn">Guide</span>
+          </button>
           <button id="closePortalQrScannerBtn" class="icon-btn" type="button" aria-label="Close">✕</button>
         </div>
       </div>
@@ -3062,6 +3075,191 @@
       <p class="upi-security-note" style="margin: 0;" data-i18n="portalScanQrOfficialGuardNote">
         🔒 Security Check: Only QR codes resolving to official Studio UPI ID (9812890081@ybl) are accepted.
       </p>
+
+      <!-- VISUAL STEP-BY-STEP QR POSITIONING TUTORIAL OVERLAY -->
+      <div
+        id="portalQrTutorialOverlay"
+        class="portal-qr-tutorial-overlay hidden"
+        role="region"
+        aria-labelledby="portalQrTutorialTitle"
+        aria-hidden="true"
+        data-tutorial-active="false"
+        data-tutorial-step="0"
+      >
+        <div class="portal-qr-tutorial-card">
+          <div class="portal-qr-tutorial-top">
+            <div>
+              <span class="eyebrow" data-i18n="portalScanQrTutorialEyebrow">INSTANT AUTO-DETECTION GUIDE</span>
+              <h4 id="portalQrTutorialTitle" class="portal-qr-tutorial-heading" data-i18n="portalScanQrTutorialTitle">
+                How to Position Studio QR
+              </h4>
+            </div>
+            <button
+              id="portalQrTutorialSkipBtn"
+              type="button"
+              class="portal-qr-tutorial-skip-btn"
+              data-qr-tutorial-close="true"
+              data-i18n="portalScanQrTutorialSkipBtn"
+            >
+              Skip
+            </button>
+          </div>
+
+          <div class="portal-qr-tutorial-progress-row" role="tablist" aria-label="QR Tutorial Steps">
+            <button
+              type="button"
+              class="portal-qr-tutorial-step-pill is-active"
+              role="tab"
+              aria-selected="true"
+              aria-controls="portalQrTutorialStep0"
+              data-qr-tutorial-step="0"
+            >
+              <span>1</span>
+              <em data-i18n="portalScanQrTutorialTab1">Frame</em>
+            </button>
+            <button
+              type="button"
+              class="portal-qr-tutorial-step-pill"
+              role="tab"
+              aria-selected="false"
+              aria-controls="portalQrTutorialStep1"
+              data-qr-tutorial-step="1"
+            >
+              <span>2</span>
+              <em data-i18n="portalScanQrTutorialTab2">Distance</em>
+            </button>
+            <button
+              type="button"
+              class="portal-qr-tutorial-step-pill"
+              role="tab"
+              aria-selected="false"
+              aria-controls="portalQrTutorialStep2"
+              data-qr-tutorial-step="2"
+            >
+              <span>3</span>
+              <em data-i18n="portalScanQrTutorialTab3">Auto-Detect</em>
+            </button>
+          </div>
+
+          <div class="portal-qr-tutorial-slides">
+            <!-- Step 1: Center QR inside gold reticle -->
+            <div id="portalQrTutorialStep0" class="portal-qr-tutorial-slide is-active" role="tabpanel" data-tutorial-slide="0">
+              <div class="portal-qr-tutorial-visual" aria-hidden="true">
+                <svg class="portal-qr-tutorial-svg" viewBox="0 0 220 140" width="220" height="140" focusable="false">
+                  <rect x="10" y="10" width="200" height="120" rx="14" fill="#0b0b0e" stroke="rgba(212,175,55,0.35)" stroke-width="1.5" />
+                  <!-- Gold Corner Brackets -->
+                  <path d="M58 40 V26 H72 M148 26 H162 V40 M162 100 V114 H148 M72 114 H58 V100" fill="none" stroke="#d4af37" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" />
+                  <!-- Stylized Centered QR Card -->
+                  <rect x="74" y="38" width="72" height="64" rx="8" fill="#ffffff" />
+                  <rect x="82" y="46" width="16" height="16" rx="2" fill="none" stroke="#141414" stroke-width="3" />
+                  <rect x="87" y="51" width="6" height="6" fill="#141414" />
+                  <rect x="122" y="46" width="16" height="16" rx="2" fill="none" stroke="#141414" stroke-width="3" />
+                  <rect x="127" y="51" width="6" height="6" fill="#141414" />
+                  <rect x="82" y="78" width="16" height="16" rx="2" fill="none" stroke="#141414" stroke-width="3" />
+                  <rect x="87" y="83" width="6" height="6" fill="#141414" />
+                  <rect x="105" y="48" width="6" height="6" fill="#141414" />
+                  <rect x="105" y="60" width="10" height="10" fill="#141414" />
+                  <rect x="120" y="68" width="8" height="8" fill="#141414" />
+                  <rect x="106" y="78" width="8" height="8" fill="#141414" />
+                  <rect x="122" y="82" width="14" height="10" fill="#141414" />
+                  <!-- Animated Scanline -->
+                  <line class="portal-qr-tut-scanline" x1="66" y1="70" x2="154" y2="70" stroke="#f6e79d" stroke-width="2.5" stroke-linecap="round" />
+                </svg>
+                <span class="portal-qr-tutorial-badge" data-i18n="portalScanQrTutorialStep1Badge">Center All 4 Corners</span>
+              </div>
+              <h5 class="portal-qr-tutorial-step-title" data-i18n="portalScanQrTutorialStep1Title">
+                1. Center the Studio QR Inside the Gold Frame
+              </h5>
+              <p class="portal-qr-tutorial-step-desc" data-i18n="portalScanQrTutorialStep1Desc">
+                Fit all four corners of the STAR ARTIST STUDIO QR code (9812890081@ybl) cleanly inside the gold viewfinder box without cropping its edges.
+              </p>
+            </div>
+
+            <!-- Step 2: Optimal distance & auto-zoom -->
+            <div id="portalQrTutorialStep1" class="portal-qr-tutorial-slide" role="tabpanel" data-tutorial-slide="1" hidden>
+              <div class="portal-qr-tutorial-visual" aria-hidden="true">
+                <svg class="portal-qr-tutorial-svg" viewBox="0 0 220 140" width="220" height="140" focusable="false">
+                  <rect x="10" y="10" width="200" height="120" rx="14" fill="#0b0b0e" stroke="rgba(212,175,55,0.35)" stroke-width="1.5" />
+                  <!-- Phone Silhouette (Left) -->
+                  <rect x="26" y="34" width="38" height="72" rx="7" fill="#1b1b20" stroke="#d4af37" stroke-width="2" />
+                  <circle cx="45" cy="45" r="3.5" fill="#f6e79d" />
+                  <rect x="34" y="54" width="22" height="36" rx="3" fill="#0c0c10" stroke="rgba(246,231,157,0.45)" stroke-width="1" />
+                  <!-- Distance Guides -->
+                  <line x1="72" y1="70" x2="132" y2="70" stroke="#d4af37" stroke-width="2" stroke-dasharray="4 4" />
+                  <polygon points="72,70 80,65 80,75" fill="#d4af37" />
+                  <polygon points="132,70 124,65 124,75" fill="#d4af37" />
+                  <rect x="78" y="46" width="48" height="18" rx="9" fill="rgba(212,175,55,0.18)" stroke="#d4af37" stroke-width="1" />
+                  <text x="102" y="58" text-anchor="middle" fill="#f6e79d" font-size="9.5" font-weight="700" font-family="sans-serif">15–25 cm</text>
+                  <!-- Target QR Stand (Right) -->
+                  <rect x="142" y="34" width="52" height="68" rx="8" fill="#ffffff" stroke="#d4af37" stroke-width="2" />
+                  <rect x="150" y="44" width="12" height="12" fill="none" stroke="#141414" stroke-width="2.5" />
+                  <rect x="174" y="44" width="12" height="12" fill="none" stroke="#141414" stroke-width="2.5" />
+                  <rect x="150" y="68" width="12" height="12" fill="none" stroke="#141414" stroke-width="2.5" />
+                  <rect x="168" y="66" width="16" height="14" fill="#141414" />
+                  <!-- Auto-Zoom Focus Pulse -->
+                  <circle class="portal-qr-tut-pulse" cx="168" cy="64" r="24" fill="none" stroke="#f6e79d" stroke-width="1.8" opacity="0.7" />
+                </svg>
+                <span class="portal-qr-tutorial-badge" data-i18n="portalScanQrTutorialStep2Badge">15–25 cm • Auto-Zoom Ready</span>
+              </div>
+              <h5 class="portal-qr-tutorial-step-title" data-i18n="portalScanQrTutorialStep2Title">
+                2. Hold Steady at 15–25 cm Distance
+              </h5>
+              <p class="portal-qr-tutorial-step-desc" data-i18n="portalScanQrTutorialStep2Desc">
+                Keep your phone flat and steady about one hand-span away. Auto-Zoom will automatically focus and zoom in if the QR code is slightly far.
+              </p>
+            </div>
+
+            <!-- Step 3: Good Lighting & Instant Auto-Detect -->
+            <div id="portalQrTutorialStep2" class="portal-qr-tutorial-slide" role="tabpanel" data-tutorial-slide="2" hidden>
+              <div class="portal-qr-tutorial-visual" aria-hidden="true">
+                <svg class="portal-qr-tutorial-svg" viewBox="0 0 220 140" width="220" height="140" focusable="false">
+                  <rect x="10" y="10" width="200" height="120" rx="14" fill="#0b0b0e" stroke="rgba(212,175,55,0.35)" stroke-width="1.5" />
+                  <!-- Soft Light / Torch Glow -->
+                  <circle cx="54" cy="70" r="24" fill="rgba(212,175,55,0.14)" stroke="rgba(212,175,55,0.5)" stroke-width="1.5" />
+                  <path d="M54 54 V58 M54 82 V86 M38 70 H42 M66 70 H70 M43 59 L46 62 M62 78 L65 81 M65 59 L62 62 M46 78 L43 81" stroke="#f6e79d" stroke-width="2" stroke-linecap="round" />
+                  <circle cx="54" cy="70" r="7" fill="#d4af37" />
+                  <!-- Arrow -->
+                  <line x1="86" y1="70" x2="112" y2="70" stroke="#d4af37" stroke-width="2" stroke-linecap="round" />
+                  <polygon points="116,70 108,65 108,75" fill="#d4af37" />
+                  <!-- Verified Instant Auto-Detect Ring -->
+                  <circle cx="154" cy="70" r="30" fill="rgba(34,197,94,0.14)" stroke="#22c55e" stroke-width="2.5" />
+                  <path d="M141 70 L150 79 L168 60" fill="none" stroke="#4ade80" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+                <span class="portal-qr-tutorial-badge is-success" data-i18n="portalScanQrTutorialStep3Badge">No Shutter Tap Needed</span>
+              </div>
+              <h5 class="portal-qr-tutorial-step-title" data-i18n="portalScanQrTutorialStep3Title">
+                3. Avoid Glare for Instant Auto-Detection
+              </h5>
+              <p class="portal-qr-tutorial-step-desc" data-i18n="portalScanQrTutorialStep3Desc">
+                Tilt slightly to avoid reflections, or tap Torch in dim rooms. Once verified for 9812890081@ybl, the scanner stops and fills your UPI details automatically.
+              </p>
+            </div>
+          </div>
+
+          <div class="portal-qr-tutorial-footer">
+            <button
+              id="portalQrTutorialPrevBtn"
+              type="button"
+              class="btn-outline btn-sm portal-qr-tutorial-nav-btn"
+              data-qr-tutorial-prev="true"
+              disabled
+              data-i18n="portalScanQrTutorialPrevBtn"
+            >
+              Back
+            </button>
+            <span id="portalQrTutorialStepCounter" class="portal-qr-tutorial-counter" aria-live="polite">1 / 3</span>
+            <button
+              id="portalQrTutorialNextBtn"
+              type="button"
+              class="btn-gold btn-sm portal-qr-tutorial-nav-btn"
+              data-qr-tutorial-next="true"
+              data-i18n="portalScanQrTutorialNextBtn"
+            >
+              Next
+            </button>
+          </div>
+        </div>
+      </div>
     </div>
   </div>
 

@@ -8121,8 +8121,17 @@ body.auth-checking .auth-checking-note {
 }
 
 .payment-ref-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
   font-size: 0.84rem;
   color: var(--text-primary);
+}
+
+.payment-utr-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  letter-spacing: 0.03em;
 }
 
 .payment-reject-note {
@@ -8607,6 +8616,7 @@ body.auth-checking .auth-checking-note {
 }
 
 .portal-qr-scanner-modal-card {
+  position: relative;
   width: min(480px, 94vw);
   max-height: calc(100dvh - 24px);
   overflow-y: auto;
@@ -8724,6 +8734,294 @@ body.auth-checking .auth-checking-note {
   font-size: 0.85rem;
   line-height: 1.4;
   color: var(--text-secondary);
+}
+
+#portalQrScannerModal .portal-qr-tutorial-trigger-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 44px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(212, 175, 55, 0.55);
+  background: rgba(20, 18, 12, 0.94);
+  color: var(--gold-light, #f6e79d);
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.18s ease, border-color 0.18s ease, color 0.18s ease, transform 0.15s ease;
+}
+
+#portalQrScannerModal .portal-qr-tutorial-trigger-btn:hover,
+#portalQrScannerModal .portal-qr-tutorial-trigger-btn:focus-visible {
+  border-color: var(--gold, #d4af37);
+  background: rgba(44, 35, 14, 0.96);
+  color: #ffffff;
+}
+
+#portalQrScannerModal .portal-qr-tutorial-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 35;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(8, 8, 10, 0.93);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border-radius: inherit;
+  overflow-y: auto;
+}
+
+#portalQrScannerModal .portal-qr-tutorial-overlay.hidden {
+  display: none;
+}
+
+.portal-qr-tutorial-card {
+  width: 100%;
+  max-width: 420px;
+  margin: auto;
+  padding: 18px 16px 16px;
+  border-radius: 18px;
+  background: linear-gradient(180deg, #171510 0%, #0f0f12 100%);
+  border: 1px solid rgba(212, 175, 55, 0.55);
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(246, 231, 157, 0.14);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  text-align: left;
+}
+
+.portal-qr-tutorial-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.portal-qr-tutorial-heading {
+  margin: 4px 0 0;
+  font-size: 1.04rem;
+  font-weight: 800;
+  color: var(--gold-light, #f6e79d);
+}
+
+.portal-qr-tutorial-skip-btn {
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(212, 175, 55, 0.35);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-secondary, #cbd5e1);
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.portal-qr-tutorial-skip-btn:hover,
+.portal-qr-tutorial-skip-btn:focus-visible {
+  border-color: var(--gold, #d4af37);
+  color: #ffffff;
+}
+
+.portal-qr-tutorial-progress-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.portal-qr-tutorial-step-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  border: 1px solid rgba(212, 175, 55, 0.28);
+  background: rgba(255, 255, 255, 0.03);
+  color: #cbd5e1;
+  font-size: 0.75rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.18s ease, border-color 0.18s ease, color 0.18s ease;
+}
+
+.portal-qr-tutorial-step-pill span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: rgba(212, 175, 55, 0.18);
+  color: var(--gold-light, #f6e79d);
+  font-size: 0.7rem;
+  font-weight: 800;
+}
+
+.portal-qr-tutorial-step-pill em {
+  font-style: normal;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.portal-qr-tutorial-step-pill.is-active {
+  border-color: var(--gold, #d4af37);
+  background: linear-gradient(135deg, rgba(212, 175, 55, 0.28), rgba(246, 231, 157, 0.14));
+  color: #ffffff;
+}
+
+.portal-qr-tutorial-step-pill.is-active span {
+  background: var(--gold, #d4af37);
+  color: #14110a;
+}
+
+.portal-qr-tutorial-slide {
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+}
+
+.portal-qr-tutorial-slide.is-active {
+  display: flex;
+}
+
+.portal-qr-tutorial-visual {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid rgba(212, 175, 55, 0.2);
+}
+
+.portal-qr-tutorial-svg {
+  width: min(100%, 220px);
+  height: auto;
+  display: block;
+}
+
+.portal-qr-tut-scanline {
+  animation: portalQrTutScanSweep 2.2s ease-in-out infinite;
+}
+
+.portal-qr-tut-pulse {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: portalQrTutFocusPulse 2s ease-in-out infinite;
+}
+
+@keyframes portalQrTutScanSweep {
+  0%, 100% {
+    transform: translateY(-22px);
+    opacity: 0.7;
+  }
+  50% {
+    transform: translateY(22px);
+    opacity: 1;
+  }
+}
+
+@keyframes portalQrTutFocusPulse {
+  0%, 100% {
+    transform: scale(0.92);
+    opacity: 0.45;
+  }
+  50% {
+    transform: scale(1.08);
+    opacity: 0.95;
+  }
+}
+
+.portal-qr-tutorial-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  background: rgba(212, 175, 55, 0.16);
+  border: 1px solid rgba(212, 175, 55, 0.45);
+  color: var(--gold-light, #f6e79d);
+}
+
+.portal-qr-tutorial-badge.is-success {
+  background: rgba(34, 197, 94, 0.16);
+  border-color: rgba(34, 197, 94, 0.55);
+  color: #4ade80;
+}
+
+.portal-qr-tutorial-step-title {
+  margin: 0;
+  font-size: 0.96rem;
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.portal-qr-tutorial-step-desc {
+  margin: 0;
+  font-size: 0.84rem;
+  line-height: 1.48;
+  color: #d4d4d8;
+}
+
+.portal-qr-tutorial-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 4px;
+}
+
+.portal-qr-tutorial-counter {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--gold-light, #f6e79d);
+}
+
+.portal-qr-tutorial-nav-btn {
+  min-width: 96px;
+  min-height: 40px;
+}
+
+[data-theme="light"] #portalQrScannerModal .portal-qr-tutorial-trigger-btn {
+  background: linear-gradient(180deg, #fffdf7, #f5eedb);
+  border-color: rgba(180, 132, 22, 0.58);
+  color: #7c5607;
+}
+
+[data-theme="light"] #portalQrScannerModal .portal-qr-tutorial-overlay {
+  background: rgba(24, 20, 14, 0.84);
+}
+
+@media (max-width: 420px) {
+  #portalQrScannerModal .portal-qr-tutorial-overlay {
+    padding: 10px;
+  }
+  .portal-qr-tutorial-card {
+    padding: 14px 12px;
+    gap: 11px;
+  }
+  .portal-qr-tutorial-step-pill {
+    font-size: 0.7rem;
+    padding: 5px 6px;
+    gap: 4px;
+  }
+  .portal-qr-tutorial-nav-btn {
+    min-width: 84px;
+  }
 }
 
 .portal-qr-viewfinder {
@@ -10773,19 +11071,61 @@ body.auth-checking .auth-checking-note {
 }
 
 .payment-history-copy-btn {
-  border: 1px solid var(--outline);
-  background: transparent;
-  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 32px;
+  border: 1px solid rgba(212, 175, 55, 0.45);
+  background: rgba(212, 175, 55, 0.1);
+  color: var(--gold-light);
   border-radius: 8px;
-  padding: 2px 6px;
+  padding: 4px 10px;
   font-size: 0.76rem;
+  font-weight: 600;
   cursor: pointer;
   flex-shrink: 0;
+  transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease;
 }
 
-.payment-history-copy-btn:hover {
+.payment-history-copy-btn:hover,
+.payment-history-copy-btn:focus-visible {
   border-color: var(--gold);
-  color: var(--gold-light);
+  background: rgba(212, 175, 55, 0.22);
+  color: #ffffff;
+}
+
+.payment-history-copy-btn.is-copied {
+  border-color: rgba(34, 197, 94, 0.75);
+  background: rgba(34, 197, 94, 0.16);
+  color: #4ade80;
+}
+
+.utr-saved-confirm-code-wrap,
+.pay-now-success-utr-wrap {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+[data-theme="light"] .payment-history-copy-btn {
+  border-color: rgba(161, 98, 7, 0.45);
+  background: rgba(212, 175, 55, 0.14);
+  color: #78350f;
+}
+
+[data-theme="light"] .payment-history-copy-btn:hover,
+[data-theme="light"] .payment-history-copy-btn:focus-visible {
+  border-color: #a16207;
+  background: rgba(212, 175, 55, 0.28);
+  color: #111827;
+}
+
+[data-theme="light"] .payment-history-copy-btn.is-copied {
+  border-color: #16a34a;
+  background: rgba(22, 163, 74, 0.14);
+  color: #15803d;
 }
 
 .payment-history-amount-wrap {
@@ -15039,11 +15379,110 @@ body.auth-gate-active .public-info-signed-in-only {
   line-height: 1.45;
 }
 
-.creator-dashboard-tabs {
+.creator-dashboard-tabs,
+.creator-tabs-bar {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 10px;
   margin-bottom: 18px;
+  padding: 10px;
+  border-radius: 16px;
+  background: var(--bg-surface);
+  border: 1px solid var(--outline);
+  align-items: center;
+}
+
+.creator-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 10px 16px;
+  border-radius: 12px;
+  border: 1px solid rgba(212, 175, 55, 0.42);
+  background: #141414;
+  color: #f6e79d;
+  font-size: 0.86rem;
+  font-weight: 700;
+  line-height: 1.25;
+  text-align: center;
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+  transition: background 0.18s ease, border-color 0.18s ease, color 0.18s ease, box-shadow 0.18s ease, transform 0.14s ease;
+}
+
+.creator-tab-btn:hover,
+.creator-tab-btn:focus-visible {
+  background: #2c240e;
+  border-color: #d4af37;
+  color: #ffffff;
+  box-shadow: 0 0 14px rgba(212, 175, 55, 0.24);
+  outline: none;
+}
+
+.creator-tab-btn.active,
+.creator-tab-btn[aria-selected="true"] {
+  background: linear-gradient(135deg, #d4af37 0%, #f6e79d 100%);
+  border-color: #d4af37;
+  color: #161102;
+  box-shadow: 0 6px 18px rgba(212, 175, 55, 0.3);
+}
+
+.creator-tab-btn:active {
+  transform: translateY(1px);
+}
+
+[data-theme="light"] .creator-tabs-bar {
+  background: #141414;
+  border-color: rgba(212, 175, 55, 0.45);
+}
+
+[data-theme="light"] .creator-tab-btn {
+  background: #1c1c1e;
+  color: #f6e79d;
+  border-color: rgba(212, 175, 55, 0.48);
+}
+
+[data-theme="light"] .creator-tab-btn:hover,
+[data-theme="light"] .creator-tab-btn:focus-visible {
+  background: #2c240e;
+  color: #ffffff;
+  border-color: #d4af37;
+}
+
+[data-theme="light"] .creator-tab-btn.active,
+[data-theme="light"] .creator-tab-btn[aria-selected="true"] {
+  background: linear-gradient(135deg, #d4af37 0%, #f6e79d 100%);
+  color: #161102;
+  border-color: #a57d12;
+}
+
+@media (max-width: 720px) {
+  .creator-tabs-bar {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    padding: 8px;
+  }
+
+  .creator-tab-btn {
+    width: 100%;
+    min-height: 44px;
+    padding: 10px 12px;
+    font-size: 0.82rem;
+  }
+
+  .creator-tabs-bar > .creator-tab-btn:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 340px) {
+  .creator-tabs-bar {
+    grid-template-columns: 1fr;
+  }
 }
 
 .creator-profile-summary {

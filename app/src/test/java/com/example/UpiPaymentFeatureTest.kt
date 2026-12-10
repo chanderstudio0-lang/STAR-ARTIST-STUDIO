@@ -1,5 +1,7 @@
 package com.example
 
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasTestTag
@@ -25,6 +27,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -178,5 +181,59 @@ class UpiPaymentFeatureTest {
 
         assertEquals("pay_001", submittedPaymentId)
         assertEquals("412345678901", submittedUtr)
+    }
+
+    @Test
+    fun upiPaymentScreen_oneTapCopyUtrButton_copiesUtrToClipboardAndShowsCopiedState() {
+        val verifiedRecord = BookingPaymentRecord(
+            id = "pay_hist_1",
+            customerUid = "uid_1",
+            customerName = "Kabir Sharma",
+            paymentCategory = UpiPaymentConstants.CATEGORY_WEDDING_BOOKING,
+            serviceType = "Wedding Photography & Videography",
+            shootDate = "2026-12-30",
+            totalPrice = 25000.0,
+            requiredAdvance = 6250.0,
+            paidAmount = 6250.0,
+            remainingBalance = 18750.0,
+            priceSetByAdmin = true,
+            paymentStatus = UpiPaymentConstants.STATUS_VERIFIED,
+            bookingStatus = "Confirmed",
+            utrNumber = "UTR412345678901",
+            utrKey = "UTR412345678901"
+        )
+
+        composeTestRule.setContent {
+            StarArtistTheme(isStudioLight = false) {
+                UpiPaymentScreen(
+                    language = AppLanguage.ENGLISH,
+                    paymentSettings = PaymentSettingsConfig(enabled = true),
+                    myPayments = listOf(verifiedRecord),
+                    onCreatePaymentRequest = { _, _, _, _ -> },
+                    onSubmitUtr = { _, _ -> },
+                    onRequestRefund = { _, _ -> },
+                    onBack = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("upi_payment_screen")
+            .performScrollToNode(hasTestTag("upi_payment_card_pay_hist_1"))
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("upi_utr_value_pay_hist_1")
+            .assertTextContains("UTR412345678901", substring = true)
+        composeTestRule.onNodeWithTag("copy_utr_button_pay_hist_1")
+            .assertIsDisplayed()
+            .performClick()
+        composeTestRule.waitForIdle()
+
+        val clipboard = RuntimeEnvironment.getApplication()
+            .getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val copiedText = clipboard.primaryClip?.getItemAt(0)?.text?.toString()
+        assertEquals("UTR412345678901", copiedText)
+        composeTestRule.onNodeWithTag("copy_utr_button_pay_hist_1")
+            .assertTextContains("Copied", substring = true)
     }
 }

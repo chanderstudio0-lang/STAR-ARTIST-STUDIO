@@ -233,8 +233,28 @@ export async function resolveFirebaseWebConfig({
     });
   }
   if (hostedCfg) {
+    // Firebase Hosting's /__/firebase/init.json omits custom App Check recaptchaSiteKey and named databaseId.
+    // Safely merge those non-secret studio fields from /firebase-config.json when the projectId matches.
+    let mergedRecaptchaKey = hostedCfg.recaptchaSiteKey || "";
+    let mergedDatabaseId = hostedCfg.databaseId || FIREBASE_PROJECT_DEFAULTS.databaseId;
+    if (!mergedRecaptchaKey) {
+      const sharedMeta = await fetchJsonConfig("/firebase-config.json", {
+        fetchImpl,
+        cache: "no-cache"
+      });
+      if (sharedMeta && sharedMeta.projectId === hostedCfg.projectId) {
+        if (sharedMeta.recaptchaSiteKey) {
+          mergedRecaptchaKey = sharedMeta.recaptchaSiteKey;
+        }
+        if (sharedMeta.databaseId) {
+          mergedDatabaseId = sharedMeta.databaseId;
+        }
+      }
+    }
     return {
       ...hostedCfg,
+      databaseId: mergedDatabaseId,
+      recaptchaSiteKey: mergedRecaptchaKey,
       configSource: "firebase-hosting"
     };
   }
@@ -738,13 +758,18 @@ export async function createShootBooking(payload) {
   const ctx = await initFirebaseClient();
   if (!ctx.ready) throw new Error(CLOUD_UNAVAILABLE_MESSAGE);
   const user = ctx.auth.currentUser;
-  if (!user) throw new Error("Please sign in first to submit a booking.");
+  if (!user || user.isAnonymous === true) {
+    throw new Error("Please sign in first to submit a booking.");
+  }
 
   const { fsMod, db } = ctx;
   const cleanDate = String(payload.preferredDate || "").trim();
   const cleanTime = String(payload.preferredTime || "").trim() || "11:30 AM";
   const cleanService = String(payload.serviceType || "").trim();
-  const categoryId = resolveBookingCategoryId(cleanService, payload.categoryId);
+  // Always derive canonical categoryId from selected serviceType first so stale tab state never misclassifies a service
+  const categoryId = cleanService
+    ? resolveBookingCategoryId(cleanService)
+    : resolveBookingCategoryId("", payload.categoryId);
   const categoryLabel = getBookingCategoryLabel(categoryId, "en");
   const slotKey = buildCategorySlotKey(categoryId, cleanDate, cleanTime);
   const slotCode = normalizeStudioSlotCode(cleanTime);
@@ -782,26 +807,39 @@ export async function createShootBooking(payload) {
       createdAt: fsMod.serverTimestamp(),
       updatedAt: fsMod.serverTimestamp()
     };
-    if (typeof fsMod.runTransaction === "function") {
-      await fsMod.runTransaction(db, async (tx) => {
-        const existingSlot = await tx.get(slotRef);
-        if (existingSlot.exists()) {
-          throw new Error("This category date and time slot is already booked. Please select another available slot.");
-        }
-        tx.set(bookingRef, docData);
-        tx.set(slotRef, slotDocData);
-      });
+    try {
+      if (typeof fsMod.runTransaction === "function") {
+        await fsMod.runTransaction(db, async (tx) => {
+          const existingSlot = await tx.get(slotRef);
+          if (existingSlot.exists()) {
+            throw new Error("This category date and time slot is already booked. Please select another available slot.");
+          }
+          tx.set(bookingRef, docData);
+          tx.set(slotRef, slotDocData);
+        });
+        triggerSparkEmailRelay("new_booking", bookingRef.id).catch(() => {});
+        return bookingRef.id;
+      }
+      const existingSlot = await fsMod.getDoc(slotRef);
+      if (existingSlot.exists()) {
+        throw new Error("This category date and time slot is already booked. Please select another available slot.");
+      }
+      await fsMod.setDoc(bookingRef, docData);
+      await fsMod.setDoc(slotRef, slotDocData);
       triggerSparkEmailRelay("new_booking", bookingRef.id).catch(() => {});
       return bookingRef.id;
+    } catch (err) {
+      const code = String(err?.code || "").toLowerCase();
+      const rawMsg = String(err?.message || "");
+      if (code.includes("permission-denied") || /missing or insufficient permissions/i.test(rawMsg)) {
+        const permErr = new Error(
+          "Booking permission denied by Firestore. Please verify you are signed in and that the latest firestore.rules (category-scoped bookedSlots) are deployed to Firebase."
+        );
+        permErr.code = "permission-denied";
+        throw permErr;
+      }
+      throw err;
     }
-    const existingSlot = await fsMod.getDoc(slotRef);
-    if (existingSlot.exists()) {
-      throw new Error("This category date and time slot is already booked. Please select another available slot.");
-    }
-    await fsMod.setDoc(bookingRef, docData);
-    await fsMod.setDoc(slotRef, slotDocData);
-    triggerSparkEmailRelay("new_booking", bookingRef.id).catch(() => {});
-    return bookingRef.id;
   }
 
   const ref = await fsMod.addDoc(fsMod.collection(db, "bookings"), docData);
@@ -3206,12 +3244,13 @@ export async function createModelAdvancePaymentRequest(payload = {}) {
   const paymentId = `pay_model_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
   const nowIso = new Date().toISOString();
   const c = check.clean;
+  const linkedBookingId = String(payload.bookingId || "").trim().slice(0, 128);
 
   await fsMod.setDoc(fsMod.doc(db, "bookingPayments", paymentId), {
     customerUid: user.uid,
     customerName: c.customerName,
     customerContact: c.customerContact,
-    bookingId: "",
+    bookingId: linkedBookingId,
     paymentCategory: "model_advance",
     modelId: c.modelId,
     modelName: c.modelName,
@@ -3267,16 +3306,18 @@ export async function createWeddingBookingPaymentRequest(payload = {}) {
   const paymentId = `pay_wed_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
   const nowIso = new Date().toISOString();
   const c = check.clean;
+  const linkedBookingId = String(payload.bookingId || "").trim().slice(0, 128);
+  const explicitServiceType = String(payload.serviceType || c.serviceType || c.eventType || "").trim().slice(0, 120);
 
   await fsMod.setDoc(fsMod.doc(db, "bookingPayments", paymentId), {
     customerUid: user.uid,
     customerName: c.customerName,
     customerContact: c.customerContact,
-    bookingId: "",
+    bookingId: linkedBookingId,
     paymentCategory: "wedding_booking",
     modelId: "",
     modelName: "",
-    serviceType: c.serviceType,
+    serviceType: explicitServiceType,
     eventType: c.eventType,
     shootDate: c.shootDate,
     shootTime: c.shootTime,
@@ -3315,6 +3356,56 @@ export async function createWeddingBookingPaymentRequest(payload = {}) {
   });
 
   return paymentId;
+}
+
+/**
+ * Links an already-created Book Shoot record (`bookings/{bookingId}`) to a strictly zero-trust
+ * `bookingPayments/{paymentId}` record (`Payment Pending`, `priceSetByAdmin: false`, `totalPrice: 0`).
+ * Never auto-verifies payments; Admin manually confirms pricing and verifies UTR submissions.
+ */
+export async function createLinkedShootBookingPaymentRequest({
+  bookingId = "",
+  categoryId = "",
+  serviceType = "",
+  clientName = "",
+  contactNumber = "",
+  preferredDate = "",
+  preferredTime = "11:30 AM",
+  location = "Studio (Talwara Khurd)",
+  notes = ""
+} = {}) {
+  const cleanService = String(serviceType || "").trim();
+  const resolvedCat = cleanService
+    ? resolveBookingCategoryId(cleanService)
+    : resolveBookingCategoryId("", categoryId);
+  const catLabel = getBookingCategoryLabel(resolvedCat, "en");
+
+  if (resolvedCat === "modeling") {
+    return createModelAdvancePaymentRequest({
+      bookingId,
+      customerName: clientName,
+      customerContact: contactNumber,
+      modelId: "studio_roster_model",
+      modelName: "Studio Modeling Shoot",
+      serviceType: cleanService || catLabel,
+      shootDate: preferredDate,
+      shootTime: preferredTime,
+      eventLocation: location || "Studio (Talwara Khurd)",
+      eventDetails: notes
+    });
+  }
+
+  return createWeddingBookingPaymentRequest({
+    bookingId,
+    customerName: clientName,
+    customerContact: contactNumber,
+    eventType: cleanService || catLabel,
+    serviceType: cleanService || catLabel,
+    shootDate: preferredDate,
+    shootTime: preferredTime,
+    eventLocation: location || "Studio (Talwara Khurd)",
+    eventDetails: notes
+  });
 }
 
 export async function submitCustomerPaymentUtr({ paymentId, utrNumber, screenshotDataUrl = "" } = {}) {

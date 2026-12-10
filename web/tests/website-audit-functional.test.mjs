@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..", "..");
 const WEB_DIR = path.join(ROOT, "web");
@@ -274,5 +275,197 @@ test("8. Admin Dashboard mobile responsive cards, metric buttons, and tab rail a
   assert.ok(stylesCss.includes("#view-admin .model-growth-controls") && stylesCss.includes("flex-wrap: wrap;"), "Admin analytics metric controls must wrap on mobile");
   assert.ok(stylesCss.includes("#view-admin .filter-bar") && stylesCss.includes("overflow-x: auto;"), "Admin 16-tab filter bar must scroll cleanly on mobile");
   assert.ok(stylesCss.includes("#view-admin .booking-tracker-actions button") && stylesCss.includes("min-height: 44px;"), "Admin tracker buttons must meet mobile tap height");
+});
+
+test("9. Firebase Hosting config merges recaptchaSiteKey for App Check and booking categoryId resolves from selected service", async () => {
+  const fbMod = await import(pathToFileURL(path.join(WEB_DIR, "js/firebase.js")).href);
+  const fakeFetch = async (url) => {
+    if (url === "/__/firebase/init.json") {
+      return {
+        ok: true,
+        headers: new Map([["content-type", "application/json"]]),
+        json: async () => ({
+          apiKey: "AIzaSyTestKey123",
+          appId: "1:634443186065:web:1fed1386efeed679c12430",
+          projectId: "gen-lang-client-0548683163",
+          authDomain: "gen-lang-client-0548683163.firebaseapp.com"
+        })
+      };
+    }
+    if (url === "/firebase-config.json") {
+      return {
+        ok: true,
+        headers: new Map([["content-type", "application/json"]]),
+        json: async () => ({
+          apiKey: "AIzaSyTestKey123",
+          appId: "1:634443186065:web:1fed1386efeed679c12430",
+          projectId: "gen-lang-client-0548683163",
+          databaseId: "ai-studio-android-stararti-4ffde0d6-02fd-4194-8e31-3359a6b9588b",
+          recaptchaSiteKey: "6LdcuxIuAAAAAFFkythFhXqxayQbDfaQ3_ycSiST"
+        })
+      };
+    }
+    return { ok: false };
+  };
+
+  const resolved = await fbMod.resolveFirebaseWebConfig({
+    fetchImpl: fakeFetch,
+    hostname: "gen-lang-client-0548683163.web.app"
+  });
+  assert.equal(resolved.configSource, "firebase-hosting");
+  assert.equal(resolved.recaptchaSiteKey, "6LdcuxIuAAAAAFFkythFhXqxayQbDfaQ3_ycSiST");
+  assert.equal(resolved.databaseId, "ai-studio-android-stararti-4ffde0d6-02fd-4194-8e31-3359a6b9588b");
+
+  // Service-first categoryId resolution must prevent stale wedding tab state from misclassifying other services
+  assert.ok(
+    appJs.includes("const selectedCategoryId = selectedServiceType\n      ? resolveBookingCategoryId(selectedServiceType)"),
+    "bookingForm submit must derive categoryId from selectedServiceType first"
+  );
+  assert.ok(
+    firebaseJs.includes("const categoryId = cleanService\n    ? resolveBookingCategoryId(cleanService)"),
+    "createShootBooking must derive categoryId from cleanService first"
+  );
+});
+
+test("10. Book Shoot connects cleanly to Official UPI Payment Flow (9812890081@ybl) without auto-verifying payments", async () => {
+  const paymentMod = await import(pathToFileURL(path.join(WEB_DIR, "js/payment-system.js")).href);
+
+  const wedElig = paymentMod.resolveShootBookingPaymentEligibility("wedding", "Premium Wedding Package");
+  assert.equal(wedElig.autoCreateRequest, true);
+  assert.equal(wedElig.paymentCategory, "wedding_booking");
+
+  const modelElig = paymentMod.resolveShootBookingPaymentEligibility("modeling", "Modeling (Portfolio & Comp-Card Shoot) - Pro");
+  assert.equal(modelElig.autoCreateRequest, true);
+  assert.equal(modelElig.paymentCategory, "model_advance");
+
+  const djElig = paymentMod.resolveShootBookingPaymentEligibility("entertainment_dj", "Entertainment: DJ Booking");
+  assert.equal(djElig.eligible, true);
+  assert.equal(djElig.autoCreateRequest, false);
+
+  const sampleQr = "data:image/png;base64," + "A".repeat(140);
+  const handoffHtml = paymentMod.renderBookingPaymentHandoffHtml({
+    booking: {
+      id: "bk_test_pay_1",
+      userId: "cust_1",
+      serviceType: "Premium Wedding Package",
+      preferredDate: "2026-08-20",
+      preferredTime: "11:30 AM"
+    },
+    payment: {
+      id: "pay_wed_1",
+      bookingId: "bk_test_pay_1",
+      paymentStatus: "Payment Pending",
+      bookingStatus: "Pending Admin Pricing",
+      priceSetByAdmin: false,
+      totalPrice: 0,
+      requiredAdvance: 0,
+      remainingBalance: 0
+    },
+    paymentConfig: {
+      ...paymentMod.DEFAULT_PAYMENT_CONFIG,
+      enabled: true,
+      qrVerified: true,
+      qrImageDataUrl: sampleQr
+    },
+    lang: "en"
+  });
+
+  assert.ok(handoffHtml.includes("9812890081@ybl"), "Booking handoff must display official Studio UPI ID");
+  assert.ok(handoffHtml.includes(sampleQr), "Booking handoff must display Admin-verified official UPI QR");
+  assert.ok(handoffHtml.includes("Payment Pending"), "Initial linked payment status must remain Payment Pending");
+  assert.ok(!handoffHtml.includes("Payment Verified"), "Unverified booking must NEVER be marked Payment Verified");
+  assert.ok(indexHtml.includes('id="bookingPaymentHandoff"'), "index.html must mount bookingPaymentHandoff container");
+  assert.ok(firebaseJs.includes("export async function createLinkedShootBookingPaymentRequest"), "firebase.js must export createLinkedShootBookingPaymentRequest");
+});
+
+test("11. Content Creator Dashboard 5 tab buttons use readable Black & Gold theme contrast and mobile responsive styling", () => {
+  const stylesCssText = fs.readFileSync(path.join(WEB_DIR, "styles.css"), "utf8");
+  for (const btnId of [
+    "creatorTabBtnProfile",
+    "creatorTabBtnModels",
+    "creatorTabBtnBooking",
+    "creatorTabBtnRequests",
+    "creatorTabBtnContact"
+  ]) {
+    assert.ok(indexHtml.includes(`id="${btnId}"`), `Creator dashboard tab button ${btnId} must remain intact`);
+  }
+  assert.ok(stylesCssText.includes(".creator-tabs-bar"), "styles.css must style .creator-tabs-bar container");
+  assert.ok(stylesCssText.includes(".creator-tab-btn {"), "styles.css must style .creator-tab-btn buttons");
+  assert.ok(stylesCssText.includes("background: #141414;") && stylesCssText.includes("color: #f6e79d;"), "Creator tab buttons must use dark Black & Gold high-contrast styling instead of browser-default white");
+  assert.ok(stylesCssText.includes(".creator-tab-btn:hover"), "Creator tab buttons must define hover state");
+  assert.ok(stylesCssText.includes(".creator-tab-btn.active"), "Creator tab buttons must define active state");
+  assert.ok(stylesCssText.includes(".creator-tabs-bar > .creator-tab-btn:last-child:nth-child(odd)"), "5th Creator tab button must span cleanly on 2-column mobile layout");
+});
+
+test("12. Payment transaction history and payment lists include one-tap UTR copy buttons with copied feedback", async () => {
+  const paymentMod = await import("../js/payment-system.js");
+  const samplePayment = {
+    id: "pay_utr_copy_1",
+    customerUid: "uid_copy_1",
+    customerName: "Aarav Mehta",
+    paymentCategory: "wedding_booking",
+    serviceType: "Wedding Photography",
+    eventType: "Wedding Photography",
+    shootDate: "2026-12-28",
+    totalPrice: 20000,
+    requiredAdvance: 5000,
+    paidAmount: 5000,
+    remainingBalance: 15000,
+    priceSetByAdmin: true,
+    paymentStatus: "Payment Verified",
+    bookingStatus: "Confirmed",
+    utrNumber: "412345678901",
+    utrKey: "412345678901"
+  };
+
+  const historyHtml = paymentMod.renderCustomerPaymentHistoryHtml({
+    payments: [samplePayment],
+    currentUserUid: "uid_copy_1",
+    lang: "en"
+  });
+  const portalPaymentsHtml = paymentMod.renderCustomerPaymentsPortalHtml({
+    payments: [samplePayment],
+    currentUserUid: "uid_copy_1",
+    recentUtrSuccess: { paymentId: "pay_utr_copy_1", utrNumber: "412345678901" },
+    lang: "en"
+  });
+  const adminPaymentsHtml = paymentMod.renderAdminPaymentDashboardHtml({
+    payments: [samplePayment, { ...samplePayment, id: "pay_utr_copy_2" }],
+    lang: "en"
+  });
+  const payNowReceiptHtml = paymentMod.renderPortalPayNowModalBodyHtml({
+    payments: [samplePayment],
+    currentUserUid: "uid_copy_1",
+    successReceipt: {
+      bookingTitle: "Wedding Photography",
+      utrNumber: "412345678901",
+      payableAmount: 5000,
+      paymentStatus: "Submitted for Verification"
+    },
+    lang: "en"
+  });
+
+  assert.ok(historyHtml.includes('data-copy-history-utr="412345678901"'), "Payment history list must include one-tap UTR copy button");
+  assert.ok(portalPaymentsHtml.includes('data-copy-history-utr="412345678901"'), "Customer payments list and confirmation banner must include one-tap UTR copy button");
+  assert.ok(portalPaymentsHtml.includes("utr-saved-confirm-code-wrap"), "UTR saved confirmation banner must include inline copy button wrapper");
+  assert.ok(adminPaymentsHtml.includes('data-copy-history-utr="412345678901"'), "Admin payments list and duplicate alert must include one-tap UTR copy button");
+  assert.ok(payNowReceiptHtml.includes('data-copy-history-utr="412345678901"'), "Pay Now success receipt must include one-tap UTR copy button");
+  assert.ok(appJs.includes('copyHistoryUtrBtn.classList.add("is-copied")'), "app.js must provide visual Copied feedback on one-tap UTR copy");
+  assert.ok(appJs.includes("copyHistoryUtrBtn._copyResetTimer"), "app.js must guard rapid double-taps on one-tap UTR copy button");
+});
+
+test("13. Portal QR Scanner modal includes 3-step visual positioning tutorial overlay with EN/HI i18n and interactive controls", () => {
+  const stylesCssText = fs.readFileSync(path.join(WEB_DIR, "styles.css"), "utf8");
+  const i18nJsText = fs.readFileSync(path.join(WEB_DIR, "js/i18n.js"), "utf8");
+
+  assert.ok(indexHtml.includes('id="portalQrTutorialToggleBtn"'), "Scanner header must include Guide trigger button");
+  assert.ok(indexHtml.includes('id="portalQrTutorialOverlay"'), "Scanner modal must include visual tutorial overlay");
+  assert.ok(indexHtml.includes('id="portalQrTutorialStep0"'), "Tutorial must include Step 1 (Frame positioning)");
+  assert.ok(indexHtml.includes('id="portalQrTutorialStep1"'), "Tutorial must include Step 2 (15-25 cm distance & Auto-Zoom)");
+  assert.ok(indexHtml.includes('id="portalQrTutorialStep2"'), "Tutorial must include Step 3 (Glare & instant auto-detection)");
+  assert.ok(indexHtml.includes('id="portalQrTutorialPrevBtn"') && indexHtml.includes('id="portalQrTutorialNextBtn"') && indexHtml.includes('id="portalQrTutorialSkipBtn"'), "Tutorial must provide Back, Next/Start Scanning, and Skip buttons");
+  assert.ok(i18nJsText.includes("portalScanQrTutorialTitle:") && i18nJsText.includes("स्टूडियो QR कोड सही कैसे रखें"), "i18n.js must provide EN and HI strings for the QR tutorial");
+  assert.ok(appJs.includes("function openPortalQrTutorialOverlay") && appJs.includes("function setPortalQrTutorialStep") && appJs.includes("function closePortalQrTutorialOverlay"), "app.js must wire tutorial step navigation and persistence");
+  assert.ok(stylesCssText.includes("#portalQrScannerModal .portal-qr-tutorial-overlay") && stylesCssText.includes("@keyframes portalQrTutScanSweep"), "styles.css must style and animate the visual QR tutorial overlay");
 });
 

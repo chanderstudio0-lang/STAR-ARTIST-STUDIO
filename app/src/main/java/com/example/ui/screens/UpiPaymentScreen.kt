@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.OpenInNew
@@ -51,11 +52,13 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -670,8 +673,17 @@ private fun BookingPaymentItemCard(
     onSubmitUtr: (String) -> Unit,
     onOpenRefundDialog: () -> Unit
 ) {
+    val context = LocalContext.current
     var utrInput by remember(record.id) { mutableStateOf("") }
     var utrError by remember(record.id) { mutableStateOf<String?>(null) }
+    var utrCopied by remember(record.id, record.utrNumber) { mutableStateOf(false) }
+
+    LaunchedEffect(utrCopied) {
+        if (utrCopied) {
+            delay(2000L)
+            utrCopied = false
+        }
+    }
 
     val statusColor = when (record.paymentStatus) {
         UpiPaymentConstants.STATUS_VERIFIED, UpiPaymentConstants.STATUS_FULLY_PAID -> Color(0xFF22C55E)
@@ -764,21 +776,73 @@ private fun BookingPaymentItemCard(
 
             if (record.utrNumber.isNotBlank()) {
                 Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(StudioElevatedSurface)
+                        .border(1.dp, StudioOutline, RoundedCornerShape(10.dp))
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.CheckCircle,
-                        contentDescription = null,
-                        tint = statusColor,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Text(
-                        text = "UTR: ${record.utrNumber}",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = TextPrimary
-                    )
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.CheckCircle,
+                            contentDescription = null,
+                            tint = statusColor,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "UTR: ${record.utrNumber}",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = TextPrimary,
+                            modifier = Modifier.testTag("upi_utr_value_${record.id}")
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            copyUpiTextToClipboard(context, "UTR", record.utrNumber)
+                            utrCopied = true
+                            Toast.makeText(
+                                context,
+                                if (isHindi) "UTR कॉपी हो गया: ${record.utrNumber}" else "UTR copied: ${record.utrNumber}",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        },
+                        border = BorderStroke(
+                            1.dp,
+                            if (utrCopied) Color(0xFF22C55E) else GoldPrimary
+                        ),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("copy_utr_button_${record.id}")
+                    ) {
+                        Icon(
+                            imageVector = if (utrCopied) Icons.Default.Check else Icons.Default.ContentCopy,
+                            contentDescription = if (isHindi) "UTR नंबर कॉपी करें" else "Copy UTR Number",
+                            tint = if (utrCopied) Color(0xFF22C55E) else GoldPrimary,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.size(4.dp))
+                        Text(
+                            text = if (utrCopied) {
+                                if (isHindi) "कॉपी हुआ" else "Copied"
+                            } else {
+                                if (isHindi) "कॉपी" else "Copy"
+                            },
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (utrCopied) Color(0xFF22C55E) else GoldPrimary
+                        )
+                    }
                 }
             }
 

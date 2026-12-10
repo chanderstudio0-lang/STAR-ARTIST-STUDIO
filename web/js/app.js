@@ -361,6 +361,7 @@ import {
   fetchMyUpiPaymentHistory,
   createModelAdvancePaymentRequest,
   createWeddingBookingPaymentRequest,
+  createLinkedShootBookingPaymentRequest,
   submitCustomerPaymentUtr,
   requestCustomerPaymentRefund,
   adminFetchAllBookingPayments,
@@ -410,13 +411,17 @@ import {
   buildPrintablePaymentReceiptHtml,
   classifyPayNowSubmissionError,
   formatInrAmount,
+  findLinkedPaymentForBooking,
   getEligiblePayNowBookings,
   isAllowedPaymentImageFileMeta,
   isDuplicateUtrError,
+  isPaymentConfigReady,
   isUploadedQrImageDataUrl,
   renderAdminPaymentDashboardHtml,
+  renderBookingPaymentHandoffHtml,
   renderDuplicateUtrAlertHtml,
   renderPortalPayNowModalBodyHtml,
+  resolveShootBookingPaymentEligibility,
   verifyQrCode
 } from "./payment-system.js";
 import {
@@ -525,6 +530,7 @@ const state = {
   bookingCalMonth: new Date().getMonth(),
   paymentConfig: { ...DEFAULT_PAYMENT_CONFIG },
   myBookingPayments: [],
+  lastBookingPaymentHandoff: null,
   activePaymentForm: "model",
   portalScannedUpiPayment: null,
   portalPendingScannedQr: null,
@@ -1497,6 +1503,8 @@ function renderMyBookings() {
     return;
   }
 
+  const upiReady = isPaymentConfigReady(state.paymentConfig);
+
   el.innerHTML = visibleBookings
     .map((b) => {
       const statusMeta = getBookingStatusMeta(b.status, state.lang);
@@ -1511,9 +1519,32 @@ function renderMyBookings() {
           ? "badge-booked"
           : "badge-available";
       const canCancel = statusMeta.key === "pending";
+      const isActiveBooking = statusMeta.key !== "cancelled" && String(b.status || "").toLowerCase() !== "rejected";
+      const linkedPayment = findLinkedPaymentForBooking(state.myBookingPayments, b, state.user?.uid || "");
+      const linkedPayStatus = String(linkedPayment?.paymentStatus || "");
+      const canDirectPayNow = Boolean(
+        linkedPayment &&
+          linkedPayment.priceSetByAdmin === true &&
+          Number(linkedPayment.totalPrice || 0) > 0 &&
+          upiReady &&
+          ["Payment Pending", "Payment Rejected", "Partially Paid"].includes(linkedPayStatus)
+      );
       const notesBlock = b.notes
         ? `<div class="booking-card-notes">${escapeHtml(b.notes)}</div>`
         : "";
+      const paymentActionHtml = !isActiveBooking
+        ? ""
+        : canDirectPayNow
+        ? `<button type="button" class="btn-gold btn-sm" data-open-pay-now-modal="${escapeHtml(linkedPayment.id)}">💳 ${escapeHtml(
+            state.lang === "hi" ? "भुगतान / UTR सबमिट करें" : "Pay / Submit UTR"
+          )}</button>`
+        : linkedPayment
+        ? `<button type="button" class="btn-outline btn-sm" data-open-booking-payments="${escapeHtml(linkedPayment.id)}">💳 ${escapeHtml(
+            linkedPayStatus || "Payment Pending"
+          )}</button>`
+        : `<button type="button" class="btn-outline btn-sm" data-create-booking-payment="${escapeHtml(b.id)}">💳 ${escapeHtml(
+            state.lang === "hi" ? "UPI पेमेंट अनुरोध" : "Request UPI Payment"
+          )}</button>`;
       return `
       <article class="studio-card booking-item-card ${statusMeta.cardClass}" data-booking-id="${escapeHtml(b.id)}" data-booking-category="${escapeHtml(bkCatId)}">
         <div class="booking-card-category-row">
@@ -1529,14 +1560,44 @@ function renderMyBookings() {
           ${escapeHtml(b.preferredDate)} • ${escapeHtml(b.preferredTime || "")} • ${escapeHtml(b.location || "")}
         </div>
         ${notesBlock}
-        ${
-          canCancel
-            ? `<div><button type="button" class="btn-danger" data-cancel-booking="${escapeHtml(b.id)}">${escapeHtml(t("cancelBookingBtn"))}</button></div>`
-            : ""
-        }
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+          ${paymentActionHtml}
+          ${
+            canCancel
+              ? `<button type="button" class="btn-danger" data-cancel-booking="${escapeHtml(b.id)}">${escapeHtml(t("cancelBookingBtn"))}</button>`
+              : ""
+          }
+        </div>
       </article>`;
     })
     .join("");
+  renderBookingPaymentHandoff();
+}
+
+function renderBookingPaymentHandoff() {
+  const host = document.getElementById("bookingPaymentHandoff");
+  if (!host) return;
+  const ctx = state.lastBookingPaymentHandoff;
+  if (!state.user || !ctx || !ctx.booking) {
+    host.innerHTML = "";
+    host.classList.add("hidden");
+    return;
+  }
+  const latestPayment =
+    (ctx.paymentId &&
+      (state.myBookingPayments || []).find((p) => String(p?.id || "") === String(ctx.paymentId))) ||
+    findLinkedPaymentForBooking(state.myBookingPayments, ctx.booking, state.user.uid) ||
+    ctx.payment ||
+    null;
+  host.innerHTML = renderBookingPaymentHandoffHtml({
+    booking: ctx.booking,
+    payment: latestPayment,
+    paymentConfig: state.paymentConfig,
+    lang: state.lang,
+    t,
+    escapeHtml
+  });
+  host.classList.remove("hidden");
 }
 
 function renderModelRegPortfolioPreview() {
@@ -2950,6 +3011,8 @@ async function refreshCloudData() {
       state.portalDeniedNotice = "";
       state.portalHighlightedBookingId = "";
       state.myBookingPayments = [];
+      state.lastBookingPaymentHandoff = null;
+      renderBookingPaymentHandoff();
       state.portalPaymentHistoryFilter = "all";
       state.portalPaymentHistoryDatePreset = "all";
       state.portalPaymentHistoryStartDate = "";
@@ -3179,7 +3242,9 @@ function populateBookingServicesDropdown() {
     );
     if (matchedOpt) select.value = matchedOpt.value;
   }
-  state.selectedBookingCategory = resolveBookingCategoryId(select.value, state.selectedBookingCategory);
+  state.selectedBookingCategory = select.value
+    ? resolveBookingCategoryId(select.value)
+    : resolveBookingCategoryId("", state.selectedBookingCategory);
   renderBookingWeddingSummary();
   renderBookingCategoryTabs();
 
@@ -5287,6 +5352,11 @@ function wireEvents() {
       const qrModal = document.getElementById("portalQrScannerModal");
       if (qrModal && !qrModal.classList.contains("hidden")) {
         e.preventDefault();
+        const tutorialOverlay = document.getElementById("portalQrTutorialOverlay");
+        if (tutorialOverlay && !tutorialOverlay.classList.contains("hidden")) {
+          closePortalQrTutorialOverlay({ markSeen: true });
+          return;
+        }
         closePortalQrScannerModal();
         return;
       }
@@ -5631,7 +5701,10 @@ function wireEvents() {
       ? buildWeddingBookingNotesWithPricing(rawNotes, weddingPricing)
       : rawNotes;
 
-    const selectedCategoryId = resolveBookingCategoryId(selectedServiceType, state.selectedBookingCategory);
+    const selectedCategoryId = selectedServiceType
+      ? resolveBookingCategoryId(selectedServiceType)
+      : resolveBookingCategoryId("", state.selectedBookingCategory);
+    state.selectedBookingCategory = selectedCategoryId;
     const payload = {
       clientName: document.getElementById("bookingName").value,
       contactNumber: document.getElementById("bookingPhone").value,
@@ -5697,12 +5770,62 @@ function wireEvents() {
         return;
       }
 
-      await createShootBooking(payload);
+      const createdBookingId = await createShootBooking(payload);
+      const payEligibility = resolveShootBookingPaymentEligibility(selectedCategoryId, selectedServiceType);
+      let linkedPaymentId = "";
+      if (payEligibility.autoCreateRequest) {
+        try {
+          linkedPaymentId = await createLinkedShootBookingPaymentRequest({
+            bookingId: createdBookingId,
+            categoryId: selectedCategoryId,
+            serviceType: selectedServiceType,
+            clientName: payload.clientName,
+            contactNumber: payload.contactNumber,
+            preferredDate: payload.preferredDate,
+            preferredTime: payload.preferredTime,
+            location: payload.location,
+            notes: payload.notes
+          });
+        } catch (payErr) {
+          console.warn("Linked payment request creation deferred:", payErr?.message || payErr);
+        }
+      }
+      state.lastBookingPaymentHandoff = {
+        booking: {
+          id: createdBookingId,
+          userId: state.user?.uid || "",
+          serviceType: selectedServiceType,
+          categoryId: selectedCategoryId,
+          preferredDate: payload.preferredDate,
+          preferredTime: payload.preferredTime,
+          location: payload.location
+        },
+        paymentId: linkedPaymentId,
+        payment: linkedPaymentId
+          ? {
+              id: linkedPaymentId,
+              bookingId: createdBookingId,
+              paymentStatus: "Payment Pending",
+              bookingStatus: payEligibility.initialBookingStatus,
+              priceSetByAdmin: false,
+              totalPrice: 0,
+              requiredAdvance: 0,
+              remainingBalance: 0
+            }
+          : null
+      };
       state.selectedWeddingAddonIds = [];
       e.target.reset();
       populateBookingServicesDropdown();
-      showToast("Shoot booking submitted!");
+      showToast(
+        linkedPaymentId
+          ? state.lang === "hi"
+            ? "शूट बुकिंग और UPI पेमेंट अनुरोध (Payment Pending) सफलतापूर्वक सबमिट हो गए!"
+            : "Shoot booking & linked UPI Payment Request (Payment Pending) submitted!"
+          : "Shoot booking submitted!"
+      );
       await refreshCloudData();
+      renderBookingPaymentHandoff();
     } catch (err) {
       if (isLikelyOfflineError(err, typeof navigator === "undefined" ? true : navigator.onLine)) {
         try {
@@ -6709,7 +6832,9 @@ function wireEvents() {
 
   document.getElementById("bookingService")?.addEventListener("change", (e) => {
     const val = e.target?.value || "";
-    state.selectedBookingCategory = resolveBookingCategoryId(val, state.selectedBookingCategory);
+    state.selectedBookingCategory = val
+      ? resolveBookingCategoryId(val)
+      : resolveBookingCategoryId("", state.selectedBookingCategory);
     renderBookingWeddingSummary();
     renderBookingCategoryTabs();
     renderBookingSlotCalendar();
@@ -8508,12 +8633,40 @@ function wireProNetworkEvents() {
     if (copyHistoryUtrBtn) {
       const utrValue = copyHistoryUtrBtn.getAttribute("data-copy-history-utr") || "";
       if (utrValue) {
+        let copiedOk = false;
         try {
           if (navigator.clipboard?.writeText) {
             await navigator.clipboard.writeText(utrValue);
+            copiedOk = true;
+          } else {
+            const tempInput = document.createElement("textarea");
+            tempInput.value = utrValue;
+            tempInput.setAttribute("readonly", "");
+            tempInput.style.position = "fixed";
+            tempInput.style.opacity = "0";
+            document.body.appendChild(tempInput);
+            tempInput.select();
+            copiedOk = document.execCommand("copy");
+            document.body.removeChild(tempInput);
           }
-          showToast(t("portalPayHistoryUtrCopiedToast"));
         } catch {
+          copiedOk = false;
+        }
+        if (copiedOk) {
+          const originalLabel = copyHistoryUtrBtn.dataset.originalLabel || copyHistoryUtrBtn.textContent || "";
+          copyHistoryUtrBtn.dataset.originalLabel = originalLabel;
+          copyHistoryUtrBtn.textContent = state.lang === "hi" ? "✓ कॉपी हुआ" : "✓ Copied";
+          copyHistoryUtrBtn.classList.add("is-copied");
+          if (copyHistoryUtrBtn._copyResetTimer) {
+            window.clearTimeout(copyHistoryUtrBtn._copyResetTimer);
+          }
+          copyHistoryUtrBtn._copyResetTimer = window.setTimeout(() => {
+            copyHistoryUtrBtn.textContent = copyHistoryUtrBtn.dataset.originalLabel || originalLabel;
+            copyHistoryUtrBtn.classList.remove("is-copied");
+            copyHistoryUtrBtn._copyResetTimer = null;
+          }, 1800);
+          showToast(t("portalPayHistoryUtrCopiedToast"));
+        } else {
           showToast(utrValue);
         }
       }
@@ -9177,6 +9330,43 @@ function wireProNetworkEvents() {
       return;
     }
 
+    const openQrTutorialBtn = e.target.closest("#portalQrTutorialToggleBtn, [data-qr-tutorial-open]");
+    if (openQrTutorialBtn) {
+      openPortalQrTutorialOverlay({ startStep: 0 });
+      return;
+    }
+
+    const closeQrTutorialBtn = e.target.closest("#portalQrTutorialSkipBtn, [data-qr-tutorial-close]");
+    if (closeQrTutorialBtn) {
+      closePortalQrTutorialOverlay({ markSeen: true });
+      return;
+    }
+
+    const tutorialStepPill = e.target.closest("[data-qr-tutorial-step]");
+    if (tutorialStepPill) {
+      const targetStep = Number(tutorialStepPill.getAttribute("data-qr-tutorial-step"));
+      if (Number.isInteger(targetStep)) {
+        setPortalQrTutorialStep(targetStep);
+      }
+      return;
+    }
+
+    const tutorialPrevBtn = e.target.closest("#portalQrTutorialPrevBtn, [data-qr-tutorial-prev]");
+    if (tutorialPrevBtn) {
+      setPortalQrTutorialStep(portalQrTutorialStepIndex - 1);
+      return;
+    }
+
+    const tutorialNextBtn = e.target.closest("#portalQrTutorialNextBtn, [data-qr-tutorial-next]");
+    if (tutorialNextBtn) {
+      if (portalQrTutorialStepIndex >= PORTAL_QR_TUTORIAL_TOTAL_STEPS - 1) {
+        closePortalQrTutorialOverlay({ markSeen: true });
+      } else {
+        setPortalQrTutorialStep(portalQrTutorialStepIndex + 1);
+      }
+      return;
+    }
+
     if (e.target?.id === "portalQrScannerModal") {
       closePortalQrScannerModal();
       return;
@@ -9381,6 +9571,76 @@ function wireProNetworkEvents() {
       const rawPayId = String(openPayNowBtn.getAttribute("data-open-pay-now-modal") || "").trim();
       const targetPayId = rawPayId && rawPayId !== "true" ? rawPayId : "";
       openPortalPayNowModal({ paymentId: targetPayId });
+      return;
+    }
+
+    const openBookingPaymentsBtn = e.target.closest("[data-open-booking-payments]");
+    if (openBookingPaymentsBtn) {
+      if (!isAuthenticatedMember(state.user)) {
+        showToast(t("portalSignInRequired"));
+        return;
+      }
+      state.portalTab = "my-payments";
+      navigateTo("portal");
+      renderCustomerPortalView();
+      return;
+    }
+
+    const createBookingPaymentBtn = e.target.closest("[data-create-booking-payment]");
+    if (createBookingPaymentBtn) {
+      if (!isAuthenticatedMember(state.user)) {
+        showToast(t("portalSignInRequired"));
+        return;
+      }
+      const targetBkId = String(createBookingPaymentBtn.getAttribute("data-create-booking-payment") || "").trim();
+      const bk =
+        (state.myBookings || []).find((item) => String(item?.id || "") === targetBkId) ||
+        (state.lastBookingPaymentHandoff?.booking?.id === targetBkId
+          ? state.lastBookingPaymentHandoff.booking
+          : null);
+      if (!bk) {
+        showToast(state.lang === "hi" ? "बुकिंग रिकॉर्ड नहीं मिला।" : "Booking record not found.");
+        return;
+      }
+      createBookingPaymentBtn.disabled = true;
+      try {
+        const payId = await createLinkedShootBookingPaymentRequest({
+          bookingId: bk.id,
+          categoryId: resolveBookingCategoryId(bk.serviceType, bk.categoryId),
+          serviceType: bk.serviceType,
+          clientName: bk.clientName || state.user?.displayName || "Studio Client",
+          contactNumber: bk.contactNumber || "",
+          preferredDate: bk.preferredDate,
+          preferredTime: bk.preferredTime || "11:30 AM",
+          location: bk.location || "Studio (Talwara Khurd)",
+          notes: bk.notes || ""
+        });
+        state.lastBookingPaymentHandoff = {
+          booking: bk,
+          paymentId: payId,
+          payment: {
+            id: payId,
+            bookingId: bk.id,
+            paymentStatus: "Payment Pending",
+            bookingStatus: "Pending Admin Pricing",
+            priceSetByAdmin: false,
+            totalPrice: 0,
+            requiredAdvance: 0,
+            remainingBalance: 0
+          }
+        };
+        showToast(
+          state.lang === "hi"
+            ? "UPI पेमेंट अनुरोध (Payment Pending) बन गया! एडमिन द्वारा राशि तय होने पर UTR सबमिट करें।"
+            : "UPI Payment Request created (Payment Pending). Submit your UTR once Admin confirms pricing."
+        );
+        await refreshCloudData();
+        renderBookingPaymentHandoff();
+      } catch (err) {
+        showToast(err?.message || "Unable to create UPI payment request.");
+      } finally {
+        createBookingPaymentBtn.disabled = false;
+      }
       return;
     }
 
@@ -10219,9 +10479,102 @@ function renderBookingSlotCalendar() {
 
 let portalQrScannerController = null;
 
+const PORTAL_QR_TUTORIAL_STORAGE_KEY = "sas_qr_tutorial_seen_v1";
+const PORTAL_QR_TUTORIAL_TOTAL_STEPS = 3;
+let portalQrTutorialStepIndex = 0;
+
+function hasSeenPortalQrTutorial() {
+  try {
+    return window.localStorage?.getItem(PORTAL_QR_TUTORIAL_STORAGE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function markPortalQrTutorialSeen() {
+  try {
+    window.localStorage?.setItem(PORTAL_QR_TUTORIAL_STORAGE_KEY, "1");
+  } catch {
+    // Ignore restricted storage environments
+  }
+}
+
+function setPortalQrTutorialStep(stepIndex = 0) {
+  const clamped = Math.max(0, Math.min(PORTAL_QR_TUTORIAL_TOTAL_STEPS - 1, Number(stepIndex) || 0));
+  portalQrTutorialStepIndex = clamped;
+
+  const overlay = document.getElementById("portalQrTutorialOverlay");
+  if (!overlay) return;
+  overlay.setAttribute("data-tutorial-step", String(clamped));
+
+  overlay.querySelectorAll("[data-tutorial-slide]").forEach((slideEl) => {
+    const idx = Number(slideEl.getAttribute("data-tutorial-slide"));
+    const isCurrent = idx === clamped;
+    slideEl.classList.toggle("is-active", isCurrent);
+    if (isCurrent) {
+      slideEl.removeAttribute("hidden");
+    } else {
+      slideEl.setAttribute("hidden", "");
+    }
+  });
+
+  overlay.querySelectorAll("[data-qr-tutorial-step]").forEach((pillEl) => {
+    const idx = Number(pillEl.getAttribute("data-qr-tutorial-step"));
+    const isCurrent = idx === clamped;
+    pillEl.classList.toggle("is-active", isCurrent);
+    pillEl.setAttribute("aria-selected", isCurrent ? "true" : "false");
+  });
+
+  const counterEl = document.getElementById("portalQrTutorialStepCounter");
+  if (counterEl) {
+    counterEl.textContent = `${clamped + 1} / ${PORTAL_QR_TUTORIAL_TOTAL_STEPS}`;
+  }
+
+  const prevBtn = document.getElementById("portalQrTutorialPrevBtn");
+  if (prevBtn) {
+    prevBtn.disabled = clamped === 0;
+  }
+
+  const nextBtn = document.getElementById("portalQrTutorialNextBtn");
+  if (nextBtn) {
+    const isLast = clamped === PORTAL_QR_TUTORIAL_TOTAL_STEPS - 1;
+    nextBtn.textContent = t(isLast ? "portalScanQrTutorialDoneBtn" : "portalScanQrTutorialNextBtn");
+    nextBtn.setAttribute("data-i18n", isLast ? "portalScanQrTutorialDoneBtn" : "portalScanQrTutorialNextBtn");
+  }
+}
+
+function openPortalQrTutorialOverlay({ startStep = 0 } = {}) {
+  const overlay = document.getElementById("portalQrTutorialOverlay");
+  const triggerBtn = document.getElementById("portalQrTutorialToggleBtn");
+  if (!overlay) return;
+  setPortalQrTutorialStep(startStep);
+  overlay.classList.remove("hidden");
+  overlay.setAttribute("aria-hidden", "false");
+  overlay.setAttribute("data-tutorial-active", "true");
+  triggerBtn?.setAttribute("aria-expanded", "true");
+  document.getElementById("portalQrTutorialNextBtn")?.focus?.();
+}
+
+function closePortalQrTutorialOverlay({ markSeen = true } = {}) {
+  const overlay = document.getElementById("portalQrTutorialOverlay");
+  const triggerBtn = document.getElementById("portalQrTutorialToggleBtn");
+  if (markSeen) {
+    markPortalQrTutorialSeen();
+  }
+  if (overlay) {
+    overlay.classList.add("hidden");
+    overlay.setAttribute("aria-hidden", "true");
+    overlay.setAttribute("data-tutorial-active", "false");
+  }
+  triggerBtn?.setAttribute("aria-expanded", "false");
+}
+
 function closePortalQrScannerModal() {
   stopPortalQrCameraFeed();
   clearPortalQrErrorCooldown();
+  if (typeof closePortalQrTutorialOverlay === "function") {
+    closePortalQrTutorialOverlay({ markSeen: false });
+  }
   setPortalQrConfirmPaymentState({ enabled: false, verifiedQr: null });
   setPortalQrSuccessStateView({ active: false });
   setPortalQrScannerStatusDisplay("idle");
@@ -11126,6 +11479,9 @@ function setPortalQrSuccessStateView({ active = false, verifiedQr = null } = {})
   }
 
   if (isSuccess) {
+    if (typeof closePortalQrTutorialOverlay === "function") {
+      closePortalQrTutorialOverlay({ markSeen: false });
+    }
     livePaneEl?.classList?.add?.("hidden");
     if (metaEl) {
       const safeEsc =
@@ -11324,6 +11680,13 @@ function startPortalQrLiveCamera() {
   }
   if (livePaneEl) {
     livePaneEl.classList.remove("hidden");
+  }
+  if (typeof hasSeenPortalQrTutorial === "function" && typeof openPortalQrTutorialOverlay === "function" && typeof closePortalQrTutorialOverlay === "function") {
+    if (!hasSeenPortalQrTutorial()) {
+      openPortalQrTutorialOverlay({ startStep: 0 });
+    } else {
+      closePortalQrTutorialOverlay({ markSeen: false });
+    }
   }
   if (errEl) {
     errEl.textContent = "";
@@ -11813,6 +12176,7 @@ function renderPortalPayNowModal({ prefilledUtr = "" } = {}) {
     isSubmitting: Boolean(modalState.submitting),
     progressMessage: modalState.progressMessage || "",
     successReceipt: modalState.successReceipt || null,
+    lang: state.lang || "en",
     t,
     escapeHtml
   });

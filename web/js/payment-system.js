@@ -1298,7 +1298,20 @@ export function renderCustomerPaymentsPortalHtml({
                         <strong>${escapeHtml(t("payUtrSavedConfirmTitle"))}</strong>
                         <span>${escapeHtml(t("payUtrSavedConfirmSub"))}</span>
                       </div>
-                      ${confirmedUtrCode ? `<code class="utr-saved-confirm-code">${escapeHtml(confirmedUtrCode)}</code>` : ""}
+                      ${
+                        confirmedUtrCode
+                          ? `<span class="utr-saved-confirm-code-wrap">
+                              <code class="utr-saved-confirm-code">${escapeHtml(confirmedUtrCode)}</code>
+                              <button
+                                type="button"
+                                class="payment-history-copy-btn"
+                                data-copy-history-utr="${escapeHtml(confirmedUtrCode)}"
+                                aria-label="${escapeHtml(t("portalPayHistoryCopyUtrAria"))}"
+                                title="${escapeHtml(t("portalPayHistoryCopyUtrAria"))}"
+                              >📋 ${escapeHtml(lang === "hi" ? "कॉपी" : "Copy")}</button>
+                            </span>`
+                          : ""
+                      }
                     </div>
                   `
                   : ""
@@ -1334,7 +1347,20 @@ export function renderCustomerPaymentsPortalHtml({
                 </div>
               </div>
 
-              ${p.utrNumber ? `<div class="payment-ref-line">🧾 ${escapeHtml(t("payUtrLabel"))}: <strong>${escapeHtml(p.utrNumber)}</strong></div>` : ""}
+              ${
+                p.utrNumber
+                  ? `<div class="payment-ref-line">
+                      <span>🧾 ${escapeHtml(t("payUtrLabel"))}: <strong class="payment-utr-code">${escapeHtml(p.utrNumber)}</strong></span>
+                      <button
+                        type="button"
+                        class="payment-history-copy-btn"
+                        data-copy-history-utr="${escapeHtml(p.utrNumber)}"
+                        aria-label="${escapeHtml(t("portalPayHistoryCopyUtrAria"))}"
+                        title="${escapeHtml(t("portalPayHistoryCopyUtrAria"))}"
+                      >📋 ${escapeHtml(lang === "hi" ? "कॉपी" : "Copy")}</button>
+                    </div>`
+                  : ""
+              }
               ${p.rejectionReason ? `<div class="payment-reject-note">⚠ ${escapeHtml(t("payRejectionReasonLabel"))}: ${escapeHtml(p.rejectionReason)}</div>` : ""}
 
               ${
@@ -1632,7 +1658,7 @@ export function renderAdminPaymentDashboardHtml({
               const labels = g.records
                 .map((r) => `${r.customerName || "Customer"} (${r.id || "—"} • ${r.paymentStatus || "Pending"})`)
                 .join(" · ");
-              return `<li><strong>UTR ${escapeHtml(g.utrKey)}</strong> (${g.records.length}×): ${escapeHtml(labels)}</li>`;
+              return `<li><strong>UTR ${escapeHtml(g.utrKey)}</strong> <button type="button" class="payment-history-copy-btn" data-copy-history-utr="${escapeHtml(g.utrKey)}" aria-label="${escapeHtml(t("portalPayHistoryCopyUtrAria"))}" title="${escapeHtml(t("portalPayHistoryCopyUtrAria"))}">📋 ${escapeHtml(lang === "hi" ? "कॉपी" : "Copy")}</button> (${g.records.length}×): ${escapeHtml(labels)}</li>`;
             })
             .join("")}
         </ul>
@@ -1688,11 +1714,21 @@ export function renderAdminPaymentDashboardHtml({
 
               ${
                 p.utrNumber
-                  ? `<div class="payment-ref-line">🧾 Customer UTR: <strong>${escapeHtml(p.utrNumber)}</strong> ${
-                      isDuplicateUtr
-                        ? `<span class="admin-dup-utr-pill" role="alert">⚠ ${escapeHtml(t("adminPayDupUtrBadge"))}</span>`
-                        : ""
-                    }</div>`
+                  ? `<div class="payment-ref-line">
+                      <span>🧾 Customer UTR: <strong class="payment-utr-code">${escapeHtml(p.utrNumber)}</strong></span>
+                      <button
+                        type="button"
+                        class="payment-history-copy-btn"
+                        data-copy-history-utr="${escapeHtml(p.utrNumber)}"
+                        aria-label="${escapeHtml(t("portalPayHistoryCopyUtrAria"))}"
+                        title="${escapeHtml(t("portalPayHistoryCopyUtrAria"))}"
+                      >📋 ${escapeHtml(lang === "hi" ? "कॉपी" : "Copy")}</button>
+                      ${
+                        isDuplicateUtr
+                          ? `<span class="admin-dup-utr-pill" role="alert">⚠ ${escapeHtml(t("adminPayDupUtrBadge"))}</span>`
+                          : ""
+                      }
+                    </div>`
                   : ""
               }
               ${safeShot ? `<div class="admin-pay-shot-wrap"><a href="${escapeHtml(safeShot)}" target="_blank" rel="noopener noreferrer"><img src="${escapeHtml(safeShot)}" alt="Customer payment proof" class="admin-pay-shot-thumb" /></a></div>` : ""}
@@ -2449,7 +2485,7 @@ export function renderCustomerPaymentHistoryHtml({
                              data-copy-history-utr="${escapeHtml(item.utrNumber)}"
                              aria-label="${escapeHtml(t("portalPayHistoryCopyUtrAria"))}"
                              title="${escapeHtml(t("portalPayHistoryCopyUtrAria"))}"
-                           >📋</button>`
+                           >📋 ${escapeHtml(lang === "hi" ? "कॉपी" : "Copy")}</button>`
                         : ""
                     }
                   </div>
@@ -2781,6 +2817,7 @@ export function renderPortalPayNowModalBodyHtml({
   isSubmitting = false,
   progressMessage = "",
   successReceipt = null,
+  lang = "en",
   t = (k) => k,
   escapeHtml = defaultEscapeHtml
 } = {}) {
@@ -2819,7 +2856,20 @@ export function renderPortalPayNowModalBodyHtml({
           }
           <div class="pay-now-success-row">
             <span>${escapeHtml(t("payNowSuccessUtrLabel"))}</span>
-            <code>${escapeHtml(receiptUtr)}</code>
+            <span class="pay-now-success-utr-wrap">
+              <code>${escapeHtml(receiptUtr)}</code>
+              ${
+                receiptUtr
+                  ? `<button
+                       type="button"
+                       class="payment-history-copy-btn"
+                       data-copy-history-utr="${escapeHtml(receiptUtr)}"
+                       aria-label="${escapeHtml(t("portalPayHistoryCopyUtrAria"))}"
+                       title="${escapeHtml(t("portalPayHistoryCopyUtrAria"))}"
+                     >📋 ${escapeHtml(lang === "hi" ? "कॉपी" : "Copy")}</button>`
+                  : ""
+              }
+            </span>
           </div>
           <div class="pay-now-success-row">
             <span>${escapeHtml(t("payNowSuccessStatusLabel"))}</span>
@@ -3104,6 +3154,160 @@ export function renderPortalPayNowModalBodyHtml({
     </form>
   `;
 }
+
+/**
+ * Classifies a Book Shoot service/category for the official UPI Advance Payment flow.
+ * Strictly zero-trust: never marks a payment verified or successful; Admin always sets/confirms pricing
+ * and manually verifies UTR submissions against 9812890081@ybl.
+ */
+export function resolveShootBookingPaymentEligibility(categoryId = "", serviceType = "") {
+  const cleanCat = String(categoryId || "").trim().toLowerCase();
+  const cleanSvc = String(serviceType || "").trim().toLowerCase();
+
+  if (cleanCat === "modeling" || (!cleanCat && (cleanSvc.includes("modeling") || cleanSvc.includes("comp-card") || cleanSvc.includes("runway")))) {
+    return {
+      eligible: true,
+      autoCreateRequest: true,
+      paymentCategory: "model_advance",
+      initialBookingStatus: "Payment Pending",
+      labelEn: "Model Shoot Advance Payment",
+      labelHi: "मॉडल शूट एडवांस पेमेंट"
+    };
+  }
+
+  if (cleanCat === "wedding" || (!cleanCat && cleanSvc.includes("wedding") && !cleanSvc.includes("pre-wedding"))) {
+    return {
+      eligible: true,
+      autoCreateRequest: true,
+      paymentCategory: "wedding_booking",
+      initialBookingStatus: "Pending Admin Pricing",
+      labelEn: "Wedding Package Advance Payment",
+      labelHi: "वेडिंग पैकेज एडवांस पेमेंट"
+    };
+  }
+
+  return {
+    eligible: true,
+    autoCreateRequest: false,
+    paymentCategory: "wedding_booking",
+    initialBookingStatus: "Pending Admin Pricing",
+    labelEn: "Studio Shoot / Event UPI Advance",
+    labelHi: "स्टूडियो शूट / इवेंट UPI एडवांस"
+  };
+}
+
+/**
+ * Matches a customer's booking record to its linked UID-isolated bookingPayments document.
+ */
+export function findLinkedPaymentForBooking(payments = [], booking = null, currentUserUid = "") {
+  if (!booking || typeof booking !== "object") return null;
+  const uid = String(currentUserUid || booking.userId || "").trim();
+  const safePayments = filterCustomerPayments(payments, uid);
+  const bkId = String(booking.id || "").trim();
+  if (bkId) {
+    const exact = safePayments.find((p) => String(p.bookingId || "").trim() === bkId);
+    if (exact) return exact;
+  }
+  const bkDate = String(booking.preferredDate || "").trim();
+  const bkService = String(booking.serviceType || "").trim().toLowerCase();
+  if (!bkDate || !bkService) return null;
+  return (
+    safePayments.find(
+      (p) =>
+        String(p.shootDate || "").trim() === bkDate &&
+        String(p.serviceType || p.eventType || "").trim().toLowerCase() === bkService
+    ) || null
+  );
+}
+
+/**
+ * Renders the post-booking UPI Payment Flow handoff card inside #view-booking.
+ * Displays official UPI ID (9812890081@ybl), verified QR (when Admin-enabled), exact payment status,
+ * and direct navigation to UTR submission — never marking payments paid without Admin verification.
+ */
+export function renderBookingPaymentHandoffHtml({
+  booking = null,
+  payment = null,
+  paymentConfig = DEFAULT_PAYMENT_CONFIG,
+  lang = "en",
+  t = (k) => k,
+  escapeHtml = defaultEscapeHtml
+} = {}) {
+  if (!booking || typeof booking !== "object") return "";
+  const isHi = lang === "hi";
+  const upiReady = isPaymentConfigReady(paymentConfig);
+  const paymentStatus = String(payment?.paymentStatus || "Payment Pending");
+  const statusCls = getPaymentStatusClass(paymentStatus);
+  const canPayNow = Boolean(
+    payment &&
+      payment.priceSetByAdmin === true &&
+      Number(payment.totalPrice || 0) > 0 &&
+      upiReady &&
+      ["Payment Pending", "Payment Rejected", "Partially Paid"].includes(paymentStatus)
+  );
+  const payableAmount = payment
+    ? Number(payment.requiredAdvance || payment.remainingBalance || 0)
+    : 0;
+
+  return `
+    <div class="studio-card booking-payment-handoff" data-booking-payment-handoff="true" data-booking-id="${escapeHtml(booking.id || "")}">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;">
+        <div>
+          <strong style="color:var(--gold);display:block;">💳 ${escapeHtml(isHi ? "बुकिंग कन्फर्मेशन व UPI पेमेंट स्टेटस" : "Booking Submitted — Official UPI Payment Flow")}</strong>
+          <small style="color:var(--text-secondary);">
+            ${escapeHtml(booking.serviceType || "")} • ${escapeHtml(booking.preferredDate || "")} ${booking.preferredTime ? `• ${escapeHtml(booking.preferredTime)}` : ""}
+          </small>
+        </div>
+        <span class="payment-status-pill ${statusCls}">${escapeHtml(paymentStatus)}</span>
+      </div>
+
+      ${renderUpiPaymentPanelHtml({
+        config: paymentConfig,
+        payableAmount,
+        title: isHi ? "आधिकारिक स्टूडियो UPI भुगतान (9812890081@ybl)" : "Official Studio UPI Payment (9812890081@ybl)",
+        lang,
+        t,
+        escapeHtml
+      })}
+
+      <p style="margin:6px 0 0;font-size:0.82rem;color:var(--text-secondary);">
+        ${escapeHtml(
+          payment
+            ? payment.priceSetByAdmin
+              ? isHi
+                ? "एडमिन द्वारा राशि तय कर दी गई है। कृपया आधिकारिक UPI QR पर भुगतान करें और UTR नंबर सबमिट करें। भुगतान केवल एडमिन की मैनुअल जाँच के बाद ही Verified होगा।"
+                : "Admin has set your payable amount. Pay via the official UPI QR and submit your UTR reference. Payment is confirmed only after Admin manual verification."
+              : isHi
+              ? "आपका Payment Request बन गया है (Payment Pending)। एडमिन द्वारा राशि कन्फर्म होते ही आप Customer Portal → My Payments से UTR सबमिट कर सकेंगे।"
+              : "Your Payment Request has been created (Payment Pending). Once Admin confirms pricing, submit your UTR in Customer Portal → My Payments for manual verification."
+            : isHi
+            ? "इस बुकिंग के लिए UPI एडवांस भुगतान अनुरोध बनाने या पेमेंट पोर्टल खोलने के लिए नीचे क्लिक करें।"
+            : "Click below to create a linked UPI advance payment request or open the Customer Payments Portal."
+        )}
+      </p>
+
+      <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;">
+        ${
+          canPayNow
+            ? `<button type="button" class="btn-gold btn-sm" data-open-pay-now-modal="${escapeHtml(payment.id || "")}">
+                💳 ${escapeHtml(isHi ? "अभी भुगतान करें / UTR सबमिट करें" : "Pay Now / Submit UTR")}
+              </button>`
+            : ""
+        }
+        ${
+          payment
+            ? `<button type="button" class="btn-outline btn-sm" data-open-booking-payments="${escapeHtml(payment.id || "")}">
+                🧾 ${escapeHtml(isHi ? "मेरे पेमेंट्स खोलें" : "Open My Payments")}
+              </button>`
+            : `<button type="button" class="btn-gold btn-sm" data-create-booking-payment="${escapeHtml(booking.id || "")}">
+                💳 ${escapeHtml(isHi ? "UPI पेमेंट अनुरोध बनाएँ" : "Request UPI Advance Payment")}
+              </button>`
+        }
+      </div>
+    </div>
+  `;
+}
+
 
 
 
