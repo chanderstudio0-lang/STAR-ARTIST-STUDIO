@@ -469,3 +469,31 @@ test("13. Portal QR Scanner modal includes 3-step visual positioning tutorial ov
   assert.ok(stylesCssText.includes("#portalQrScannerModal .portal-qr-tutorial-overlay") && stylesCssText.includes("@keyframes portalQrTutScanSweep"), "styles.css must style and animate the visual QR tutorial overlay");
 });
 
+test("14. Floating quick actions menu enables instant jumps between Booking, Portal, and Casting from any view", () => {
+  const stylesCssText = fs.readFileSync(path.join(WEB_DIR, "styles.css"), "utf8");
+  const i18nJsText = fs.readFileSync(path.join(WEB_DIR, "js/i18n.js"), "utf8");
+
+  assert.ok(indexHtml.includes('id="floatingQuickActionsMenu"'), "index.html must mount #floatingQuickActionsMenu");
+  assert.ok(indexHtml.includes('id="quickActionsFabBtn"'), "Floating menu must include accessible FAB trigger");
+  assert.ok(indexHtml.includes('id="quickActionBookingBtn"') && indexHtml.includes('data-route="booking"'), "Floating menu must include Booking jump action");
+  assert.ok(indexHtml.includes('id="quickActionPortalBtn"') && indexHtml.includes('data-route="portal"'), "Floating menu must include Portal jump action");
+  assert.ok(indexHtml.includes('id="quickActionCastingBtn"') && indexHtml.includes('data-route="models"'), "Floating menu must include Casting jump action");
+  assert.ok(indexHtml.includes('id="quickActionGalleryBtn"') && indexHtml.includes('data-route="gallery"'), "Floating menu must include Gallery jump action");
+  assert.ok(
+    i18nJsText.includes("quickActionsBookingLabel:") &&
+      i18nJsText.includes("quickActionsGalleryLabel:") &&
+      i18nJsText.includes("कास्टिंग 18+") &&
+      i18nJsText.includes("गैलरी"),
+    "i18n.js must provide EN and HI labels for Booking, Portal, Casting, and Gallery"
+  );
+  assert.ok(
+    appJs.includes("function setFloatingQuickActionsOpen") &&
+      appJs.includes("function toggleFloatingQuickActionsMenu") &&
+      appJs.includes("function closeFloatingQuickActionsMenu"),
+    "app.js must wire quick actions open, toggle, and close behavior"
+  );
+  assert.ok(stylesCssText.includes("body.auth-gate-active .floating-quick-actions"), "Floating quick actions menu must remain hidden on the auth gate");
+  assert.ok(stylesCssText.includes(".floating-quick-actions.is-open .quick-actions-list") && stylesCssText.includes('[data-theme="light"] .quick-action-pill'), "styles.css must style dark, light, and expanded states");
+});
+
+

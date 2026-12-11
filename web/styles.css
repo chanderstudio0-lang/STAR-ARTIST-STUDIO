@@ -1070,6 +1070,8 @@ body.auth-gate-active .view-section:not(#view-auth),
 body.auth-gate-active .desktop-nav,
 body.auth-gate-active .studio-footer,
 body.auth-gate-active #installPromptBanner,
+body.auth-gate-active .floating-quick-actions,
+body.auth-gate-active .quick-actions-backdrop,
 body.auth-gate-active .bottom-nav-btn[data-route] {
   display: none !important;
 }
@@ -15934,6 +15936,237 @@ body.auth-gate-active .public-info-signed-in-only {
     grid-template-columns: 1fr;
   }
 }
+
+/* ============================================================================
+   FLOATING QUICK ACTIONS MENU (BOOKING • PORTAL • CASTING)
+   ============================================================================ */
+.quick-actions-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 47;
+  background: rgba(5, 5, 7, 0.52);
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
+  transition: opacity 0.2s ease;
+}
+
+.floating-quick-actions {
+  position: fixed;
+  right: 20px;
+  bottom: 24px;
+  z-index: 48;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 12px;
+  pointer-events: none;
+}
+
+.floating-quick-actions > * {
+  pointer-events: auto;
+}
+
+.quick-actions-list {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(14px) scale(0.94);
+  transform-origin: bottom right;
+  pointer-events: none;
+  transition: opacity 0.22s ease, transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.22s ease;
+}
+
+.floating-quick-actions.is-open .quick-actions-list {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0) scale(1);
+  pointer-events: auto;
+}
+
+.quick-action-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  min-width: 196px;
+  padding: 9px 14px 9px 10px;
+  border-radius: 16px;
+  border: 1px solid rgba(212, 175, 55, 0.42);
+  background: linear-gradient(145deg, rgba(20, 20, 24, 0.96), rgba(10, 10, 12, 0.98));
+  color: #f6e79d;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.48), 0 0 0 1px rgba(212, 175, 55, 0.08) inset;
+  cursor: pointer;
+  text-align: left;
+  transition: transform 0.18s ease, border-color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease;
+}
+
+.quick-action-pill:hover,
+.quick-action-pill:focus-visible {
+  transform: translateX(-3px);
+  border-color: var(--gold);
+  background: linear-gradient(145deg, rgba(38, 31, 14, 0.98), rgba(18, 15, 8, 0.98));
+  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.56), 0 0 16px rgba(212, 175, 55, 0.24);
+  outline: none;
+}
+
+.quick-action-pill.active {
+  border-color: var(--gold);
+  background: linear-gradient(145deg, #2b220d, #161207);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.52), 0 0 0 1px rgba(212, 175, 55, 0.4) inset;
+}
+
+.quick-action-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: rgba(212, 175, 55, 0.16);
+  color: var(--gold-light);
+  border: 1px solid rgba(212, 175, 55, 0.35);
+}
+
+.quick-action-pill.active .quick-action-icon {
+  background: linear-gradient(135deg, var(--gold-light), var(--gold));
+  color: #0b0b0c;
+  border-color: var(--gold-light);
+}
+
+.quick-action-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  line-height: 1.2;
+}
+
+.quick-action-copy strong {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: #f8ecc2;
+  letter-spacing: 0.01em;
+}
+
+.quick-action-copy small {
+  font-size: 0.72rem;
+  color: rgba(235, 224, 192, 0.78);
+}
+
+.quick-actions-fab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 54px;
+  min-height: 54px;
+  padding: 0 18px 0 15px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(246, 231, 157, 0.75);
+  background: linear-gradient(135deg, #f0d068, #d4af37 62%, #b58d1e);
+  color: #0b0b0c;
+  font-size: 0.84rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45), 0 0 18px rgba(212, 175, 55, 0.32);
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), background 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.quick-actions-fab:hover,
+.quick-actions-fab:focus-visible {
+  transform: translateY(-2px) scale(1.02);
+  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.55), 0 0 24px rgba(212, 175, 55, 0.46);
+  outline: none;
+}
+
+.floating-quick-actions.is-open .quick-actions-fab {
+  background: #141416;
+  color: var(--gold-light);
+  border-color: var(--gold);
+}
+
+.quick-actions-fab-icon {
+  flex-shrink: 0;
+  transition: transform 0.22s ease;
+}
+
+.quick-actions-fab-icon.is-close-icon {
+  display: none;
+}
+
+.floating-quick-actions.is-open .quick-actions-fab-icon.is-open-icon {
+  display: none;
+}
+
+.floating-quick-actions.is-open .quick-actions-fab-icon.is-close-icon {
+  display: inline-block;
+}
+
+/* Studio Light Theme Contrast Overrides */
+[data-theme="light"] .quick-actions-backdrop {
+  background: rgba(15, 23, 42, 0.28);
+}
+
+[data-theme="light"] .quick-action-pill {
+  background: #ffffff;
+  border-color: rgba(161, 98, 7, 0.35);
+  color: #111827;
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.14);
+}
+
+[data-theme="light"] .quick-action-pill:hover,
+[data-theme="light"] .quick-action-pill:focus-visible {
+  background: #fffbeb;
+  border-color: #b45309;
+}
+
+[data-theme="light"] .quick-action-pill.active {
+  background: #fef3c7;
+  border-color: #b45309;
+}
+
+[data-theme="light"] .quick-action-icon {
+  background: rgba(212, 175, 55, 0.18);
+  color: #92400e;
+  border-color: rgba(180, 83, 9, 0.35);
+}
+
+[data-theme="light"] .quick-action-copy strong {
+  color: #111827;
+}
+
+[data-theme="light"] .quick-action-copy small {
+  color: #4b5563;
+}
+
+/* Mobile Layout: Position cleanly above 2-row bottom navigation */
+@media (max-width: 899px) {
+  .floating-quick-actions {
+    right: 14px;
+    bottom: calc(118px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .quick-actions-fab {
+    width: 52px;
+    height: 52px;
+    min-width: 52px;
+    min-height: 52px;
+    padding: 0;
+  }
+
+  .quick-actions-fab-label {
+    display: none;
+  }
+
+  .quick-action-pill {
+    min-width: 184px;
+  }
+}
+
 
 
 

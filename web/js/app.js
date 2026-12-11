@@ -970,6 +970,9 @@ function closeAuthModal() {
 }
 
 function navigateTo(route, { silentBlock = false } = {}) {
+  if (typeof closeFloatingQuickActionsMenu === "function") {
+    closeFloatingQuickActionsMenu();
+  }
   if (route !== "portal") {
     closePortalQrScannerModal();
   }
@@ -3385,11 +3388,40 @@ function wireEvents() {
       return;
     }
 
+    const quickActionsTrigger = e.target.closest("#quickActionsFabBtn");
+    if (quickActionsTrigger) {
+      e.preventDefault();
+      if (typeof toggleFloatingQuickActionsMenu === "function") {
+        toggleFloatingQuickActionsMenu();
+      }
+      return;
+    }
+
+    if (e.target.closest("#quickActionsBackdrop")) {
+      if (typeof closeFloatingQuickActionsMenu === "function") {
+        closeFloatingQuickActionsMenu();
+      }
+      return;
+    }
+
     const routeBtn = e.target.closest("[data-route]");
     if (routeBtn) {
       e.preventDefault();
+      const isQuickJump = routeBtn.hasAttribute("data-quick-action");
+      if (typeof closeFloatingQuickActionsMenu === "function") {
+        closeFloatingQuickActionsMenu();
+      }
       navigateTo(routeBtn.getAttribute("data-route"));
+      if (isQuickJump) {
+        window.scrollTo?.({ top: 0, behavior: "smooth" });
+      }
       return;
+    }
+
+    if (!e.target.closest("#floatingQuickActionsMenu")) {
+      if (typeof closeFloatingQuickActionsMenu === "function") {
+        closeFloatingQuickActionsMenu();
+      }
     }
 
     const tierBtn = e.target.closest("[data-tier-id]");
@@ -5306,6 +5338,14 @@ function wireEvents() {
 
   window.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
+      const quickMenu = document.getElementById("floatingQuickActionsMenu");
+      if (quickMenu?.getAttribute("data-quick-actions-open") === "true") {
+        e.preventDefault();
+        if (typeof closeFloatingQuickActionsMenu === "function") {
+          closeFloatingQuickActionsMenu({ returnFocus: true });
+        }
+        return;
+      }
       const entHelpTooltip = document.getElementById("portalEntServicesHelpTooltip");
       if (entHelpTooltip && !entHelpTooltip.classList.contains("hidden")) {
         e.preventDefault();
@@ -12852,6 +12892,52 @@ async function connectFirebaseCloud() {
   }
 
   return state.firebaseReady;
+}
+
+function setFloatingQuickActionsOpen(isOpen, { returnFocus = false } = {}) {
+  const container = document.getElementById("floatingQuickActionsMenu");
+  const fabBtn = document.getElementById("quickActionsFabBtn");
+  const listEl = document.getElementById("quickActionsList");
+  const backdrop = document.getElementById("quickActionsBackdrop");
+  if (!container || !fabBtn || !listEl) return;
+
+  const open = Boolean(isOpen);
+  container.setAttribute("data-quick-actions-open", open ? "true" : "false");
+  container.classList.toggle("is-open", open);
+  fabBtn.setAttribute("aria-expanded", open ? "true" : "false");
+  fabBtn.setAttribute(
+    "aria-label",
+    open
+      ? state.lang === "hi"
+        ? "त्वरित मेनू बंद करें"
+        : "Close Quick Actions Menu"
+      : state.lang === "hi"
+      ? "त्वरित नेविगेशन मेनू खोलें"
+      : "Open Quick Actions Menu"
+  );
+  listEl.setAttribute("aria-hidden", open ? "false" : "true");
+  listEl.querySelectorAll(".quick-action-pill").forEach((item) => {
+    item.setAttribute("tabindex", open ? "0" : "-1");
+  });
+  if (backdrop) {
+    backdrop.classList.toggle("hidden", !open);
+    backdrop.setAttribute("aria-hidden", open ? "false" : "true");
+  }
+  if (!open && returnFocus) {
+    fabBtn.focus?.();
+  }
+}
+
+function toggleFloatingQuickActionsMenu() {
+  const container = document.getElementById("floatingQuickActionsMenu");
+  const currentlyOpen = container?.getAttribute("data-quick-actions-open") === "true";
+  setFloatingQuickActionsOpen(!currentlyOpen);
+}
+
+function closeFloatingQuickActionsMenu({ returnFocus = false } = {}) {
+  const container = document.getElementById("floatingQuickActionsMenu");
+  if (!container || container.getAttribute("data-quick-actions-open") !== "true") return;
+  setFloatingQuickActionsOpen(false, { returnFocus });
 }
 
 async function bootstrap() {

@@ -55,6 +55,7 @@ import com.example.ui.ai.AiStudioViewModel
 import com.example.ui.auth.AuthScreen
 import com.example.ui.auth.signOutUser
 import com.example.ui.components.StudioBottomNavigation
+import com.example.ui.components.StudioQuickActionsMenu
 import com.example.ui.components.StudioTopAppBar
 import com.example.ui.components.UserProfileDialog
 import com.example.ui.components.VoiceBookingModalDialog
@@ -1738,6 +1739,17 @@ fun StudioMainContent(
                         }
                     )
                 }
+            }
+
+            if (currentScreen !is StudioScreen.PrivacyAndConsent && currentScreen !is StudioScreen.PhotoPreview) {
+                StudioQuickActionsMenu(
+                    currentScreen = currentScreen,
+                    language = language,
+                    isStudioLight = isStudioLightMode,
+                    onNavigate = { destination ->
+                        studioViewModel.navigateTo(destination)
+                    }
+                )
             }
         }
     }
