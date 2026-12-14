@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -22,6 +23,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -35,9 +38,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -116,6 +121,7 @@ fun PhotographerNetworkScreen(
 
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var directoryFilter by rememberSaveable { mutableStateOf("All") }
+    var directorySearchQuery by rememberSaveable { mutableStateOf("") }
 
     // Hiring request fields
     var hireCustomerName by rememberSaveable(defaultName) { mutableStateOf(defaultName) }
@@ -146,9 +152,12 @@ fun PhotographerNetworkScreen(
 
     var formError by remember { mutableStateOf<String?>(null) }
 
-    val filteredDirectory = remember(publicProfessionals, directoryFilter) {
-        if (directoryFilter == "All") publicProfessionals
-        else publicProfessionals.filter { it.category.equals(directoryFilter, ignoreCase = true) }
+    val filteredDirectory = remember(publicProfessionals, directoryFilter, directorySearchQuery) {
+        PartnerNetworkConstants.filterPublicProfessionals(
+            professionals = publicProfessionals,
+            categoryFilter = directoryFilter,
+            searchQuery = directorySearchQuery
+        )
     }
     val hasActiveRegistration = remember(myProfessionalProfiles) {
         PartnerNetworkConstants.hasActiveProfessionalRegistration(myProfessionalProfiles)
@@ -236,6 +245,61 @@ fun PhotographerNetworkScreen(
             when (selectedTab) {
                 0 -> {
                     item {
+                        OutlinedTextField(
+                            value = directorySearchQuery,
+                            onValueChange = { directorySearchQuery = it },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("pro_directory_search_input"),
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            placeholder = {
+                                Text(
+                                    text = if (isHindi) {
+                                        "नाम, शहर, कौशल या उपकरण खोजें..."
+                                    } else {
+                                        "Search by name, city, skills, or gear..."
+                                    },
+                                    color = TextSecondary,
+                                    fontSize = 13.sp
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.Search,
+                                    contentDescription = if (isHindi) "प्रोफ़ाइल खोजें" else "Search professional profiles",
+                                    tint = GoldPrimary
+                                )
+                            },
+                            trailingIcon = {
+                                AnimatedVisibility(visible = directorySearchQuery.isNotBlank()) {
+                                    IconButton(
+                                        onClick = { directorySearchQuery = "" },
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("pro_directory_search_clear")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Close,
+                                            contentDescription = if (isHindi) "खोज साफ़ करें" else "Clear search",
+                                            tint = TextSecondary
+                                        )
+                                    }
+                                }
+                            },
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = GoldPrimary,
+                                unfocusedBorderColor = StudioOutline,
+                                focusedContainerColor = StudioCardSurface,
+                                unfocusedContainerColor = StudioCardSurface,
+                                cursorColor = GoldPrimary,
+                                focusedTextColor = TextPrimary,
+                                unfocusedTextColor = TextPrimary
+                            )
+                        )
+                    }
+
+                    item {
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -255,7 +319,46 @@ fun PhotographerNetworkScreen(
                         }
                     }
 
+                    if (directorySearchQuery.isNotBlank() || directoryFilter != "All") {
+                        item {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("pro_directory_filter_summary"),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = if (isHindi) {
+                                        "${publicProfessionals.size} में से ${filteredDirectory.size} प्रोफ़ाइल दिख रही हैं"
+                                    } else {
+                                        "Showing ${filteredDirectory.size} of ${publicProfessionals.size} profiles"
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = TextSecondary
+                                )
+                                TextButton(
+                                    onClick = {
+                                        directorySearchQuery = ""
+                                        directoryFilter = "All"
+                                    },
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("pro_directory_reset_filters")
+                                ) {
+                                    Text(
+                                        text = if (isHindi) "फ़िल्टर हटाएँ" else "Reset",
+                                        color = GoldPrimary,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 12.sp
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     if (filteredDirectory.isEmpty()) {
+                        val hasActiveSearchOrFilter = directorySearchQuery.isNotBlank() || directoryFilter != "All"
                         item {
                             Card(
                                 modifier = Modifier
@@ -270,16 +373,46 @@ fun PhotographerNetworkScreen(
                                     verticalArrangement = Arrangement.spacedBy(8.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
-                                    Icon(Icons.Default.CameraAlt, contentDescription = null, tint = GoldPrimary, modifier = Modifier.size(32.dp))
+                                    Icon(
+                                        imageVector = if (hasActiveSearchOrFilter) Icons.Default.Search else Icons.Default.CameraAlt,
+                                        contentDescription = null,
+                                        tint = GoldPrimary,
+                                        modifier = Modifier.size(32.dp)
+                                    )
                                     Text(
-                                        text = if (isHindi) {
-                                            "इस श्रेणी में अभी कोई सत्यापित फ़ोटोग्राफ़र सूचीबद्ध नहीं है। आप 'हायर करें' टैब से अनुरोध भेज सकते हैं।"
-                                        } else {
-                                            "No verified professionals listed in this category yet. Submit a hiring request from the Hire Crew tab."
+                                        text = when {
+                                            hasActiveSearchOrFilter && publicProfessionals.isNotEmpty() -> if (isHindi) {
+                                                "आपकी खोज से मेल खाने वाली कोई प्रोफ़ाइल नहीं मिली। कृपया दूसरा नाम, शहर या कौशल आज़माएँ।"
+                                            } else {
+                                                "No professional profiles match your search. Try a different name, city, skill, or gear keyword."
+                                            }
+                                            else -> if (isHindi) {
+                                                "इस श्रेणी में अभी कोई सत्यापित फ़ोटोग्राफ़र सूचीबद्ध नहीं है। आप 'हायर करें' टैब से अनुरोध भेज सकते हैं।"
+                                            } else {
+                                                "No verified professionals listed in this category yet. Submit a hiring request from the Hire Crew tab."
+                                            }
                                         },
                                         style = MaterialTheme.typography.bodySmall,
                                         color = TextSecondary
                                     )
+                                    if (hasActiveSearchOrFilter) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                directorySearchQuery = ""
+                                                directoryFilter = "All"
+                                            },
+                                            border = BorderStroke(1.dp, GoldPrimary.copy(alpha = 0.6f)),
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .testTag("pro_empty_clear_search_btn")
+                                        ) {
+                                            Text(
+                                                text = if (isHindi) "खोज और फ़िल्टर हटाएँ" else "Clear Search & Filters",
+                                                color = GoldPrimary,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }

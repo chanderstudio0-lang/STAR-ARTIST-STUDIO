@@ -4,11 +4,18 @@
 import { buildZipArchive } from "./zip-builder.js";
 
 export function countCatalogByCategory(services = [], searchQuery = "") {
-  const q = String(searchQuery || "").trim().toLowerCase();
+  const tokens = String(searchQuery || "")
+    .trim()
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean);
   const matching = services.filter((pkg) => {
-    if (!q) return true;
-    const text = `${pkg.titleEn || ""} ${pkg.titleHi || ""} ${pkg.summaryEn || ""} ${pkg.tagEn || ""} ${pkg.recommendedServiceType || ""}`.toLowerCase();
-    return text.includes(q);
+    if (!tokens.length) return true;
+    const tierText = (pkg.tiers || [])
+      .map((tr) => `${tr.tierNameEn || ""} ${tr.tierNameHi || ""} ${(tr.deliverablesEn || []).join(" ")}`)
+      .join(" ");
+    const text = `${pkg.titleEn || ""} ${pkg.titleHi || ""} ${pkg.summaryEn || ""} ${pkg.summaryHi || ""} ${pkg.tagEn || ""} ${pkg.tagHi || ""} ${pkg.recommendedServiceType || ""} ${tierText}`.toLowerCase();
+    return tokens.every((token) => text.includes(token));
   });
 
   const counts = {

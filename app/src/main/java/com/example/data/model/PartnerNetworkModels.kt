@@ -96,6 +96,38 @@ object PartnerNetworkConstants {
         return profiles.any { it.status.trim().lowercase() in ACTIVE_PROFESSIONAL_STATUSES }
     }
 
+    fun filterPublicProfessionals(
+        professionals: List<PublicProfessionalRecord>,
+        categoryFilter: String = "All",
+        searchQuery: String = ""
+    ): List<PublicProfessionalRecord> {
+        val categoryMatched = if (categoryFilter.isBlank() || categoryFilter.equals("All", ignoreCase = true)) {
+            professionals
+        } else {
+            professionals.filter { it.category.equals(categoryFilter, ignoreCase = true) }
+        }
+        val tokens = searchQuery
+            .trim()
+            .lowercase()
+            .split(Regex("\\s+"))
+            .filter { it.isNotEmpty() }
+        if (tokens.isEmpty()) return categoryMatched
+        return categoryMatched.filter { pro ->
+            val searchable = listOf(
+                pro.fullName,
+                pro.city,
+                pro.state,
+                pro.category,
+                pro.skills,
+                pro.equipmentDetails,
+                pro.workingLocations,
+                pro.shortIntro,
+                pro.availabilityStatus
+            ).joinToString(" ").lowercase()
+            tokens.all { token -> searchable.contains(token) }
+        }
+    }
+
     fun validateCompanyProfile(
         companyName: String,
         contactPerson: String,

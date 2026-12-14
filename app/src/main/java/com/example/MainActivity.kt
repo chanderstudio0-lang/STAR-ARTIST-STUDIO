@@ -1746,6 +1746,7 @@ fun StudioMainContent(
                     currentScreen = currentScreen,
                     language = language,
                     isStudioLight = isStudioLightMode,
+                    unreadNotificationsCount = unreadNotificationsCount,
                     onNavigate = { destination ->
                         studioViewModel.navigateTo(destination)
                     }

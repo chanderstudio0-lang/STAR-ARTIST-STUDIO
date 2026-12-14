@@ -738,7 +738,11 @@
         <h2 data-i18n="catalogHeading">Studio Service Catalog</h2>
       </div>
       <div class="filter-bar">
-        <input id="catalogSearchInput" type="search" class="input" style="max-width: 340px;" placeholder="Search wedding, bridal, editorial, 4K video, catalog..." />
+        <div class="catalog-search-bar">
+          <span class="catalog-search-icon" aria-hidden="true">🔍</span>
+          <input id="catalogSearchInput" type="search" class="input catalog-search-input" aria-label="Search studio catalog and professional profiles" placeholder="Search profiles, bridal, editorial, 4K video, gear..." />
+          <button id="catalogSearchClearBtn" type="button" class="catalog-search-clear hidden" aria-label="Clear catalog search">✕</button>
+        </div>
         <button type="button" class="chip-btn active" data-cat-filter="all">
           <span data-i18n="filterAll">All</span>
           <span class="filter-count-badge" data-cat-count="all">0</span>
@@ -755,6 +759,10 @@
           <span data-i18n="filterVideo">Video Production</span>
           <span class="filter-count-badge" data-cat-count="production">0</span>
         </button>
+      </div>
+      <div id="catalogResultsBar" class="catalog-results-meta hidden" aria-live="polite">
+        <span id="catalogResultsCount"></span>
+        <button id="catalogResetFiltersBtn" type="button" class="chip-btn catalog-reset-btn">✕ Reset</button>
       </div>
       <div id="catalogGrid" class="cards-grid"></div>
     </section>
@@ -1751,7 +1759,11 @@
                 <option value="Drone Operator">Drone Operator</option>
                 <option value="Hybrid (Photo + Video)">Hybrid (Photo + Video)</option>
               </select>
-              <input id="proDirSearchInput" type="search" class="input" data-i18n-placeholder="proDirSearchPlaceholder" placeholder="Search city, skill, category..." />
+              <div class="pro-dir-search-wrap">
+                <span class="pro-dir-search-icon" aria-hidden="true">🔍</span>
+                <input id="proDirSearchInput" type="search" class="input pro-dir-search-input" aria-label="Search professional profiles" data-i18n-placeholder="proDirSearchPlaceholder" placeholder="Search city, skill, category..." />
+                <button id="proDirSearchClearBtn" type="button" class="pro-dir-search-clear hidden" aria-label="Clear professional search">✕</button>
+              </div>
             </div>
           </div>
           <div id="approvedProfessionalsDirectory" style="margin-top: 14px;"></div>
@@ -1919,10 +1931,6 @@
 
     <!-- ADMIN DASHBOARD VIEW -->
     <section id="view-admin" class="view-section hidden" hidden aria-hidden="true">
-      <div class="section-header">
-        <span class="eyebrow">SECURITY-RULE ENFORCED CONSOLE</span>
-        <h2 data-i18n="adminHeading">Authorized Admin Console</h2>
-      </div>
       <div id="adminLockedPanel" class="studio-card">
         <h3 style="margin: 0; color: var(--gold);" data-i18n="adminLockedTitle">Restricted to Authorized Studio Admin</h3>
         <p style="margin: 0; color: var(--text-secondary);" data-i18n="adminLockedDesc">
@@ -2680,6 +2688,28 @@
           <small data-i18n="quickActionsGallerySub">Studio Photo &amp; Video</small>
         </span>
       </button>
+
+      <button
+        id="quickActionResetPosBtn"
+        type="button"
+        class="quick-action-pill quick-action-reset-pill hidden"
+        role="menuitem"
+        data-quick-action-reset="true"
+        tabindex="-1"
+        hidden
+        aria-hidden="true"
+      >
+        <span class="quick-action-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="1 4 1 10 7 10"></polyline>
+            <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path>
+          </svg>
+        </span>
+        <span class="quick-action-copy">
+          <strong data-i18n="quickActionsResetPosLabel">Reset Position</strong>
+          <small data-i18n="quickActionsResetPosSub">Move ⚡ back to default</small>
+        </span>
+      </button>
     </div>
 
     <button
@@ -2692,14 +2722,22 @@
       aria-label="Open Quick Actions Menu"
       title="Quick Actions: Booking, Portal, Casting & Gallery"
     >
-      <svg class="quick-actions-fab-icon is-open-icon" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
-      </svg>
-      <svg class="quick-actions-fab-icon is-close-icon" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <line x1="18" y1="6" x2="6" y2="18"></line>
-        <line x1="6" y1="6" x2="18" y2="18"></line>
-      </svg>
+      <span class="quick-actions-fab-icon-stack" aria-hidden="true">
+        <svg class="quick-actions-fab-icon is-open-icon" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+        </svg>
+        <svg class="quick-actions-fab-icon is-close-icon" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <line x1="18" y1="6" x2="6" y2="18"></line>
+          <line x1="6" y1="6" x2="18" y2="18"></line>
+        </svg>
+      </span>
       <span class="quick-actions-fab-label" data-i18n="quickActionsFabLabel">Quick Jump</span>
+      <span
+        id="quickActionsUnreadDot"
+        class="quick-actions-unread-dot hidden"
+        data-unread-count="0"
+        aria-hidden="true"
+      ></span>
     </button>
   </div>
 

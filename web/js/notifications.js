@@ -272,6 +272,34 @@ export function syncHeaderNotificationBadge(
     badge.setAttribute?.("aria-hidden", badgeState.showBadge ? "false" : "true");
   }
 
+  const quickActionsMenu = doc.getElementById("floatingQuickActionsMenu");
+  const quickActionsFab = doc.getElementById("quickActionsFabBtn");
+  const quickActionsUnreadDot = doc.getElementById("quickActionsUnreadDot");
+  const hasUnread = badgeState.visible && badgeState.showBadge;
+
+  if (quickActionsMenu) {
+    const prevCount = Number(quickActionsMenu.getAttribute?.("data-unread-count") || 0);
+    quickActionsMenu.classList?.toggle("has-unread-notifications", hasUnread);
+    quickActionsMenu.setAttribute?.("data-unread-count", String(badgeState.unreadCount));
+    if (hasUnread && badgeState.unreadCount > prevCount) {
+      quickActionsMenu.setAttribute?.("data-unread-arrived", "true");
+    } else if (!hasUnread) {
+      quickActionsMenu.removeAttribute?.("data-unread-arrived");
+    }
+  }
+
+  if (quickActionsFab) {
+    quickActionsFab.classList?.toggle("has-unread-notifications", hasUnread);
+    quickActionsFab.setAttribute?.("data-unread-count", String(badgeState.unreadCount));
+  }
+
+  if (quickActionsUnreadDot) {
+    quickActionsUnreadDot.textContent = hasUnread ? badgeState.badgeText : "";
+    quickActionsUnreadDot.classList?.toggle("hidden", !hasUnread);
+    quickActionsUnreadDot.setAttribute?.("data-unread-count", String(badgeState.unreadCount));
+    quickActionsUnreadDot.setAttribute?.("aria-hidden", hasUnread ? "false" : "true");
+  }
+
   return badgeState;
 }
 

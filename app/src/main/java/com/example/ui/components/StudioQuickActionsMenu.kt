@@ -2,9 +2,18 @@ package com.example.ui.components
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.keyframes
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -15,7 +24,10 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,6 +44,7 @@ import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Stars
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
@@ -44,14 +57,20 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -79,7 +98,7 @@ private data class QuickActionItem(
 /**
  * Floating Speed-Dial Quick Actions Menu anchored at BottomStart (keeping BottomEnd free
  * for ScrollToTopFab and screen-specific FABs) so users can jump immediately between
- * Booking, Portal (My Bookings), and Casting (18+ Model Registration) from any screen.
+ * Booking, Portal (My Bookings), Casting (18+ Model Registration), and Gallery from any screen.
  */
 @Composable
 fun StudioQuickActionsMenu(
@@ -87,13 +106,17 @@ fun StudioQuickActionsMenu(
     language: AppLanguage,
     isStudioLight: Boolean,
     onNavigate: (StudioScreen) -> Unit,
+    unreadNotificationsCount: Int = 0,
     modifier: Modifier = Modifier
 ) {
     var isExpanded by rememberSaveable { mutableStateOf(false) }
+    var highlightedActionId by remember { mutableStateOf<String?>(null) }
+    val coroutineScope = rememberCoroutineScope()
 
     // Collapse automatically whenever the user navigates via top bar or bottom bar
     LaunchedEffect(currentScreen) {
         isExpanded = false
+        highlightedActionId = null
     }
 
     // Intercept hardware Back press when speed-dial menu is open
@@ -130,17 +153,132 @@ fun StudioQuickActionsMenu(
                 target = StudioScreen.ModelRegistration,
                 isActive = currentScreen is StudioScreen.ModelRegistration,
                 testTag = "quick_action_casting"
+            ),
+            QuickActionItem(
+                id = "gallery",
+                label = if (isHindi) "गैलरी" else "Gallery",
+                subtitle = if (isHindi) "स्टूडियो फ़ोटो और वीडियो" else "Studio Photo & Video",
+                icon = Icons.Default.PhotoLibrary,
+                target = StudioScreen.Gallery,
+                isActive = currentScreen is StudioScreen.Gallery || currentScreen is StudioScreen.Portfolio,
+                testTag = "quick_action_gallery"
             )
         )
     }
 
-    val fabRotation by animateFloatAsState(
+    val iconStackRotation by animateFloatAsState(
         targetValue = if (isExpanded) 90f else 0f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessMediumLow
         ),
-        label = "quickActionsFabRotation"
+        label = "quickActionsIconStackRotation"
+    )
+    val openIconRotation by animateFloatAsState(
+        targetValue = if (isExpanded) 135f else 0f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "quickActionsOpenIconRotation"
+    )
+    val closeIconRotation by animateFloatAsState(
+        targetValue = if (isExpanded) 0f else -135f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "quickActionsCloseIconRotation"
+    )
+    val openIconAlpha by animateFloatAsState(
+        targetValue = if (isExpanded) 0f else 1f,
+        animationSpec = tween(durationMillis = 220),
+        label = "quickActionsOpenIconAlpha"
+    )
+    val closeIconAlpha by animateFloatAsState(
+        targetValue = if (isExpanded) 1f else 0f,
+        animationSpec = tween(durationMillis = 220),
+        label = "quickActionsCloseIconAlpha"
+    )
+    val fabContainerColor by animateColorAsState(
+        targetValue = if (isExpanded) {
+            if (isStudioLight) Color(0xFF1A1A1A) else StudioCardSurface
+        } else {
+            GoldPrimary
+        },
+        animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
+        label = "quickActionsFabContainerColor"
+    )
+    val fabContentColor by animateColorAsState(
+        targetValue = if (isExpanded) GoldLight else DarkStudioBlack,
+        animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
+        label = "quickActionsFabContentColor"
+    )
+    val fabToggleScale = remember { Animatable(1f) }
+    val fabToggleRingScale = remember { Animatable(0.92f) }
+    val fabToggleRingAlpha = remember { Animatable(0f) }
+    var hasInitializedToggle by remember { mutableStateOf(false) }
+    LaunchedEffect(isExpanded) {
+        if (!hasInitializedToggle) {
+            hasInitializedToggle = true
+            return@LaunchedEffect
+        }
+        launch {
+            fabToggleRingScale.snapTo(0.92f)
+            fabToggleRingAlpha.snapTo(0.85f)
+            launch {
+                fabToggleRingScale.animateTo(
+                    targetValue = 1.46f,
+                    animationSpec = tween(durationMillis = 440, easing = FastOutSlowInEasing)
+                )
+            }
+            fabToggleRingAlpha.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(durationMillis = 440, easing = FastOutSlowInEasing)
+            )
+        }
+        fabToggleScale.snapTo(1f)
+        fabToggleScale.animateTo(
+            targetValue = 1f,
+            animationSpec = keyframes {
+                durationMillis = 440
+                1f at 0 using FastOutSlowInEasing
+                0.87f at 110 using FastOutSlowInEasing
+                1.14f at 255 using FastOutSlowInEasing
+                0.97f at 360 using FastOutSlowInEasing
+                1f at 440 using FastOutSlowInEasing
+            }
+        )
+    }
+
+    val hasUnreadPulse = unreadNotificationsCount > 0 && !isExpanded
+    val pulseTransition = rememberInfiniteTransition(label = "quickActionsUnreadPulse")
+    val haloScale by pulseTransition.animateFloat(
+        initialValue = 1.0f,
+        targetValue = 1.44f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1600, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "quickActionsHaloScale"
+    )
+    val haloAlpha by pulseTransition.animateFloat(
+        initialValue = 0.68f,
+        targetValue = 0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1600, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "quickActionsHaloAlpha"
+    )
+    val iconPulseScale by pulseTransition.animateFloat(
+        initialValue = 1.0f,
+        targetValue = 1.18f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 850, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "quickActionsIconPulse"
     )
 
     Box(modifier = modifier.fillMaxSize()) {
@@ -187,58 +325,154 @@ fun StudioQuickActionsMenu(
                     horizontalAlignment = Alignment.Start,
                     modifier = Modifier.testTag("quick_actions_menu_list")
                 ) {
-                    actions.forEach { action ->
+                    actions.forEachIndexed { index, action ->
+                        val staggerOrder = actions.lastIndex - index
                         QuickActionPill(
                             item = action,
                             isStudioLight = isStudioLight,
                             isHindi = isHindi,
+                            isMenuExpanded = isExpanded,
+                            staggerOrder = staggerOrder,
+                            isHighlighted = highlightedActionId == action.id,
                             onClick = {
-                                isExpanded = false
-                                onNavigate(action.target)
+                                highlightedActionId = action.id
+                                coroutineScope.launch {
+                                    delay(140L)
+                                    isExpanded = false
+                                    highlightedActionId = null
+                                    onNavigate(action.target)
+                                }
                             }
                         )
                     }
                 }
             }
 
-            // Primary Black & Gold Floating Trigger Button
-            FloatingActionButton(
-                onClick = { isExpanded = !isExpanded },
-                shape = CircleShape,
-                containerColor = if (isExpanded) {
-                    if (isStudioLight) Color(0xFF1A1A1A) else StudioCardSurface
-                } else {
-                    GoldPrimary
-                },
-                contentColor = if (isExpanded) GoldLight else DarkStudioBlack,
-                elevation = FloatingActionButtonDefaults.elevation(
-                    defaultElevation = 8.dp,
-                    pressedElevation = 12.dp
-                ),
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .size(54.dp)
-                    .border(
-                        BorderStroke(
-                            1.5.dp,
-                            Brush.linearGradient(listOf(GoldLight, GoldPrimary, GoldDark))
-                        ),
-                        CircleShape
+            // Primary Black & Gold Floating Trigger Button with Unread Notification Pulse
+            Box(contentAlignment = Alignment.Center) {
+                if (hasUnreadPulse) {
+                    Box(
+                        modifier = Modifier
+                            .size(54.dp)
+                            .scale(haloScale)
+                            .alpha(haloAlpha)
+                            .border(
+                                width = 2.dp,
+                                color = if (isStudioLight) GoldDark else GoldLight,
+                                shape = CircleShape
+                            )
+                            .testTag("quick_actions_unread_pulse_ring")
                     )
-                    .testTag("quick_actions_fab")
-            ) {
-                Icon(
-                    imageVector = if (isExpanded) Icons.Default.Close else Icons.Default.Bolt,
-                    contentDescription = if (isExpanded) {
-                        if (isHindi) "त्वरित मेनू बंद करें" else "Close Quick Actions Menu"
-                    } else {
-                        if (isHindi) "त्वरित नेविगेशन मेनू खोलें" else "Open Quick Actions Menu"
-                    },
-                    tint = if (isExpanded) GoldLight else DarkStudioBlack,
+                }
+
+                if (fabToggleRingAlpha.value > 0.01f) {
+                    Box(
+                        modifier = Modifier
+                            .size(54.dp)
+                            .scale(fabToggleRingScale.value)
+                            .alpha(fabToggleRingAlpha.value)
+                            .border(
+                                width = 2.dp,
+                                color = if (isStudioLight) GoldDark else GoldLight,
+                                shape = CircleShape
+                            )
+                            .testTag("quick_actions_toggle_pulse_ring")
+                    )
+                }
+
+                FloatingActionButton(
+                    onClick = { isExpanded = !isExpanded },
+                    shape = CircleShape,
+                    containerColor = fabContainerColor,
+                    contentColor = fabContentColor,
+                    elevation = FloatingActionButtonDefaults.elevation(
+                        defaultElevation = 8.dp,
+                        pressedElevation = 12.dp
+                    ),
                     modifier = Modifier
-                        .size(26.dp)
-                        .rotate(fabRotation)
-                )
+                        .minimumInteractiveComponentSize()
+                        .size(54.dp)
+                        .graphicsLayer {
+                            scaleX = fabToggleScale.value
+                            scaleY = fabToggleScale.value
+                        }
+                        .border(
+                            BorderStroke(
+                                1.5.dp,
+                                Brush.linearGradient(listOf(GoldLight, GoldPrimary, GoldDark))
+                            ),
+                            CircleShape
+                        )
+                        .testTag("quick_actions_fab")
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.graphicsLayer {
+                            rotationZ = iconStackRotation
+                        }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Bolt,
+                            contentDescription = if (!isExpanded) {
+                                if (unreadNotificationsCount > 0) {
+                                    if (isHindi) {
+                                        "त्वरित नेविगेशन मेनू खोलें ($unreadNotificationsCount नई सूचनाएँ)"
+                                    } else {
+                                        "Open Quick Actions Menu ($unreadNotificationsCount unread notifications)"
+                                    }
+                                } else {
+                                    if (isHindi) "त्वरित नेविगेशन मेनू खोलें" else "Open Quick Actions Menu"
+                                }
+                            } else {
+                                null
+                            },
+                            tint = DarkStudioBlack,
+                            modifier = Modifier
+                                .size(26.dp)
+                                .alpha(openIconAlpha)
+                                .scale((if (hasUnreadPulse) iconPulseScale else 1f) * (0.5f + 0.5f * openIconAlpha))
+                                .rotate(openIconRotation)
+                        )
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = if (isExpanded) {
+                                if (isHindi) "त्वरित मेनू बंद करें" else "Close Quick Actions Menu"
+                            } else {
+                                null
+                            },
+                            tint = GoldLight,
+                            modifier = Modifier
+                                .size(26.dp)
+                                .alpha(closeIconAlpha)
+                                .scale(0.5f + 0.5f * closeIconAlpha)
+                                .rotate(closeIconRotation)
+                        )
+                    }
+                }
+
+                if (unreadNotificationsCount > 0) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .size(20.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFFDC2626))
+                            .border(
+                                1.5.dp,
+                                if (isStudioLight) Color.White else DarkStudioBlack,
+                                CircleShape
+                            )
+                            .testTag("quick_actions_unread_badge"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (unreadNotificationsCount > 9) "9+" else unreadNotificationsCount.toString(),
+                            color = Color.White,
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                }
             }
         }
     }
@@ -249,15 +483,77 @@ private fun QuickActionPill(
     item: QuickActionItem,
     isStudioLight: Boolean,
     isHindi: Boolean,
+    isMenuExpanded: Boolean = true,
+    staggerOrder: Int = 0,
+    isHighlighted: Boolean = false,
     onClick: () -> Unit
 ) {
-    val containerColor = when {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isHovered by interactionSource.collectIsHoveredAsState()
+    val isPressed by interactionSource.collectIsPressedAsState()
+
+    val slideProgress = remember { Animatable(0f) }
+    LaunchedEffect(isMenuExpanded, staggerOrder) {
+        if (isMenuExpanded) {
+            slideProgress.snapTo(0f)
+            delay(staggerOrder * 50L)
+            slideProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            )
+        } else {
+            slideProgress.snapTo(0f)
+        }
+    }
+
+    val targetContainerColor = when {
+        isHighlighted && isStudioLight -> Color(0xFFFEF08A)
+        isHighlighted -> Color(0xFF3A2D0C)
+        isHovered && isStudioLight -> Color(0xFFFFFBEB)
+        isHovered -> Color(0xFF28200D)
         item.isActive && isStudioLight -> Color(0xFFFFF8E1)
         item.isActive -> Color(0xFF231D0F)
         isStudioLight -> Color.White
         else -> Color(0xFF141416)
     }
-    val borderColor = if (item.isActive) GoldPrimary else if (isStudioLight) Color(0xFFD1D5DB) else StudioOutline
+    val containerColor by animateColorAsState(
+        targetValue = targetContainerColor,
+        animationSpec = tween(durationMillis = 180),
+        label = "quickActionContainerColor"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = when {
+            isHighlighted || isHovered -> GoldLight
+            item.isActive -> GoldPrimary
+            isStudioLight -> Color(0xFFD1D5DB)
+            else -> StudioOutline
+        },
+        animationSpec = tween(durationMillis = 180),
+        label = "quickActionBorderColor"
+    )
+    val pillScale by animateFloatAsState(
+        targetValue = when {
+            isPressed -> 0.97f
+            isHighlighted || isHovered -> 1.055f
+            else -> 1f
+        },
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "quickActionHighlightScale"
+    )
+    val iconHoverScale by animateFloatAsState(
+        targetValue = if (isHovered || isHighlighted) 1.12f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "quickActionIconHoverScale"
+    )
     val titleColor = when {
         item.isActive && isStudioLight -> Color(0xFF78350F)
         item.isActive -> GoldLight
@@ -268,12 +564,23 @@ private fun QuickActionPill(
 
     Surface(
         onClick = onClick,
+        interactionSource = interactionSource,
         shape = RoundedCornerShape(18.dp),
         color = containerColor,
-        border = BorderStroke(if (item.isActive) 1.5.dp else 1.dp, borderColor),
-        shadowElevation = 8.dp,
+        border = BorderStroke(if (isHighlighted || isHovered || item.isActive) 2.dp else 1.dp, borderColor),
+        shadowElevation = if (isHighlighted || isHovered) 14.dp else 8.dp,
         modifier = Modifier
             .minimumInteractiveComponentSize()
+            .hoverable(interactionSource = interactionSource)
+            .graphicsLayer {
+                val p = slideProgress.value.coerceIn(0f, 1.2f)
+                translationX = (1f - p) * -42f
+                translationY = (1f - p) * 18f
+                alpha = slideProgress.value.coerceIn(0f, 1f)
+                val combinedScale = (0.86f + 0.14f * p) * pillScale
+                scaleX = combinedScale
+                scaleY = combinedScale
+            }
             .testTag(item.testTag)
     ) {
         Row(
@@ -283,6 +590,7 @@ private fun QuickActionPill(
             Box(
                 modifier = Modifier
                     .size(36.dp)
+                    .scale(iconHoverScale)
                     .clip(CircleShape)
                     .background(
                         if (item.isActive) GoldPrimary else GoldPrimary.copy(alpha = if (isStudioLight) 0.16f else 0.18f)

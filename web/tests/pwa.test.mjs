@@ -14654,7 +14654,7 @@ test("All website WhatsApp links, buttons, and contact data consistently use 954
   assert.ok(css.includes(".btn-whatsapp"), "styles.css must keep .btn-whatsapp styling");
   assert.ok(css.includes(".hero-cta-row"), "styles.css must keep .hero-cta-row layout");
   assert.ok(css.includes(".about-cta-row"), "styles.css must keep .about-cta-row layout");
-  assert.ok(/CACHE_VERSION = "star-artist-pwa-v10[1-9]"/.test(sw), "sw.js cache version should be bumped to v101+");
+  assert.ok(/CACHE_VERSION = "star-artist-pwa-v(10[1-9]|1[1-9]\d|[2-9]\d{2,})"/.test(sw), "sw.js cache version should be bumped to v101+");
 });
 
 test("Category-wise Booking Lists enforce strict multi-customer & multi-category isolation, double-booking lock, cancellation slot release, Admin controls, and Firestore rules", async () => {

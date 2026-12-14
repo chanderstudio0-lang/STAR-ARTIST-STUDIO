@@ -391,19 +391,36 @@ export function renderApprovedProfessionalsDirectoryHtml({
   t = (k) => k,
   escapeHtml = defaultEscapeHtml
 } = {}) {
+  const allItems = Array.isArray(professionals) ? professionals : [];
   const q = String(searchQuery || "").trim().toLowerCase();
-  const filtered = (Array.isArray(professionals) ? professionals : []).filter((p) => {
+  const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
+  const hasFilter = categoryFilter !== "all" || tokens.length > 0;
+  const filtered = allItems.filter((p) => {
     if (categoryFilter !== "all" && p.category !== categoryFilter) return false;
-    if (!q) return true;
-    const hay = `${p.fullName || ""} ${p.city || ""} ${p.state || ""} ${p.category || ""} ${p.skills || ""} ${p.workingLocations || ""}`.toLowerCase();
-    return hay.includes(q);
+    if (!tokens.length) return true;
+    const hay = `${p.fullName || ""} ${p.city || ""} ${p.state || ""} ${p.category || ""} ${p.skills || ""} ${p.equipmentDetails || ""} ${p.workingLocations || ""} ${p.shortIntro || ""} ${p.availabilityStatus || ""}`.toLowerCase();
+    return tokens.every((token) => hay.includes(token));
   });
 
   if (!filtered.length) {
-    return `<div class="studio-card"><p style="margin:0;color:var(--text-secondary);">${escapeHtml(t("proDirEmpty"))}</p></div>`;
+    return `<div class="studio-card pro-dir-empty-card">
+      <p style="margin:0;color:var(--text-secondary);">${escapeHtml(t("proDirEmpty"))}</p>
+      ${
+        hasFilter && allItems.length > 0
+          ? `<button type="button" class="chip-btn pro-dir-reset-btn" data-pro-dir-clear="true">✕ Clear Search &amp; Filters</button>`
+          : ""
+      }
+    </div>`;
   }
 
-  return `<div class="pro-directory-grid">
+  const metaHtml = hasFilter
+    ? `<div class="pro-dir-results-meta">
+        <span>Showing <strong>${filtered.length}</strong> of <strong>${allItems.length}</strong> profiles</span>
+        <button type="button" class="chip-btn pro-dir-reset-btn" data-pro-dir-clear="true">✕ Reset</button>
+      </div>`
+    : "";
+
+  return `${metaHtml}<div class="pro-directory-grid">
     ${filtered
       .map((p) => {
         const photos = sanitizePortfolioPhotoList(p.portfolioPhotos || []);

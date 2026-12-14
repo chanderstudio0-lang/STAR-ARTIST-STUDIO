@@ -54,6 +54,7 @@ import {
   renderNotificationCenterHtml,
   markAllNotificationsInStore
 } from "./notifications.js";
+import { initDraggableQuickActions } from "./quick-actions-drag.js";
 import {
   getEntertainmentServiceById,
   getEntertainmentBookingOptions,
@@ -1119,7 +1120,13 @@ function navigateTo(route, { silentBlock = false } = {}) {
   });
 
   document.querySelectorAll("[data-route]").forEach((btn) => {
-    btn.classList.toggle("active", btn.getAttribute("data-route") === target);
+    const isCurrentRoute = btn.getAttribute("data-route") === target;
+    btn.classList.toggle("active", isCurrentRoute);
+    if (isCurrentRoute) {
+      btn.setAttribute("aria-current", "page");
+    } else {
+      btn.removeAttribute("aria-current");
+    }
   });
 
   if (target === "portal") {
@@ -1133,6 +1140,9 @@ function navigateTo(route, { silentBlock = false } = {}) {
   }
   if (target === "network") {
     renderProNetworkView();
+  }
+  if (target === "gallery") {
+    renderGallery();
   }
   if (target === "notifications") {
     renderNotificationsView();
@@ -1155,7 +1165,21 @@ function renderServiceCards(containerId, services) {
   if (!container) return;
 
   if (!services.length) {
-    container.innerHTML = `<div class="studio-card"><p style="margin:0;color:var(--text-secondary);">No studio packages match this filter.</p></div>`;
+    const showReset = containerId === "catalogGrid" && (Boolean(state.catalogSearch.trim()) || state.catalogCategory !== "all");
+    container.innerHTML = `<div class="studio-card catalog-empty-card">
+      <p style="margin:0;color:var(--text-secondary);">${escapeHtml(
+        state.lang === "hi"
+          ? "आपकी खोज या फ़िल्टर से मेल खाने वाला कोई विकल्प नहीं मिला।"
+          : "No studio packages or professional profiles match this search."
+      )}</p>
+      ${
+        showReset
+          ? `<button type="button" class="chip-btn catalog-reset-btn" data-catalog-clear="true">${escapeHtml(
+              state.lang === "hi" ? "✕ खोज और फ़िल्टर हटाएँ" : "✕ Clear Search & Filters"
+            )}</button>`
+          : ""
+      }
+    </div>`;
     return;
   }
 
@@ -1239,9 +1263,46 @@ function getEffectiveStudioServices() {
   return mergeWeddingTierConfigs(STUDIO_SERVICES, state.weddingPackageConfigs);
 }
 
+function filterCatalogMatchingProfessionals(professionals = [], searchQuery = "") {
+  const tokens = String(searchQuery || "")
+    .trim()
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (!tokens.length || !Array.isArray(professionals) || !professionals.length) return [];
+  return professionals.filter((p) => {
+    const hay = `${p.fullName || ""} ${p.city || ""} ${p.state || ""} ${p.category || ""} ${p.skills || ""} ${p.equipmentDetails || ""} ${p.workingLocations || ""} ${p.shortIntro || ""} ${p.availabilityStatus || ""}`.toLowerCase();
+    return tokens.every((token) => hay.includes(token));
+  });
+}
+
+function renderCatalogMatchingProfessionalsHtml(matchedPros = []) {
+  if (!matchedPros.length) return "";
+  return matchedPros
+    .map(
+      (p) => `
+      <article class="studio-card catalog-pro-match-card" data-catalog-pro-match="${escapeHtml(p.professionalId || p.id || "")}">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+          <span class="badge status-approved">✓ ${escapeHtml(p.category || "Professional")}</span>
+          <span class="badge">${escapeHtml(p.availabilityStatus || "Available")}</span>
+        </div>
+        <h3 style="margin:0;color:var(--text-primary);">${escapeHtml(p.fullName || "")}</h3>
+        <div style="font-size:0.84rem;color:var(--gold);font-weight:600;">${escapeHtml(p.city || "")}${p.state ? `, ${escapeHtml(p.state)}` : ""} • ${escapeHtml(String(p.yearsExperience || 0))} ${escapeHtml(state.lang === "hi" ? "वर्ष" : "yrs")}</div>
+        ${p.shortIntro ? `<p style="margin:0;font-size:0.86rem;color:var(--text-secondary);">${escapeHtml(p.shortIntro)}</p>` : ""}
+        ${p.skills ? `<div style="font-size:0.82rem;color:var(--text-secondary);"><strong>${escapeHtml(state.lang === "hi" ? "कौशल" : "Skills")}:</strong> ${escapeHtml(p.skills)}</div>` : ""}
+        ${p.equipmentDetails ? `<div style="font-size:0.82rem;color:var(--text-secondary);"><strong>${escapeHtml(state.lang === "hi" ? "उपकरण" : "Gear")}:</strong> ${escapeHtml(p.equipmentDetails)}</div>` : ""}
+        <button type="button" class="btn-gold" style="margin-top:auto;" data-catalog-open-pro="${escapeHtml(p.fullName || "")}">
+          ${escapeHtml(state.lang === "hi" ? "प्रोफ़ेशनल प्रोफ़ाइल देखें व बुक करें" : "View Profile & Hire Crew")}
+        </button>
+      </article>`
+    )
+    .join("");
+}
+
 function renderCatalog() {
   const effectiveServices = getEffectiveStudioServices();
   const q = state.catalogSearch.trim().toLowerCase();
+  const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
   const catCounts = countCatalogByCategory(effectiveServices, q);
   document.querySelectorAll("[data-cat-count]").forEach((badge) => {
     const key = badge.getAttribute("data-cat-count");
@@ -1251,14 +1312,57 @@ function renderCatalog() {
     }
   });
 
+  const clearBtn = document.getElementById("catalogSearchClearBtn");
+  if (clearBtn) {
+    clearBtn.classList.toggle("hidden", !q);
+  }
+
   const filtered = effectiveServices.filter((pkg) => {
     const catOk = state.catalogCategory === "all" || pkg.category === state.catalogCategory;
-    const tierNames = (pkg.tiers || []).map((tr) => `${tr.tierNameEn || ""} ${tr.tierNameHi || ""}`).join(" ");
-    const text = `${pkg.titleEn} ${pkg.titleHi} ${pkg.summaryEn} ${pkg.tagEn} ${pkg.recommendedServiceType} ${tierNames}`.toLowerCase();
-    return catOk && (!q || text.includes(q));
+    if (!catOk) return false;
+    if (!tokens.length) return true;
+    const tierText = (pkg.tiers || [])
+      .map((tr) => `${tr.tierNameEn || ""} ${tr.tierNameHi || ""} ${(tr.deliverablesEn || []).join(" ")} ${tr.priceFormatted || ""}`)
+      .join(" ");
+    const text = `${pkg.titleEn} ${pkg.titleHi} ${pkg.summaryEn} ${pkg.summaryHi || ""} ${pkg.tagEn} ${pkg.tagHi || ""} ${pkg.recommendedServiceType} ${tierText}`.toLowerCase();
+    return tokens.every((token) => text.includes(token));
   });
+
+  const matchedPros = filterCatalogMatchingProfessionals(state.publicProfessionals, q);
+  const hasActiveFilter = Boolean(q) || state.catalogCategory !== "all";
+  const resultsBar = document.getElementById("catalogResultsBar");
+  const resultsCount = document.getElementById("catalogResultsCount");
+  if (resultsBar && resultsCount) {
+    resultsBar.classList.toggle("hidden", !hasActiveFilter);
+    if (hasActiveFilter) {
+      const totalMatched = filtered.length + matchedPros.length;
+      const proSuffix = matchedPros.length
+        ? state.lang === "hi"
+          ? ` (जिनमें ${matchedPros.length} सत्यापित प्रोफ़ेशनल शामिल हैं)`
+          : ` (including ${matchedPros.length} verified professional${matchedPros.length === 1 ? "" : "s"})`
+        : "";
+      resultsCount.textContent =
+        state.lang === "hi"
+          ? `${totalMatched} परिणाम मिले${proSuffix}`
+          : `Showing ${totalMatched} result${totalMatched === 1 ? "" : "s"}${proSuffix}`;
+    }
+  }
+
   renderServiceCards("homeFeaturedServicesGrid", effectiveServices.filter((p) => p.isPopular).slice(0, 3));
-  renderServiceCards("catalogGrid", filtered);
+  if (!filtered.length && matchedPros.length) {
+    const gridEl = document.getElementById("catalogGrid");
+    if (gridEl) {
+      gridEl.innerHTML = renderCatalogMatchingProfessionalsHtml(matchedPros);
+    }
+  } else {
+    renderServiceCards("catalogGrid", filtered);
+    if (matchedPros.length) {
+      const gridEl = document.getElementById("catalogGrid");
+      if (gridEl) {
+        gridEl.insertAdjacentHTML("beforeend", renderCatalogMatchingProfessionalsHtml(matchedPros));
+      }
+    }
+  }
 }
 
 function renderGallery() {
@@ -3391,9 +3495,22 @@ function wireEvents() {
     const quickActionsTrigger = e.target.closest("#quickActionsFabBtn");
     if (quickActionsTrigger) {
       e.preventDefault();
+      if (quickActionsDragController?.wasJustDragged?.()) {
+        return;
+      }
       if (typeof toggleFloatingQuickActionsMenu === "function") {
         toggleFloatingQuickActionsMenu();
       }
+      return;
+    }
+
+    const quickActionResetTrigger = e.target.closest("#quickActionResetPosBtn");
+    if (quickActionResetTrigger) {
+      e.preventDefault();
+      if (typeof closeFloatingQuickActionsMenu === "function") {
+        closeFloatingQuickActionsMenu();
+      }
+      quickActionsDragController?.resetToDefaultPosition?.({ announce: true });
       return;
     }
 
@@ -3407,13 +3524,20 @@ function wireEvents() {
     const routeBtn = e.target.closest("[data-route]");
     if (routeBtn) {
       e.preventDefault();
+      const targetRoute = routeBtn.getAttribute("data-route");
       const isQuickJump = routeBtn.hasAttribute("data-quick-action");
+      if (isQuickJump) {
+        routeBtn.classList.remove("is-selected-flash");
+        void routeBtn.offsetWidth;
+        routeBtn.classList.add("is-selected-flash");
+        window.setTimeout(() => routeBtn.classList.remove("is-selected-flash"), 340);
+      }
       if (typeof closeFloatingQuickActionsMenu === "function") {
         closeFloatingQuickActionsMenu();
       }
-      navigateTo(routeBtn.getAttribute("data-route"));
-      if (isQuickJump) {
-        window.scrollTo?.({ top: 0, behavior: "smooth" });
+      navigateTo(targetRoute);
+      if (isQuickJump && typeof triggerQuickActionScrollHighlight === "function") {
+        triggerQuickActionScrollHighlight(targetRoute);
       }
       return;
     }
@@ -4721,9 +4845,53 @@ function wireEvents() {
     }
   });
 
+  const resetCatalogFilters = ({ focusInput = false } = {}) => {
+    state.catalogSearch = "";
+    state.catalogCategory = "all";
+    const input = document.getElementById("catalogSearchInput");
+    if (input) {
+      input.value = "";
+      if (focusInput) input.focus();
+    }
+    document.querySelectorAll("[data-cat-filter]").forEach((btn) => {
+      btn.classList.toggle("active", btn.getAttribute("data-cat-filter") === "all");
+    });
+    renderCatalog();
+  };
+
   document.getElementById("catalogSearchInput")?.addEventListener("input", (e) => {
     state.catalogSearch = e.target.value || "";
     renderCatalog();
+  });
+
+  document.getElementById("catalogSearchClearBtn")?.addEventListener("click", () => {
+    state.catalogSearch = "";
+    const input = document.getElementById("catalogSearchInput");
+    if (input) {
+      input.value = "";
+      input.focus();
+    }
+    renderCatalog();
+  });
+
+  document.getElementById("catalogResetFiltersBtn")?.addEventListener("click", () => {
+    resetCatalogFilters();
+  });
+
+  document.getElementById("catalogGrid")?.addEventListener("click", (e) => {
+    if (e.target?.closest?.("[data-catalog-clear]")) {
+      resetCatalogFilters({ focusInput: true });
+      return;
+    }
+    const openProBtn = e.target?.closest?.("[data-catalog-open-pro]");
+    if (openProBtn) {
+      const proQuery = openProBtn.getAttribute("data-catalog-open-pro") || "";
+      state.proTab = "join";
+      state.proDirSearch = proQuery;
+      const proInput = document.getElementById("proDirSearchInput");
+      if (proInput) proInput.value = proQuery;
+      setRoute("pro-network");
+    }
   });
 
   document.getElementById("publicModelsSearchInput")?.addEventListener("input", (e) => {
@@ -7791,6 +7959,10 @@ function renderProNetworkView() {
   updateChatUnreadBadgesDom();
 
   const dirHost = document.getElementById("approvedProfessionalsDirectory");
+  const dirClearBtn = document.getElementById("proDirSearchClearBtn");
+  if (dirClearBtn) {
+    dirClearBtn.classList.toggle("hidden", !String(state.proDirSearch || "").trim());
+  }
   if (dirHost) {
     dirHost.innerHTML = renderApprovedProfessionalsDirectoryHtml({
       professionals: state.publicProfessionals,
@@ -7873,6 +8045,28 @@ function wireProNetworkEvents() {
 
   document.getElementById("proDirSearchInput")?.addEventListener("input", (e) => {
     state.proDirSearch = e.target.value || "";
+    renderProNetworkView();
+  });
+
+  document.getElementById("proDirSearchClearBtn")?.addEventListener("click", () => {
+    state.proDirSearch = "";
+    const input = document.getElementById("proDirSearchInput");
+    if (input) {
+      input.value = "";
+      input.focus();
+    }
+    renderProNetworkView();
+  });
+
+  document.getElementById("approvedProfessionalsDirectory")?.addEventListener("click", (e) => {
+    const clearBtn = e.target?.closest?.("[data-pro-dir-clear]");
+    if (!clearBtn) return;
+    state.proDirSearch = "";
+    state.proDirCategory = "all";
+    const input = document.getElementById("proDirSearchInput");
+    if (input) input.value = "";
+    const catSelect = document.getElementById("proDirCategoryFilter");
+    if (catSelect) catSelect.value = "all";
     renderProNetworkView();
   });
 
@@ -12894,6 +13088,9 @@ async function connectFirebaseCloud() {
   return state.firebaseReady;
 }
 
+let quickActionsFabPulseTimer = null;
+let quickActionsDragController = null;
+
 function setFloatingQuickActionsOpen(isOpen, { returnFocus = false } = {}) {
   const container = document.getElementById("floatingQuickActionsMenu");
   const fabBtn = document.getElementById("quickActionsFabBtn");
@@ -12902,9 +13099,24 @@ function setFloatingQuickActionsOpen(isOpen, { returnFocus = false } = {}) {
   if (!container || !fabBtn || !listEl) return;
 
   const open = Boolean(isOpen);
+  const prevOpen = container.getAttribute("data-quick-actions-open") === "true";
   container.setAttribute("data-quick-actions-open", open ? "true" : "false");
   container.classList.toggle("is-open", open);
   fabBtn.setAttribute("aria-expanded", open ? "true" : "false");
+
+  if (prevOpen !== open) {
+    fabBtn.setAttribute("data-toggle-direction", open ? "open" : "close");
+    fabBtn.classList.remove("is-toggling-pulse");
+    void fabBtn.offsetWidth;
+    fabBtn.classList.add("is-toggling-pulse");
+    if (quickActionsFabPulseTimer) {
+      window.clearTimeout(quickActionsFabPulseTimer);
+    }
+    quickActionsFabPulseTimer = window.setTimeout(() => {
+      fabBtn.classList.remove("is-toggling-pulse");
+      quickActionsFabPulseTimer = null;
+    }, 480);
+  }
   fabBtn.setAttribute(
     "aria-label",
     open
@@ -12917,7 +13129,8 @@ function setFloatingQuickActionsOpen(isOpen, { returnFocus = false } = {}) {
   );
   listEl.setAttribute("aria-hidden", open ? "false" : "true");
   listEl.querySelectorAll(".quick-action-pill").forEach((item) => {
-    item.setAttribute("tabindex", open ? "0" : "-1");
+    const isHiddenItem = item.hidden || item.classList.contains("hidden");
+    item.setAttribute("tabindex", open && !isHiddenItem ? "0" : "-1");
   });
   if (backdrop) {
     backdrop.classList.toggle("hidden", !open);
@@ -12934,6 +13147,61 @@ function toggleFloatingQuickActionsMenu() {
   setFloatingQuickActionsOpen(!currentlyOpen);
 }
 
+let quickActionHighlightTimer = null;
+
+function triggerQuickActionScrollHighlight(route) {
+  const cleanRoute = String(route || "").trim().toLowerCase();
+  if (!cleanRoute) return;
+
+  const prefersReducedMotion = Boolean(
+    window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
+  const scrollBehavior = prefersReducedMotion ? "auto" : "smooth";
+
+  const applyHighlight = () => {
+    const sectionEl = document.getElementById(`view-${cleanRoute}`);
+    if (!sectionEl || sectionEl.hidden || sectionEl.classList.contains("hidden")) {
+      window.scrollTo?.({ top: 0, behavior: scrollBehavior });
+      return;
+    }
+
+    const highlightTarget =
+      sectionEl.querySelector(".section-head, .hero-card, .studio-card") || sectionEl;
+
+    if (typeof sectionEl.scrollIntoView === "function") {
+      sectionEl.scrollIntoView({ behavior: scrollBehavior, block: "start" });
+    } else {
+      window.scrollTo?.({ top: 0, behavior: scrollBehavior });
+    }
+
+    document.querySelectorAll(".quick-jump-scroll-highlight").forEach((el) => {
+      el.classList.remove("quick-jump-scroll-highlight");
+      el.removeAttribute("data-quick-jump-highlighted");
+    });
+
+    if (quickActionHighlightTimer) {
+      window.clearTimeout(quickActionHighlightTimer);
+      quickActionHighlightTimer = null;
+    }
+
+    void highlightTarget.offsetWidth;
+    highlightTarget.classList.add("quick-jump-scroll-highlight");
+    highlightTarget.setAttribute("data-quick-jump-highlighted", "true");
+
+    quickActionHighlightTimer = window.setTimeout(() => {
+      highlightTarget.classList.remove("quick-jump-scroll-highlight");
+      highlightTarget.removeAttribute("data-quick-jump-highlighted");
+      quickActionHighlightTimer = null;
+    }, 1350);
+  };
+
+  if (typeof window.requestAnimationFrame === "function") {
+    window.requestAnimationFrame(applyHighlight);
+  } else {
+    applyHighlight();
+  }
+}
+
 function closeFloatingQuickActionsMenu({ returnFocus = false } = {}) {
   const container = document.getElementById("floatingQuickActionsMenu");
   if (!container || container.getAttribute("data-quick-actions-open") !== "true") return;
@@ -12947,6 +13215,16 @@ async function bootstrap() {
   syncAdminUiVisibility(document, { isAdmin: false });
   setupPwaInstall();
   wireEvents();
+  quickActionsDragController = initDraggableQuickActions({
+    onDragStart: () => {
+      if (typeof closeFloatingQuickActionsMenu === "function") {
+        closeFloatingQuickActionsMenu();
+      }
+    },
+    onPositionReset: () => {
+      showToast(t("quickActionsPosResetToast"));
+    }
+  });
 
   const initialAuthRoute = extractAuthRouteFromUrl({
     pathname: window.location.pathname,

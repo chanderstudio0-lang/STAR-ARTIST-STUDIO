@@ -55,7 +55,7 @@ test("1. Home Page, Navigation, Notifications & Service Worker precache integrit
   assert.ok(stylesCss.includes("@media (min-width: 900px)") && stylesCss.includes("@media (max-width: 640px)"), "Mobile & PC media queries must exist");
 
   // Service worker must precache EVERY JS file in web/js/ and web/js/modules/ and be bumped to v105+
-  assert.match(swJs, /const CACHE_VERSION = "star-artist-pwa-v10[5-9]"/, "sw.js CACHE_VERSION must be v105+");
+  assert.match(swJs, /const CACHE_VERSION = "star-artist-pwa-v(10[5-9]|1[1-9]\d|[2-9]\d{2,})"/, "sw.js CACHE_VERSION must be v105+");
   const allJsUrls = collectJsFiles(path.join(WEB_DIR, "js"));
   for (const jsUrl of allJsUrls) {
     assert.ok(swJs.includes(`"${jsUrl}"`), `sw.js APP_SHELL_URLS must include ${jsUrl}`);
@@ -495,5 +495,516 @@ test("14. Floating quick actions menu enables instant jumps between Booking, Por
   assert.ok(stylesCssText.includes("body.auth-gate-active .floating-quick-actions"), "Floating quick actions menu must remain hidden on the auth gate");
   assert.ok(stylesCssText.includes(".floating-quick-actions.is-open .quick-actions-list") && stylesCssText.includes('[data-theme="light"] .quick-action-pill'), "styles.css must style dark, light, and expanded states");
 });
+
+test("15. Professional directory search bar filters profiles across name, city, skills, gear, and multi-token queries with clear button", async () => {
+  const proMod = await import("../js/pro-network.js");
+  const stylesCssText = fs.readFileSync(path.join(WEB_DIR, "styles.css"), "utf8");
+  const samplePros = [
+    {
+      id: "pro_1",
+      fullName: "Aarav Verma",
+      category: "Photographer",
+      city: "Sirsa",
+      state: "Haryana",
+      skills: "Candid Wedding, Portrait",
+      equipmentDetails: "Sony A7 IV, 85mm f/1.4",
+      workingLocations: "Sirsa, Hisar",
+      shortIntro: "Luxury bridal storyteller",
+      availabilityStatus: "Available",
+      yearsExperience: 6
+    },
+    {
+      id: "pro_2",
+      fullName: "Kabir Gill",
+      category: "Drone Operator",
+      city: "Chandigarh",
+      state: "Punjab",
+      skills: "Aerial 4K, FPV",
+      equipmentDetails: "DJI Mavic 3 Pro Cine",
+      workingLocations: "Chandigarh, Mohali",
+      shortIntro: "Licensed DGCA drone pilot",
+      availabilityStatus: "Limited Availability",
+      yearsExperience: 4
+    }
+  ];
+
+  const byGear = proMod.renderApprovedProfessionalsDirectoryHtml({
+    professionals: samplePros,
+    searchQuery: "mavic"
+  });
+  assert.ok(byGear.includes("Kabir Gill") && !byGear.includes("Aarav Verma"), "Search must match equipmentDetails (gear)");
+  assert.ok(byGear.includes("Showing <strong>1</strong> of <strong>2</strong> profiles"), "Filtered directory must show live result count");
+  assert.ok(byGear.includes('data-pro-dir-clear="true"'), "Filtered directory must render reset button");
+
+  const multiToken = proMod.renderApprovedProfessionalsDirectoryHtml({
+    professionals: samplePros,
+    searchQuery: "sirsa sony"
+  });
+  assert.ok(multiToken.includes("Aarav Verma") && !multiToken.includes("Kabir Gill"), "Multi-token search must match across city and gear");
+
+  const emptyWithClear = proMod.renderApprovedProfessionalsDirectoryHtml({
+    professionals: samplePros,
+    searchQuery: "nonexistent_term_xyz"
+  });
+  assert.ok(emptyWithClear.includes('data-pro-dir-clear="true"'), "Empty search result must provide one-tap clear search & filters button");
+
+  assert.ok(indexHtml.includes('id="proDirSearchInput"') && indexHtml.includes('id="proDirSearchClearBtn"'), "index.html must include search input and clear button");
+  assert.ok(appJs.includes('getElementById("proDirSearchClearBtn")') && appJs.includes('data-pro-dir-clear'), "app.js must wire clear button and directory reset handler");
+  assert.ok(stylesCssText.includes(".pro-dir-search-wrap") && stylesCssText.includes(".pro-dir-results-meta"), "styles.css must style the search bar wrapper and result counter");
+});
+
+test("16. #catalogGrid includes real-time search bar with clear button, live result counter, multi-token filtering, and professional profile matching", async () => {
+  const shareMod = await import("../js/gallery-share.js");
+  const dataMod = await import("../js/data.js");
+  const stylesCssText = fs.readFileSync(path.join(WEB_DIR, "styles.css"), "utf8");
+
+  assert.ok(indexHtml.includes('class="catalog-search-bar"') && indexHtml.includes('id="catalogSearchInput"') && indexHtml.includes('id="catalogSearchClearBtn"'), "index.html must wrap #catalogSearchInput with icon and clear button");
+  assert.ok(indexHtml.includes('id="catalogResultsBar"') && indexHtml.includes('id="catalogResetFiltersBtn"'), "index.html must render live results bar directly above #catalogGrid");
+  assert.ok(appJs.includes("function filterCatalogMatchingProfessionals") && appJs.includes("function renderCatalogMatchingProfessionalsHtml"), "app.js must filter and surface matching verified professional profiles inside #catalogGrid");
+  assert.ok(appJs.includes('getElementById("catalogSearchClearBtn")') && appJs.includes('getElementById("catalogResetFiltersBtn")') && appJs.includes('data-catalog-open-pro'), "app.js must wire real-time clear, reset, and professional profile jump handlers");
+  assert.ok(stylesCssText.includes(".catalog-search-bar") && stylesCssText.includes(".catalog-results-meta") && stylesCssText.includes(".catalog-pro-match-card"), "styles.css must style the catalog search bar, results meta bar, and professional match cards");
+
+  const multiCounts = shareMod.countCatalogByCategory(dataMod.STUDIO_SERVICES, "wedding 4k");
+  assert.ok(multiCounts.all >= 1, "Multi-token catalog search must match packages across title, summary, and tiers");
+});
+
+test("17. #catalogGrid profile cards include smooth hover zoom, shadow lift, light-theme shadow, and reduced-motion support", () => {
+  const stylesCssText = fs.readFileSync(path.join(WEB_DIR, "styles.css"), "utf8");
+  assert.ok(
+    stylesCssText.includes("#catalogGrid > .studio-card:not(.catalog-empty-card):hover") &&
+      stylesCssText.includes("transform: translateY(-8px) scale(1.028);") &&
+      stylesCssText.includes("transform: scale(1.08);"),
+    "styles.css must apply smooth hover lift/zoom and cover image zoom to #catalogGrid cards"
+  );
+  assert.ok(
+    stylesCssText.includes('[data-theme="light"] #catalogGrid > .studio-card:not(.catalog-empty-card):hover'),
+    "styles.css must provide light-theme shadow lift styling for #catalogGrid cards"
+  );
+  assert.ok(
+    stylesCssText.includes("@media (prefers-reduced-motion: reduce)"),
+    "styles.css must respect prefers-reduced-motion for #catalogGrid card animations"
+  );
+});
+
+test("18. .floating-quick-actions menu includes staggered spring entrance, scale-up animations, FAB pop, and reduced-motion rules", () => {
+  const stylesCssText = fs.readFileSync(path.join(WEB_DIR, "styles.css"), "utf8");
+  assert.ok(
+    stylesCssText.includes("@keyframes quickActionPillSpringIn") &&
+      stylesCssText.includes("@keyframes quickActionsFabSpringPop") &&
+      stylesCssText.includes("@keyframes quickActionsIconSpinIn"),
+    "styles.css must define spring entrance and FAB pop keyframes for .floating-quick-actions"
+  );
+  assert.ok(
+    stylesCssText.includes("cubic-bezier(0.34, 1.56, 0.64, 1)") &&
+      stylesCssText.includes(".floating-quick-actions.is-open .quick-action-pill:nth-last-child(4)"),
+    "styles.css must apply spring easing and bottom-to-top staggered delays across all 4 quick action pills"
+  );
+});
+
+test("19. .floating-quick-actions pulses menu icon and badge when unread notifications arrive and clears when read", async () => {
+  const indexHtml = fs.readFileSync(path.join(WEB_DIR, "index.html"), "utf8");
+  const stylesCssText = fs.readFileSync(path.join(WEB_DIR, "styles.css"), "utf8");
+  const { syncHeaderNotificationBadge } = await import(
+    pathToFileURL(path.join(WEB_DIR, "js/notifications.js")).href
+  );
+
+  assert.ok(
+    indexHtml.includes('id="quickActionsUnreadDot"') &&
+      indexHtml.includes('class="quick-actions-unread-dot hidden"'),
+    "index.html must include #quickActionsUnreadDot inside #quickActionsFabBtn"
+  );
+  assert.ok(
+    stylesCssText.includes("@keyframes quickActionsUnreadHaloPulse") &&
+      stylesCssText.includes("@keyframes quickActionsIconUnreadPulse") &&
+      stylesCssText.includes("@keyframes quickActionsUnreadDotPulse") &&
+      stylesCssText.includes(".floating-quick-actions.has-unread-notifications:not(.is-open) .quick-actions-fab-icon.is-open-icon") &&
+      stylesCssText.includes('[data-theme="light"] .floating-quick-actions.has-unread-notifications:not(.is-open) .quick-actions-fab::after'),
+    "styles.css must define unread halo/icon/dot pulse keyframes, active unread rules, and light theme overrides"
+  );
+
+  const makeMockEl = () => {
+    const classes = new Set();
+    const attrs = new Map();
+    return {
+      textContent: "",
+      hidden: false,
+      classList: {
+        toggle(cls, force) {
+          if (force) classes.add(cls);
+          else classes.delete(cls);
+        },
+        contains(cls) {
+          return classes.has(cls);
+        }
+      },
+      setAttribute(k, v) {
+        attrs.set(k, String(v));
+      },
+      getAttribute(k) {
+        return attrs.get(k) ?? null;
+      },
+      removeAttribute(k) {
+        attrs.delete(k);
+      }
+    };
+  };
+
+  const els = {
+    headerNotificationsBtn: makeMockEl(),
+    headerNotificationsBadge: makeMockEl(),
+    floatingQuickActionsMenu: makeMockEl(),
+    quickActionsFabBtn: makeMockEl(),
+    quickActionsUnreadDot: makeMockEl()
+  };
+  const mockDoc = { getElementById: (id) => els[id] || null };
+
+  // Unread notifications arrive
+  syncHeaderNotificationBadge(mockDoc, {
+    notifications: [
+      { id: "n1", isRead: false },
+      { id: "n2", isRead: false },
+      { id: "n3", isRead: true }
+    ],
+    isAuthenticated: true,
+    activeRoute: "home"
+  });
+  assert.equal(els.floatingQuickActionsMenu.classList.contains("has-unread-notifications"), true);
+  assert.equal(els.floatingQuickActionsMenu.getAttribute("data-unread-count"), "2");
+  assert.equal(els.floatingQuickActionsMenu.getAttribute("data-unread-arrived"), "true");
+  assert.equal(els.quickActionsFabBtn.classList.contains("has-unread-notifications"), true);
+  assert.equal(els.quickActionsUnreadDot.classList.contains("hidden"), false);
+  assert.equal(els.quickActionsUnreadDot.textContent, "2");
+
+  // All notifications marked read
+  syncHeaderNotificationBadge(mockDoc, {
+    notifications: [
+      { id: "n1", isRead: true },
+      { id: "n2", isRead: true }
+    ],
+    isAuthenticated: true,
+    activeRoute: "notifications"
+  });
+  assert.equal(els.floatingQuickActionsMenu.classList.contains("has-unread-notifications"), false);
+  assert.equal(els.floatingQuickActionsMenu.getAttribute("data-unread-count"), "0");
+  assert.equal(els.floatingQuickActionsMenu.getAttribute("data-unread-arrived"), null);
+  assert.equal(els.quickActionsFabBtn.classList.contains("has-unread-notifications"), false);
+  assert.equal(els.quickActionsUnreadDot.classList.contains("hidden"), true);
+  assert.equal(els.quickActionsUnreadDot.textContent, "");
+});
+
+test("20. .floating-quick-actions items trigger click highlight flash and smooth scroll-to-highlight on target destination", () => {
+  const appJsText = fs.readFileSync(path.join(WEB_DIR, "js/app.js"), "utf8");
+  const stylesCssText = fs.readFileSync(path.join(WEB_DIR, "styles.css"), "utf8");
+
+  assert.ok(
+    appJsText.includes("function triggerQuickActionScrollHighlight(route)") &&
+      appJsText.includes('routeBtn.classList.add("is-selected-flash")') &&
+      appJsText.includes("sectionEl.scrollIntoView({ behavior: scrollBehavior, block: \"start\" })") &&
+      appJsText.includes('highlightTarget.classList.add("quick-jump-scroll-highlight")'),
+    "app.js must flash clicked quick-action pill, smoothly scroll to destination view, and apply .quick-jump-scroll-highlight"
+  );
+  assert.ok(
+    stylesCssText.includes("@keyframes quickActionPillSelectFlash") &&
+      stylesCssText.includes(".quick-action-pill.is-selected-flash") &&
+      stylesCssText.includes("@keyframes quickJumpSectionHighlight") &&
+      stylesCssText.includes(".quick-jump-scroll-highlight") &&
+      stylesCssText.includes('[data-theme="light"] .quick-jump-scroll-highlight'),
+    "styles.css must define click flash, scroll-to-highlight keyframes, light theme overrides, and reduced-motion rules"
+  );
+});
+
+test("21. .floating-quick-actions FAB performs smooth icon cross-rotation and bidirectional toggle scale pulse", () => {
+  const indexHtml = fs.readFileSync(path.join(WEB_DIR, "index.html"), "utf8");
+  const appJsText = fs.readFileSync(path.join(WEB_DIR, "js/app.js"), "utf8");
+  const stylesCssText = fs.readFileSync(path.join(WEB_DIR, "styles.css"), "utf8");
+
+  assert.ok(
+    indexHtml.includes('class="quick-actions-fab-icon-stack"'),
+    "index.html must wrap FAB open/close icons in .quick-actions-fab-icon-stack for smooth cross-rotation"
+  );
+  assert.ok(
+    appJsText.includes('fabBtn.classList.add("is-toggling-pulse")') &&
+      appJsText.includes('fabBtn.classList.remove("is-toggling-pulse")'),
+    "app.js must trigger .is-toggling-pulse on #quickActionsFabBtn whenever toggled open or closed"
+  );
+  assert.ok(
+    stylesCssText.includes("@keyframes quickActionsFabTogglePulse") &&
+      stylesCssText.includes("@keyframes quickActionsFabToggleRing") &&
+      stylesCssText.includes(".quick-actions-fab.is-toggling-pulse") &&
+      stylesCssText.includes(".quick-actions-fab.is-toggling-pulse::after") &&
+      stylesCssText.includes(".floating-quick-actions.is-open .quick-actions-fab-icon-stack") &&
+      !stylesCssText.includes(".floating-quick-actions.is-open .quick-actions-fab:not(.is-toggling-pulse)") &&
+      stylesCssText.includes("transform: rotate(135deg) scale(0.5);") &&
+      stylesCssText.includes("transform: rotate(-135deg) scale(0.5);"),
+    "styles.css must define bidirectional toggle scale pulse, synchronized halo ring, smooth icon-stack rotation without double-bounce conflicts, and 135deg icon cross-rotation transitions"
+  );
+});
+
+test("22. .floating-quick-actions menu items include staggered slide-in animation and hover scale effect", () => {
+  const stylesCssText = fs.readFileSync(path.join(WEB_DIR, "styles.css"), "utf8");
+
+  assert.ok(
+    stylesCssText.includes("@keyframes quickActionPillSlideIn") &&
+      stylesCssText.includes("animation: quickActionPillSlideIn 0.44s cubic-bezier(0.34, 1.56, 0.64, 1) backwards;") &&
+      stylesCssText.includes("animation-delay: 0.03s;") &&
+      stylesCssText.includes("animation-delay: 0.21s;"),
+    "styles.css must define staggered bottom-to-top slide-in keyframes and delays for quick action pills"
+  );
+  assert.ok(
+    stylesCssText.includes("transform: translate3d(-6px, -1px, 0) scale(1.055);") &&
+      stylesCssText.includes(".quick-action-pill:hover .quick-action-icon") &&
+      stylesCssText.includes("transform: scale(1.12);"),
+    "styles.css must apply smooth hover scale effects to quick action menu items and their icons"
+  );
+});
+
+test("23. Movable Lightning (⚡) floating button supports touch/mouse drag, localStorage save, safe mobile bottom-nav clearance, orientation re-clamp, and reset-to-default", async () => {
+  const indexHtml = fs.readFileSync(path.join(WEB_DIR, "index.html"), "utf8");
+  const stylesCssText = fs.readFileSync(path.join(WEB_DIR, "styles.css"), "utf8");
+  const i18nText = fs.readFileSync(path.join(WEB_DIR, "js/i18n.js"), "utf8");
+  const dragMod = await import(
+    pathToFileURL(path.join(WEB_DIR, "js/quick-actions-drag.js")).href
+  );
+
+  // 1. Markup, i18n, and CSS safeguards
+  assert.ok(
+    indexHtml.includes('id="quickActionResetPosBtn"') &&
+      indexHtml.includes('data-quick-action-reset="true"'),
+    "index.html must include #quickActionResetPosBtn inside #quickActionsList"
+  );
+  assert.ok(
+    i18nText.includes("quickActionsResetPosLabel:") &&
+      i18nText.includes("quickActionsPosResetToast:"),
+    "i18n.js must include EN/HI labels for Reset Position"
+  );
+  assert.ok(
+    stylesCssText.includes("touch-action: none;") &&
+      stylesCssText.includes(".quick-actions-fab.is-dragging") &&
+      stylesCssText.includes(".floating-quick-actions.align-left .quick-actions-list") &&
+      stylesCssText.includes(".floating-quick-actions.expand-down .quick-actions-list") &&
+      stylesCssText.includes("bottom: calc(214px + env(safe-area-inset-bottom, 0px));"),
+    "styles.css must include touch-safe drag styles, edge-aware menu flips, and mobile bottom-nav clearance"
+  );
+
+  // 2. Mobile 3-row bottom-nav clearance (Models 18+, Book Shoot, EN/HI, Studio Light, Admin never covered)
+  const mobileMetrics = {
+    viewportWidth: 390,
+    viewportHeight: 844,
+    fabWidth: 52,
+    fabHeight: 52,
+    bottomNavHeight: 204,
+    topHeaderHeight: 72
+  };
+  const mobileDefault = dragMod.computeDefaultQuickActionsPosition(mobileMetrics);
+  const bottomNavTop = mobileMetrics.viewportHeight - mobileMetrics.bottomNavHeight;
+  assert.ok(
+    mobileDefault.top + mobileMetrics.fabHeight <= bottomNavTop - 10,
+    `Default mobile ⚡ button bottom (${mobileDefault.top + mobileMetrics.fabHeight}) must stay cleanly above bottom-nav top (${bottomNavTop})`
+  );
+
+  // 3. Clamping keeps button strictly inside screen bounds even for extreme out-of-bounds drag coordinates
+  const clampedOffTopLeft = dragMod.clampQuickActionsPosition({ left: -250, top: -150 }, mobileMetrics);
+  assert.ok(clampedOffTopLeft.left >= dragMod.QUICK_ACTIONS_EDGE_MARGIN_PX);
+  assert.ok(clampedOffTopLeft.top >= mobileMetrics.topHeaderHeight);
+
+  const clampedOffBottomRight = dragMod.clampQuickActionsPosition({ left: 9999, top: 9999 }, mobileMetrics);
+  assert.ok(clampedOffBottomRight.left + mobileMetrics.fabWidth <= mobileMetrics.viewportWidth - dragMod.QUICK_ACTIONS_EDGE_MARGIN_PX);
+  assert.ok(clampedOffBottomRight.top + mobileMetrics.fabHeight <= bottomNavTop - 10);
+
+  // 4. Smart menu edge-flipping
+  const topLeftPlacement = dragMod.resolveQuickActionsMenuPlacement({
+    left: 16,
+    top: 90,
+    fabWidth: 52,
+    fabHeight: 52,
+    viewportWidth: 390,
+    viewportHeight: 844
+  });
+  assert.equal(topLeftPlacement.alignLeft, true);
+  assert.equal(topLeftPlacement.expandDown, true);
+
+  // 5. Device-local localStorage save/restore + orientation change re-clamping + Reset Position
+  const memStore = new Map();
+  const mockStorage = {
+    getItem: (k) => (memStore.has(k) ? memStore.get(k) : null),
+    setItem: (k, v) => memStore.set(k, String(v)),
+    removeItem: (k) => memStore.delete(k)
+  };
+  const saved = dragMod.saveQuickActionsPosition(mockStorage, { left: 24, top: 120 }, mobileMetrics);
+  assert.ok(saved && saved.left === 24 && saved.top === 120);
+  const loaded = dragMod.loadSavedQuickActionsPosition(mockStorage);
+  assert.equal(loaded.left, 24);
+
+  // Simulate rotating phone to landscape (844x390)
+  const landscapeMetrics = {
+    viewportWidth: 844,
+    viewportHeight: 390,
+    fabWidth: 52,
+    fabHeight: 52,
+    bottomNavHeight: 110,
+    topHeaderHeight: 60
+  };
+  const rotatedPos = dragMod.resolveSavedQuickActionsPosition(loaded, landscapeMetrics);
+  assert.ok(rotatedPos.left >= dragMod.QUICK_ACTIONS_EDGE_MARGIN_PX && rotatedPos.left <= landscapeMetrics.viewportWidth - 52);
+  assert.ok(rotatedPos.top >= dragMod.QUICK_ACTIONS_EDGE_MARGIN_PX && rotatedPos.top <= landscapeMetrics.viewportHeight - 52);
+
+  // Full DOM drag + reset integration test
+  const makeDomEl = () => {
+    const classes = new Set();
+    const attrs = new Map();
+    const listeners = new Map();
+    const style = { left: "", top: "", right: "", bottom: "" };
+    return {
+      style,
+      hidden: false,
+      classList: {
+        add: (c) => classes.add(c),
+        remove: (c) => classes.delete(c),
+        toggle: (c, force) => (force ? classes.add(c) : classes.delete(c)),
+        contains: (c) => classes.has(c)
+      },
+      setAttribute: (k, v) => attrs.set(k, String(v)),
+      getAttribute: (k) => attrs.get(k) ?? null,
+      addEventListener: (ev, fn) => {
+        const list = listeners.get(ev) || [];
+        list.push(fn);
+        listeners.set(ev, list);
+      },
+      dispatch: (ev, payload = {}) => {
+        for (const fn of listeners.get(ev) || []) {
+          fn({ preventDefault() {}, stopImmediatePropagation() {}, ...payload });
+        }
+      },
+      getBoundingClientRect: () => ({
+        left: parseFloat(style.left) || 324,
+        top: parseFloat(style.top) || 570,
+        width: 52,
+        height: 52
+      })
+    };
+  };
+
+  const containerEl = makeDomEl();
+  const fabEl = makeDomEl();
+  const resetEl = makeDomEl();
+  resetEl.classList.add("hidden");
+  resetEl.hidden = true;
+
+  const bottomNavEl = { getBoundingClientRect: () => ({ height: 204, width: 390, bottom: 844 }) };
+  const topHeaderEl = { getBoundingClientRect: () => ({ height: 72, width: 390, bottom: 72 }) };
+
+  const winListeners = new Map();
+  const mockWin = {
+    innerWidth: 390,
+    innerHeight: 844,
+    PointerEvent: function MockPointerEvent() {},
+    getComputedStyle: () => ({ display: "grid", visibility: "visible" }),
+    addEventListener: (ev, fn) => winListeners.set(ev, fn),
+    setTimeout: (fn) => fn(),
+    requestAnimationFrame: (fn) => fn()
+  };
+  const mockDoc = {
+    getElementById: (id) =>
+      id === "floatingQuickActionsMenu"
+        ? containerEl
+        : id === "quickActionsFabBtn"
+        ? fabEl
+        : id === "quickActionResetPosBtn"
+        ? resetEl
+        : null,
+    querySelector: (sel) => (sel === ".bottom-nav" ? bottomNavEl : sel === ".topbar" ? topHeaderEl : null)
+  };
+
+  const freshStore = new Map();
+  const deviceStorage = {
+    getItem: (k) => (freshStore.has(k) ? freshStore.get(k) : null),
+    setItem: (k, v) => freshStore.set(k, String(v)),
+    removeItem: (k) => freshStore.delete(k)
+  };
+  let dragStartedCount = 0;
+  let resetNotifiedCount = 0;
+
+  const ctrl = dragMod.initDraggableQuickActions({
+    win: mockWin,
+    doc: mockDoc,
+    storage: deviceStorage,
+    onDragStart: () => { dragStartedCount += 1; },
+    onPositionReset: () => { resetNotifiedCount += 1; }
+  });
+
+  // Initially at safe default above bottom-nav, reset hidden
+  assert.equal(ctrl.hasCustomPosition(), false);
+  assert.equal(resetEl.hidden, true);
+  assert.ok(parseFloat(containerEl.style.top) + 52 <= 844 - 204 - 10);
+
+  // Drag finger from bottom-right up to top-left
+  fabEl.dispatch("pointerdown", { clientX: 340, clientY: 590, pointerId: 1, button: 0 });
+  fabEl.dispatch("pointermove", { clientX: 50, clientY: 160, pointerId: 1 });
+  fabEl.dispatch("pointerup", { clientX: 50, clientY: 160, pointerId: 1 });
+
+  assert.equal(dragStartedCount, 1);
+  assert.equal(ctrl.hasCustomPosition(), true);
+  assert.equal(resetEl.hidden, false);
+  assert.equal(containerEl.classList.contains("align-left"), true);
+  assert.equal(containerEl.classList.contains("expand-down"), true);
+  assert.ok(deviceStorage.getItem(dragMod.QUICK_ACTIONS_STORAGE_KEY), "Position must be persisted in device localStorage");
+
+  // Reset Position restores safe default & clears localStorage
+  ctrl.resetToDefaultPosition({ announce: true });
+  assert.equal(resetNotifiedCount, 1);
+  assert.equal(ctrl.hasCustomPosition(), false);
+  assert.equal(resetEl.hidden, true);
+  assert.equal(deviceStorage.getItem(dragMod.QUICK_ACTIONS_STORAGE_KEY), null);
+});
+
+test("24. Admin Dashboard removes SECURITY-RULE ENFORCED CONSOLE and Authorized Admin Console headings and extra top space while preserving all stats and controls", () => {
+  const indexHtml = fs.readFileSync(path.join(WEB_DIR, "index.html"), "utf8");
+  const stylesCssText = fs.readFileSync(path.join(WEB_DIR, "styles.css"), "utf8");
+
+  assert.equal(
+    indexHtml.includes("SECURITY-RULE ENFORCED CONSOLE"),
+    false,
+    "index.html must not contain SECURITY-RULE ENFORCED CONSOLE eyebrow"
+  );
+  assert.equal(
+    indexHtml.includes("Authorized Admin Console"),
+    false,
+    "index.html must not contain Authorized Admin Console heading"
+  );
+  assert.equal(
+    indexHtml.includes('data-i18n="adminHeading"'),
+    false,
+    "index.html must not render adminHeading element inside #view-admin"
+  );
+
+  // Verify all Admin Dashboard statistics and core panels remain intact
+  for (const requiredId of [
+    "view-admin",
+    "adminLockedPanel",
+    "adminConsoleContent",
+    "adminStatsGrid",
+    "adminBookingTrackerCard",
+    "adminModelGrowthCard",
+    "adminPaymentTrendsCard",
+    "adminMonthlyAnalyticsCard",
+    "adminTabBody"
+  ]) {
+    assert.ok(
+      indexHtml.includes(`id="${requiredId}"`),
+      `Admin Dashboard must preserve #${requiredId}`
+    );
+  }
+
+  assert.ok(
+    stylesCssText.includes("#view-admin {\n  padding-top: 8px;\n}") &&
+      stylesCssText.includes("#view-admin #adminStatsGrid {\n  margin-top: 0;\n}"),
+    "styles.css must remove extra top spacing above #adminStatsGrid"
+  );
+});
+
+
+
+
+
 
 

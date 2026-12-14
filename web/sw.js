@@ -1,4 +1,4 @@
-const CACHE_VERSION = "star-artist-pwa-v105";
+const CACHE_VERSION = "star-artist-pwa-v117";
 const SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const MEDIA_CACHE = `${CACHE_VERSION}-media`;
 
@@ -62,6 +62,7 @@ const APP_SHELL_URLS = [
   "/js/private-chat.js",
   "/js/pro-network.js",
   "/js/qr-pay-scanner.js",
+  "/js/quick-actions-drag.js",
   "/js/testimonials.js",
   "/js/tier-info.js",
   "/js/wedding-packages.js",
