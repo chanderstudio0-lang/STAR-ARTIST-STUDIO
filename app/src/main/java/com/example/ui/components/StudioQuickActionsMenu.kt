@@ -167,7 +167,7 @@ fun StudioQuickActionsMenu(
     }
 
     val iconStackRotation by animateFloatAsState(
-        targetValue = if (isExpanded) 90f else 0f,
+        targetValue = if (isExpanded) 180f else 0f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessMediumLow
@@ -241,12 +241,12 @@ fun StudioQuickActionsMenu(
         fabToggleScale.animateTo(
             targetValue = 1f,
             animationSpec = keyframes {
-                durationMillis = 440
+                durationMillis = 460
                 1f at 0 using FastOutSlowInEasing
-                0.87f at 110 using FastOutSlowInEasing
-                1.14f at 255 using FastOutSlowInEasing
-                0.97f at 360 using FastOutSlowInEasing
-                1f at 440 using FastOutSlowInEasing
+                0.84f at 115 using FastOutSlowInEasing
+                1.16f at 270 using FastOutSlowInEasing
+                0.97f at 375 using FastOutSlowInEasing
+                1f at 460 using FastOutSlowInEasing
             }
         )
     }
@@ -279,6 +279,31 @@ fun StudioQuickActionsMenu(
             repeatMode = RepeatMode.Reverse
         ),
         label = "quickActionsIconPulse"
+    )
+    val fabInteractionSource = remember { MutableInteractionSource() }
+    val isFabHovered by fabInteractionSource.collectIsHoveredAsState()
+    val hoverPulseScale by pulseTransition.animateFloat(
+        initialValue = 1.035f,
+        targetValue = 1.085f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 925, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "quickActionsFabHoverPulse"
+    )
+    val hoverFloatOffset by pulseTransition.animateFloat(
+        initialValue = -4f,
+        targetValue = -11f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 925, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "quickActionsFabHoverFloat"
+    )
+    val hoverGlowAlpha by animateFloatAsState(
+        targetValue = if (isFabHovered) 0.72f else 0f,
+        animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
+        label = "quickActionsFabHoverGlowAlpha"
     )
 
     Box(modifier = modifier.fillMaxSize()) {
@@ -380,21 +405,59 @@ fun StudioQuickActionsMenu(
                     )
                 }
 
+                if (hoverGlowAlpha > 0.01f) {
+                    Box(
+                        modifier = Modifier
+                            .size(72.dp)
+                            .graphicsLayer {
+                                val glowScale = if (isFabHovered) hoverPulseScale * 1.06f else 0.94f
+                                scaleX = glowScale
+                                scaleY = glowScale
+                                translationY = if (isFabHovered) hoverFloatOffset else 0f
+                                alpha = hoverGlowAlpha
+                            }
+                            .clip(CircleShape)
+                            .background(
+                                Brush.radialGradient(
+                                    colors = if (isStudioLight) {
+                                        listOf(
+                                            GoldDark.copy(alpha = 0.42f),
+                                            GoldPrimary.copy(alpha = 0.16f),
+                                            Color.Transparent
+                                        )
+                                    } else {
+                                        listOf(
+                                            GoldLight.copy(alpha = 0.52f),
+                                            GoldPrimary.copy(alpha = 0.22f),
+                                            Color.Transparent
+                                        )
+                                    }
+                                )
+                            )
+                            .testTag("quick_actions_hover_glow")
+                    )
+                }
+
                 FloatingActionButton(
                     onClick = { isExpanded = !isExpanded },
+                    interactionSource = fabInteractionSource,
                     shape = CircleShape,
                     containerColor = fabContainerColor,
                     contentColor = fabContentColor,
                     elevation = FloatingActionButtonDefaults.elevation(
-                        defaultElevation = 8.dp,
-                        pressedElevation = 12.dp
+                        defaultElevation = if (isFabHovered) 14.dp else 8.dp,
+                        pressedElevation = 12.dp,
+                        hoveredElevation = 16.dp
                     ),
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
                         .size(54.dp)
+                        .hoverable(interactionSource = fabInteractionSource)
                         .graphicsLayer {
-                            scaleX = fabToggleScale.value
-                            scaleY = fabToggleScale.value
+                            val combinedScale = fabToggleScale.value * if (isFabHovered) hoverPulseScale else 1f
+                            scaleX = combinedScale
+                            scaleY = combinedScale
+                            translationY = if (isFabHovered) hoverFloatOffset else 0f
                         }
                         .border(
                             BorderStroke(

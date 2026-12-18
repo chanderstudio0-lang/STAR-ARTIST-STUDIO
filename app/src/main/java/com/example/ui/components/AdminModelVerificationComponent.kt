@@ -30,11 +30,15 @@ import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -43,6 +47,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -69,8 +74,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogProperties
 import com.example.data.model.AppLanguage
 import com.example.data.model.ModelRegistration
 import com.example.ui.theme.ErrorRed
@@ -272,7 +279,21 @@ fun AdminModelVerificationSection(
     models: List<ModelRegistration>,
     isLoading: Boolean,
     language: AppLanguage,
-    onUpdateModelStatus: (modelId: String, status: String, adminNotes: String) -> Unit
+    onUpdateModelStatus: (modelId: String, status: String, adminNotes: String) -> Unit,
+    onSetModelDisabled: (modelId: String, isDisabled: Boolean, adminNotes: String?) -> Unit = { _, _, _ -> },
+    onDeleteModel: (modelId: String) -> Unit = {},
+    onBulkUpdateModelStatus: ((items: List<Pair<String, String>>, newStatus: String, onCompleted: (succeeded: Int, failed: Int, firstError: String?) -> Unit) -> Unit)? = null,
+    busyModelIds: Set<String> = emptySet(),
+    isBulkModelUpdating: Boolean = false,
+    orphanPublicModelIds: List<String> = emptyList(),
+    isCheckingOrphanModels: Boolean = false,
+    isCleaningOrphanModels: Boolean = false,
+    orphanCheckError: String? = null,
+    onRefreshOrphanModels: () -> Unit = {},
+    onCleanupOrphanModels: () -> Unit = {},
+    sectionError: String? = null,
+    onRetry: (() -> Unit)? = null,
+    bottomContentPadding: Dp = 88.dp
 ) {
     val isHindi = language == AppLanguage.HINDI
     val focusManager = LocalFocusManager.current
@@ -317,97 +338,7 @@ fun AdminModelVerificationSection(
             .fillMaxSize()
             .testTag("admin_model_verification_section")
     ) {
-        // Dedicated Policy & Official Studio Roster Gate Banner
-        Card(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 6.dp)
-                .border(
-                    1.dp,
-                    Brush.horizontalGradient(listOf(GoldPrimary.copy(alpha = 0.65f), StudioOutline)),
-                    RoundedCornerShape(14.dp)
-                )
-                .testTag("admin_model_verification_header"),
-            colors = CardDefaults.cardColors(containerColor = StudioCardSurface),
-            shape = RoundedCornerShape(14.dp)
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .background(GoldContainer)
-                        .border(1.dp, GoldPrimary.copy(alpha = 0.55f), CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.VerifiedUser,
-                        contentDescription = null,
-                        tint = GoldPrimary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = if (isHindi) {
-                            "मॉडल सत्यापन व आधिकारिक स्टूडियो रोस्टर"
-                        } else {
-                            "Manual Model Verification & Official Roster"
-                        },
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = GoldLight
-                    )
-                    Text(
-                        text = if (isHindi) {
-                            "आवेदक एडमिन द्वारा 18+ आयु, सहमति और पोर्टफोलियो सत्यापन के बाद ही आधिकारिक रोस्टर में जुड़ते हैं।"
-                        } else {
-                            "Review 18+ ID, written consent, and portfolio links before approving talent onto the official roster."
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TextSecondary,
-                        lineHeight = 16.sp
-                    )
-                }
-
-                Surface(
-                    color = Color(0xFF064E3B),
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, SuccessGreen.copy(alpha = 0.7f)),
-                    modifier = Modifier
-                        .clickable { sectionFilter = "APPROVED" }
-                        .testTag("admin_roster_summary_badge")
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                    ) {
-                        Text(
-                            text = "$rosterCount",
-                            color = SuccessGreen,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.ExtraBold
-                        )
-                        Text(
-                            text = if (isHindi) "रोस्टर" else "ROSTER",
-                            color = GoldLight,
-                            fontSize = 8.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.5.sp
-                        )
-                    }
-                }
-            }
-        }
-
-        // Section Filter Chips: Verify Queue, Official Roster, Rejected, All
+        // Pinned Section Filter Chips: Verify Queue, Official Roster, Rejected, All
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -449,7 +380,289 @@ fun AdminModelVerificationSection(
             )
         }
 
-        // Search input for screening applicants & official roster talent
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .testTag("admin_models_lazy_list"),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = bottomContentPadding),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            // 1. Dedicated Policy & Official Studio Roster Gate Banner
+            item(key = "header") {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(
+                            1.dp,
+                            Brush.horizontalGradient(listOf(GoldPrimary.copy(alpha = 0.65f), StudioOutline)),
+                            RoundedCornerShape(14.dp)
+                        )
+                        .testTag("admin_model_verification_header"),
+                    colors = CardDefaults.cardColors(containerColor = StudioCardSurface),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(GoldContainer)
+                                .border(1.dp, GoldPrimary.copy(alpha = 0.55f), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.VerifiedUser,
+                                contentDescription = null,
+                                tint = GoldPrimary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (isHindi) {
+                                    "मॉडल सत्यापन व आधिकारिक स्टूडियो रोस्टर"
+                                } else {
+                                    "Manual Model Verification & Official Roster"
+                                },
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = GoldLight
+                            )
+                            Text(
+                                text = if (isHindi) {
+                                    "आवेदक एडमिन द्वारा 18+ आयु, सहमति और पोर्टफोलियो सत्यापन के बाद ही आधिकारिक रोस्टर में जुड़ते हैं।"
+                                } else {
+                                    "Review 18+ ID, written consent, and portfolio links before approving talent onto the official roster."
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TextSecondary,
+                                lineHeight = 16.sp
+                            )
+                        }
+
+                        Surface(
+                            color = Color(0xFF064E3B),
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, SuccessGreen.copy(alpha = 0.7f)),
+                            modifier = Modifier
+                                .clickable { sectionFilter = "APPROVED" }
+                                .testTag("admin_roster_summary_badge")
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = "$rosterCount",
+                                    color = SuccessGreen,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                                Text(
+                                    text = if (isHindi) "रोस्टर" else "ROSTER",
+                                    color = GoldLight,
+                                    fontSize = 8.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.5.sp
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 2. Server-Verified Orphan Public Catalog Cleanup Banner (fail-closed on any read error)
+            if (orphanPublicModelIds.isNotEmpty() || orphanCheckError != null) {
+                item(key = "orphan_banner") {
+                    val canRunOrphanCleanup = !isLoading &&
+                        !isCheckingOrphanModels &&
+                        !isCleaningOrphanModels &&
+                        orphanCheckError == null &&
+                        orphanPublicModelIds.isNotEmpty()
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(
+                                1.dp,
+                                if (orphanCheckError != null) ErrorRed.copy(alpha = 0.7f) else Color(0xFFF59E0B).copy(alpha = 0.75f),
+                                RoundedCornerShape(12.dp)
+                            )
+                            .testTag("admin_orphan_public_models_banner"),
+                        colors = CardDefaults.cardColors(containerColor = StudioElevatedSurface),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Warning,
+                                    contentDescription = null,
+                                    tint = if (orphanCheckError != null) ErrorRed else Color(0xFFF59E0B),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = if (orphanCheckError != null) {
+                                        if (isHindi) "पब्लिक कैटलॉग सत्यापन बाधित — क्लीनअप सुरक्षित रूप से रोका गया"
+                                        else "Public catalog check failed — cleanup safely paused"
+                                    } else {
+                                        if (isHindi) "${orphanPublicModelIds.size} अनाथ पब्लिक मॉडल कार्ड मिले (मूल मॉडल हट चुका है)"
+                                        else "${orphanPublicModelIds.size} orphan public model card(s) found (parent model deleted)"
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (orphanCheckError != null) ErrorRed else GoldLight,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+
+                            if (orphanCheckError != null) {
+                                Text(
+                                    text = orphanCheckError,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ErrorRed,
+                                    modifier = Modifier.testTag("admin_orphan_check_error_text")
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                OutlinedButton(
+                                    onClick = onRefreshOrphanModels,
+                                    enabled = !isCheckingOrphanModels && !isCleaningOrphanModels,
+                                    border = BorderStroke(1.dp, StudioOutline),
+                                    modifier = Modifier
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .testTag("admin_orphan_refresh_btn")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Refresh,
+                                        contentDescription = if (isHindi) "पुनः जाँचें" else "Re-check",
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = if (isCheckingOrphanModels) {
+                                            if (isHindi) "जाँच..." else "Checking..."
+                                        } else {
+                                            if (isHindi) "पुनः जाँचें" else "Re-check"
+                                        },
+                                        fontSize = 11.5.sp
+                                    )
+                                }
+
+                                Button(
+                                    onClick = onCleanupOrphanModels,
+                                    enabled = canRunOrphanCleanup,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = Color(0xFFD97706),
+                                        contentColor = Color.White,
+                                        disabledContainerColor = StudioCardSurface,
+                                        disabledContentColor = TextSecondary
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .testTag("admin_cleanup_orphan_public_models_btn")
+                                ) {
+                                    if (isCleaningOrphanModels) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(16.dp),
+                                            strokeWidth = 2.dp,
+                                            color = GoldPrimary
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                    }
+                                    Text(
+                                        text = if (isCleaningOrphanModels) {
+                                            if (isHindi) "क्लीनअप हो रहा है..." else "Cleaning up..."
+                                        } else {
+                                            if (isHindi) "अनाथ कार्ड हटाएं (${orphanPublicModelIds.size})"
+                                            else "Clean Orphan Cards (${orphanPublicModelIds.size})"
+                                        },
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 2b. Surface Firestore read error right after the header before disabled search/bulk controls
+            if (sectionError != null && models.isEmpty()) {
+                item(key = "error_state") {
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, ErrorRed.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
+                            .testTag("admin_models_error_state"),
+                        colors = CardDefaults.cardColors(containerColor = StudioElevatedSurface),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(18.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Warning,
+                                contentDescription = null,
+                                tint = ErrorRed,
+                                modifier = Modifier.size(32.dp)
+                            )
+                            Text(
+                                text = sectionError,
+                                color = TextPrimary,
+                                textAlign = TextAlign.Center,
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                            if (onRetry != null) {
+                                OutlinedButton(
+                                    onClick = onRetry,
+                                    border = BorderStroke(1.dp, GoldPrimary),
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = GoldPrimary),
+                                    modifier = Modifier
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .testTag("admin_models_retry_btn")
+                                ) {
+                                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = if (isHindi) "पुनः प्रयास करें" else "Retry Sync",
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 3. Search input for screening applicants & official roster talent
+            item(key = "search_bar") {
         OutlinedTextField(
             value = searchQuery,
             onValueChange = { searchQuery = it },
@@ -504,11 +717,12 @@ fun AdminModelVerificationSection(
             ),
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 4.dp)
                 .testTag("admin_model_search_input")
         )
+        }
 
-        // Bulk Approve / Reject Action Bar
+        // 4. Bulk Approve / Reject Action Bar
+        item(key = "bulk_bar") {
         Surface(
             color = if (activeSelectedIds.isNotEmpty()) Color(0xFF1F1B12) else StudioCardSurface,
             shape = RoundedCornerShape(12.dp),
@@ -518,7 +732,6 @@ fun AdminModelVerificationSection(
             ),
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 4.dp)
                 .testTag("admin_model_bulk_bar")
         ) {
             Column(
@@ -623,7 +836,7 @@ fun AdminModelVerificationSection(
                             bulkActionNote = ""
                             showBulkApproveDialog = true
                         },
-                        enabled = activeSelectedIds.isNotEmpty(),
+                        enabled = activeSelectedIds.isNotEmpty() && !isBulkModelUpdating,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = GoldPrimary,
                             contentColor = StudioBlack,
@@ -660,10 +873,10 @@ fun AdminModelVerificationSection(
                             bulkActionNote = ""
                             showBulkRejectDialog = true
                         },
-                        enabled = activeSelectedIds.isNotEmpty(),
+                        enabled = activeSelectedIds.isNotEmpty() && !isBulkModelUpdating,
                         border = BorderStroke(
                             1.dp,
-                            if (activeSelectedIds.isNotEmpty()) ErrorRed else StudioOutline
+                            if (activeSelectedIds.isNotEmpty() && !isBulkModelUpdating) ErrorRed else StudioOutline
                         ),
                         colors = ButtonDefaults.outlinedButtonColors(
                             contentColor = ErrorRed,
@@ -694,6 +907,25 @@ fun AdminModelVerificationSection(
                     }
                 }
 
+                if (isBulkModelUpdating) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.testTag("admin_model_bulk_loading")
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(14.dp),
+                            strokeWidth = 2.dp,
+                            color = GoldPrimary
+                        )
+                        Text(
+                            text = if (isHindi) "बल्क अपडेट सिंक हो रहा है..." else "Syncing bulk updates...",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = GoldLight
+                        )
+                    }
+                }
+
                 bulkFeedbackMessage?.let { msg ->
                     Text(
                         text = msg,
@@ -705,10 +937,93 @@ fun AdminModelVerificationSection(
                 }
             }
         }
+        }
+
+            // 5. Empty State or Model Cards inside the single LazyColumn
+            if (sectionError == null && filteredModels.isEmpty()) {
+                item(key = "empty_state") {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 180.dp)
+                            .padding(20.dp)
+                            .testTag("admin_models_empty_state"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Shield,
+                                contentDescription = null,
+                                tint = GoldPrimary,
+                                modifier = Modifier.size(36.dp)
+                            )
+                            Text(
+                                text = when {
+                                    models.isEmpty() -> if (isHindi) "अभी तक कोई मॉडल आवेदन प्राप्त नहीं हुआ है।" else "No model registrations submitted yet."
+                                    sectionFilter == "PENDING" -> if (isHindi) "सभी मॉडल आवेदनों की समीक्षा हो चुकी है!" else "All pending model applications have been reviewed!"
+                                    sectionFilter == "APPROVED" -> if (isHindi) "अभी तक कोई सत्यापित मॉडल आधिकारिक रोस्टर में नहीं है।" else "No manually verified models in the Official Studio Roster yet."
+                                    else -> if (isHindi) "चयनित फ़िल्टर के लिए कोई मॉडल आवेदन नहीं मिला।" else "No model applications match the current filter."
+                                },
+                                color = TextSecondary,
+                                textAlign = TextAlign.Center,
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                            if (sectionFilter == "PENDING" && rosterCount > 0) {
+                                OutlinedButton(
+                                    onClick = { sectionFilter = "APPROVED" },
+                                    border = BorderStroke(1.dp, GoldPrimary),
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = GoldPrimary),
+                                    modifier = Modifier
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .testTag("admin_view_roster_cta")
+                                ) {
+                                    Text(
+                                        text = if (isHindi) "आधिकारिक रोस्टर देखें ($rosterCount)" else "View Official Roster ($rosterCount)",
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                items(filteredModels, key = { it.id.ifBlank { "${it.userId}_${it.fullName}" } }) { model ->
+                    val isSelected = model.id.isNotBlank() && activeSelectedIds.contains(model.id)
+                    val isCardBusy = isBulkModelUpdating || (model.id.isNotBlank() && model.id in busyModelIds)
+                    AdminModelVerificationCard(
+                        model = model,
+                        language = language,
+                        isBulkSelected = isSelected,
+                        onToggleBulkSelect = { checked ->
+                            if (model.id.isNotBlank() && !isBulkModelUpdating) {
+                                selectedModelIds = if (checked) {
+                                    activeSelectedIds + model.id
+                                } else {
+                                    activeSelectedIds - model.id
+                                }
+                                bulkFeedbackMessage = null
+                            }
+                        },
+                        onUpdate = onUpdateModelStatus,
+                        isBusy = isCardBusy,
+                        onToggleDisabled = onSetModelDisabled,
+                        onDelete = onDeleteModel
+                    )
+                }
+            }
+        }
 
         if (showBulkApproveDialog) {
             AlertDialog(
-                onDismissRequest = { showBulkApproveDialog = false },
+                onDismissRequest = { if (!isBulkModelUpdating) showBulkApproveDialog = false },
+                properties = DialogProperties(usePlatformDefaultWidth = false),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .testTag("admin_model_bulk_approve_dialog"),
                 containerColor = StudioCardSurface,
                 title = {
                     Text(
@@ -718,7 +1033,10 @@ fun AdminModelVerificationSection(
                     )
                 },
                 text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         Text(
                             text = if (isHindi) {
                                 "${activeSelectedIds.size} चयनित मॉडल(स) को आधिकारिक स्टूडियो रोस्टर में स्वीकृत करें। 18+ आयु या सहमति के बिना आवेदन स्वतः छोड़े जाएंगे।"
@@ -734,6 +1052,7 @@ fun AdminModelVerificationSection(
                                 bulkActionNote = it
                                 bulkDialogError = null
                             },
+                            enabled = !isBulkModelUpdating,
                             label = {
                                 Text(
                                     text = if (isHindi) "बल्क नोट (वैकल्पिक)" else "Bulk Note (Optional)",
@@ -751,6 +1070,7 @@ fun AdminModelVerificationSection(
                 },
                 confirmButton = {
                     Button(
+                        enabled = !isBulkModelUpdating,
                         onClick = {
                             val plan = evaluateBulkModelUpdate(
                                 models = models,
@@ -761,6 +1081,26 @@ fun AdminModelVerificationSection(
                             )
                             if (plan.error != null) {
                                 bulkDialogError = plan.error
+                            } else if (onBulkUpdateModelStatus != null) {
+                                val pairs = plan.eligible.map { (m, note) -> m.id to note }
+                                onBulkUpdateModelStatus(pairs, "approved") { succeeded, failed, firstError ->
+                                    selectedModelIds = emptySet()
+                                    bulkFeedbackMessage = when {
+                                        failed == 0 -> if (isHindi) {
+                                            "बल्क अपडेट पूर्ण: $succeeded स्वीकृत" +
+                                                if (plan.skippedCount > 0) ", ${plan.skippedCount} छोड़े गए।" else "।"
+                                        } else {
+                                            "Bulk update complete: $succeeded approved" +
+                                                if (plan.skippedCount > 0) ", ${plan.skippedCount} skipped." else "."
+                                        }
+                                        else -> if (isHindi) {
+                                            "बल्क अपडेट आंशिक: $succeeded स्वीकृत, $failed विफल। ${firstError.orEmpty()}"
+                                        } else {
+                                            "Bulk update partial: $succeeded approved, $failed failed. ${firstError.orEmpty()}"
+                                        }
+                                    }.trim()
+                                    showBulkApproveDialog = false
+                                }
                             } else {
                                 plan.eligible.forEach { (m, note) ->
                                     onUpdateModelStatus(m.id, "approved", note)
@@ -778,11 +1118,22 @@ fun AdminModelVerificationSection(
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = GoldPrimary, contentColor = StudioBlack)
                     ) {
+                        if (isBulkModelUpdating) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                                color = StudioBlack
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                        }
                         Text(if (isHindi) "स्वीकृत करें" else "Approve All", fontWeight = FontWeight.Bold)
                     }
                 },
                 dismissButton = {
-                    TextButton(onClick = { showBulkApproveDialog = false }) {
+                    TextButton(
+                        enabled = !isBulkModelUpdating,
+                        onClick = { showBulkApproveDialog = false }
+                    ) {
                         Text(if (isHindi) "रद्द करें" else "Cancel", color = TextSecondary)
                     }
                 }
@@ -791,7 +1142,12 @@ fun AdminModelVerificationSection(
 
         if (showBulkRejectDialog) {
             AlertDialog(
-                onDismissRequest = { showBulkRejectDialog = false },
+                onDismissRequest = { if (!isBulkModelUpdating) showBulkRejectDialog = false },
+                properties = DialogProperties(usePlatformDefaultWidth = false),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .testTag("admin_model_bulk_reject_dialog"),
                 containerColor = StudioCardSurface,
                 title = {
                     Text(
@@ -801,7 +1157,10 @@ fun AdminModelVerificationSection(
                     )
                 },
                 text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         Text(
                             text = if (isHindi) {
                                 "${activeSelectedIds.size} चयनित मॉडल(स) को अस्वीकार करने के लिए संक्षिप्त कारण दर्ज करें।"
@@ -817,6 +1176,7 @@ fun AdminModelVerificationSection(
                                 bulkActionNote = it
                                 bulkDialogError = null
                             },
+                            enabled = !isBulkModelUpdating,
                             label = {
                                 Text(
                                     text = if (isHindi) "अस्वीकृति कारण *" else "Rejection Reason *",
@@ -834,6 +1194,7 @@ fun AdminModelVerificationSection(
                 },
                 confirmButton = {
                     Button(
+                        enabled = !isBulkModelUpdating,
                         onClick = {
                             val plan = evaluateBulkModelUpdate(
                                 models = models,
@@ -844,6 +1205,24 @@ fun AdminModelVerificationSection(
                             )
                             if (plan.error != null) {
                                 bulkDialogError = plan.error
+                            } else if (onBulkUpdateModelStatus != null) {
+                                val pairs = plan.eligible.map { (m, note) -> m.id to note }
+                                onBulkUpdateModelStatus(pairs, "rejected") { succeeded, failed, firstError ->
+                                    selectedModelIds = emptySet()
+                                    bulkFeedbackMessage = when {
+                                        failed == 0 -> if (isHindi) {
+                                            "बल्क अपडेट पूर्ण: $succeeded अस्वीकृत।"
+                                        } else {
+                                            "Bulk update complete: $succeeded rejected."
+                                        }
+                                        else -> if (isHindi) {
+                                            "बल्क अपडेट आंशिक: $succeeded अस्वीकृत, $failed विफल। ${firstError.orEmpty()}"
+                                        } else {
+                                            "Bulk update partial: $succeeded rejected, $failed failed. ${firstError.orEmpty()}"
+                                        }
+                                    }.trim()
+                                    showBulkRejectDialog = false
+                                }
                             } else {
                                 plan.eligible.forEach { (m, note) ->
                                     onUpdateModelStatus(m.id, "rejected", note)
@@ -859,92 +1238,26 @@ fun AdminModelVerificationSection(
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = ErrorRed, contentColor = Color.White)
                     ) {
+                        if (isBulkModelUpdating) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                                color = Color.White
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                        }
                         Text(if (isHindi) "अस्वीकार करें" else "Reject All", fontWeight = FontWeight.Bold)
                     }
                 },
                 dismissButton = {
-                    TextButton(onClick = { showBulkRejectDialog = false }) {
+                    TextButton(
+                        enabled = !isBulkModelUpdating,
+                        onClick = { showBulkRejectDialog = false }
+                    ) {
                         Text(if (isHindi) "रद्द करें" else "Cancel", color = TextSecondary)
                     }
                 }
             )
-        }
-
-        if (filteredModels.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(24.dp)
-                    .testTag("admin_models_empty_state"),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Shield,
-                        contentDescription = null,
-                        tint = GoldPrimary,
-                        modifier = Modifier.size(36.dp)
-                    )
-                    Text(
-                        text = when {
-                            models.isEmpty() -> if (isHindi) "अभी तक कोई मॉडल आवेदन प्राप्त नहीं हुआ है।" else "No model registrations submitted yet."
-                            sectionFilter == "PENDING" -> if (isHindi) "सभी मॉडल आवेदनों की समीक्षा हो चुकी है!" else "All pending model applications have been reviewed!"
-                            sectionFilter == "APPROVED" -> if (isHindi) "अभी तक कोई सत्यापित मॉडल आधिकारिक रोस्टर में नहीं है।" else "No manually verified models in the Official Studio Roster yet."
-                            else -> if (isHindi) "चयनित फ़िल्टर के लिए कोई मॉडल आवेदन नहीं मिला।" else "No model applications match the current filter."
-                        },
-                        color = TextSecondary,
-                        textAlign = TextAlign.Center,
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    if (sectionFilter == "PENDING" && rosterCount > 0) {
-                        OutlinedButton(
-                            onClick = { sectionFilter = "APPROVED" },
-                            border = BorderStroke(1.dp, GoldPrimary),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = GoldPrimary),
-                            modifier = Modifier
-                                .defaultMinSize(minHeight = 48.dp)
-                                .testTag("admin_view_roster_cta")
-                        ) {
-                            Text(
-                                text = if (isHindi) "आधिकारिक रोस्टर देखें ($rosterCount)" else "View Official Roster ($rosterCount)",
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-                }
-            }
-        } else {
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 16.dp)
-                    .testTag("admin_models_lazy_list"),
-                contentPadding = PaddingValues(top = 6.dp, bottom = 44.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                items(filteredModels, key = { it.id.ifBlank { "${it.userId}_${it.fullName}" } }) { model ->
-                    val isSelected = model.id.isNotBlank() && activeSelectedIds.contains(model.id)
-                    AdminModelVerificationCard(
-                        model = model,
-                        language = language,
-                        isBulkSelected = isSelected,
-                        onToggleBulkSelect = { checked ->
-                            if (model.id.isNotBlank()) {
-                                selectedModelIds = if (checked) {
-                                    activeSelectedIds + model.id
-                                } else {
-                                    activeSelectedIds - model.id
-                                }
-                                bulkFeedbackMessage = null
-                            }
-                        },
-                        onUpdate = onUpdateModelStatus
-                    )
-                }
-            }
         }
     }
 }
@@ -955,7 +1268,10 @@ fun AdminModelVerificationCard(
     language: AppLanguage = AppLanguage.ENGLISH,
     isBulkSelected: Boolean = false,
     onToggleBulkSelect: ((Boolean) -> Unit)? = null,
-    onUpdate: (String, String, String) -> Unit
+    onUpdate: (String, String, String) -> Unit,
+    isBusy: Boolean = false,
+    onToggleDisabled: (modelId: String, isDisabled: Boolean, adminNotes: String?) -> Unit = { _, _, _ -> },
+    onDelete: (modelId: String) -> Unit = {}
 ) {
     val isHindi = language == AppLanguage.HINDI
     val itemStatus = AdminItemStatus.from(model.status)
@@ -968,6 +1284,7 @@ fun AdminModelVerificationCard(
     }
     var validationError by remember(model.id, model.status) { mutableStateOf<String?>(null) }
     var showRejectConfirmDialog by remember(model.id) { mutableStateOf(false) }
+    var showDeleteConfirmDialog by remember(model.id) { mutableStateOf(false) }
 
     val quickNotes = if (isHindi) {
         listOf(
@@ -1100,6 +1417,23 @@ fun AdminModelVerificationCard(
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
+                if (model.isDisabled) {
+                    Surface(
+                        color = Color(0xFF78350F),
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, Color(0xFFF59E0B)),
+                        modifier = Modifier.testTag("model_disabled_badge_${model.id}")
+                    ) {
+                        Text(
+                            text = if (isHindi) "अक्षम (छिपाया गया)" else "DISABLED (HIDDEN)",
+                            color = Color(0xFFFDE68A),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+
                 val ageEligible = model.age >= 18L
                 Surface(
                     color = if (ageEligible) Color(0xFF064E3B) else Color(0xFF450A0A),
@@ -1144,7 +1478,30 @@ fun AdminModelVerificationCard(
                     )
                 }
 
-                if (isApprovedRoster) {
+                val hasExplicitPhotoConsent = model.consentGiven && (model.photoConsent == true)
+                Surface(
+                    color = if (hasExplicitPhotoConsent) Color(0xFF064E3B) else StudioElevatedSurface,
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(
+                        1.dp,
+                        if (hasExplicitPhotoConsent) SuccessGreen.copy(alpha = 0.7f) else StudioOutline
+                    ),
+                    modifier = Modifier.testTag("model_photo_consent_badge_${model.id}")
+                ) {
+                    Text(
+                        text = if (hasExplicitPhotoConsent) {
+                            if (isHindi) "फ़ोटो सहमति ✓" else "Photo Consent ✓"
+                        } else {
+                            if (isHindi) "फ़ोटो निजी" else "Photos Private"
+                        },
+                        color = if (hasExplicitPhotoConsent) SuccessGreen else TextSecondary,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+
+                if (isApprovedRoster && !model.isDisabled) {
                     Surface(
                         color = GoldContainer,
                         shape = RoundedCornerShape(8.dp),
@@ -1370,7 +1727,26 @@ fun AdminModelVerificationCard(
                 }
             }
 
-            // Action Buttons: Verify & Add to Official Roster, Reject Application, Move to Pending
+            if (isBusy) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.testTag("model_busy_indicator_${model.id}")
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(15.dp),
+                        strokeWidth = 2.dp,
+                        color = GoldPrimary
+                    )
+                    Text(
+                        text = if (isHindi) "डेटाबेस अपडेट हो रहा है..." else "Syncing changes...",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = GoldLight
+                    )
+                }
+            }
+
+            // Action Buttons Row 1: Verify & Add to Official Roster, Reject Application, Move to Pending
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1393,12 +1769,13 @@ fun AdminModelVerificationCard(
                             onUpdate(model.id, "approved", adminNotes.trim())
                         }
                     },
+                    enabled = !isBusy,
                     modifier = Modifier
                         .weight(1f)
                         .defaultMinSize(minHeight = 48.dp)
                         .testTag("model_approve_button_${model.id}"),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = if (isApprovedRoster) Color(0xFF065F46) else SuccessGreen,
+                        containerColor = if (isApprovedRoster && !model.isDisabled) Color(0xFF065F46) else SuccessGreen,
                         contentColor = Color.White
                     ),
                     shape = RoundedCornerShape(10.dp)
@@ -1406,10 +1783,10 @@ fun AdminModelVerificationCard(
                     Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(5.dp))
                     Text(
-                        text = if (isApprovedRoster) {
-                            if (isHindi) "रोस्टर में सक्रिय ✓" else "In Roster ✓"
-                        } else {
-                            if (isHindi) "रोस्टर में जोड़ें" else "Verify & Roster"
+                        text = when {
+                            isApprovedRoster && model.isDisabled -> if (isHindi) "रोस्टर (अक्षम)" else "Roster (Disabled)"
+                            isApprovedRoster -> if (isHindi) "रोस्टर में सक्रिय ✓" else "In Roster ✓"
+                            else -> if (isHindi) "रोस्टर में जोड़ें" else "Verify & Roster"
                         },
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.Bold,
@@ -1435,6 +1812,7 @@ fun AdminModelVerificationCard(
                             showRejectConfirmDialog = true
                         }
                     },
+                    enabled = !isBusy,
                     modifier = Modifier
                         .weight(1f)
                         .defaultMinSize(minHeight = 48.dp)
@@ -1466,6 +1844,7 @@ fun AdminModelVerificationCard(
                             validationError = null
                             onUpdate(model.id, "pending", adminNotes.trim())
                         },
+                        enabled = !isBusy,
                         modifier = Modifier
                             .defaultMinSize(minHeight = 48.dp)
                             .testTag("model_pending_button_${model.id}"),
@@ -1482,12 +1861,93 @@ fun AdminModelVerificationCard(
                     }
                 }
             }
+
+            // Action Buttons Row 2: Disable / Re-enable + Permanent Delete (with confirmation dialog)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        validationError = null
+                        val nextDisabled = !model.isDisabled
+                        onToggleDisabled(
+                            model.id,
+                            nextDisabled,
+                            adminNotes.trim().ifEmpty { null }
+                        )
+                    },
+                    enabled = !isBusy,
+                    border = BorderStroke(
+                        1.dp,
+                        if (model.isDisabled) SuccessGreen else Color(0xFFF59E0B)
+                    ),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = if (model.isDisabled) SuccessGreen else Color(0xFFF59E0B)
+                    ),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("model_toggle_disable_button_${model.id}")
+                ) {
+                    Icon(
+                        imageVector = if (model.isDisabled) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                        contentDescription = if (model.isDisabled) {
+                            if (isHindi) "पुनः सक्रिय करें" else "Re-enable model"
+                        } else {
+                            if (isHindi) "अक्षम करें" else "Disable model"
+                        },
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (model.isDisabled) {
+                            if (isHindi) "पुनः सक्रिय करें" else "Re-enable"
+                        } else {
+                            if (isHindi) "अक्षम करें" else "Disable"
+                        },
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        validationError = null
+                        showDeleteConfirmDialog = true
+                    },
+                    enabled = !isBusy,
+                    border = BorderStroke(1.dp, ErrorRed),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = ErrorRed),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("model_delete_button_${model.id}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Delete,
+                        contentDescription = if (isHindi) "मॉडल हटाएं" else "Delete model",
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = if (isHindi) "हटाएं" else "Delete",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                }
+            }
         }
     }
 
     if (showRejectConfirmDialog) {
         AlertDialog(
-            onDismissRequest = { showRejectConfirmDialog = false },
+            onDismissRequest = { if (!isBusy) showRejectConfirmDialog = false },
             containerColor = StudioCardSurface,
             modifier = Modifier.testTag("model_reject_dialog_${model.id}"),
             title = {
@@ -1518,6 +1978,7 @@ fun AdminModelVerificationCard(
             },
             confirmButton = {
                 Button(
+                    enabled = !isBusy,
                     onClick = {
                         showRejectConfirmDialog = false
                         onUpdate(model.id, "rejected", adminNotes.trim())
@@ -1535,10 +1996,69 @@ fun AdminModelVerificationCard(
             },
             dismissButton = {
                 TextButton(
+                    enabled = !isBusy,
                     onClick = { showRejectConfirmDialog = false },
                     modifier = Modifier
                         .defaultMinSize(minHeight = 48.dp)
                         .testTag("model_reject_cancel_${model.id}")
+                ) {
+                    Text(
+                        text = if (isHindi) "रद्द करें" else "Cancel",
+                        color = TextSecondary
+                    )
+                }
+            }
+        )
+    }
+
+    if (showDeleteConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { if (!isBusy) showDeleteConfirmDialog = false },
+            containerColor = StudioCardSurface,
+            modifier = Modifier.testTag("model_delete_dialog_${model.id}"),
+            title = {
+                Text(
+                    text = if (isHindi) "मॉडल स्थायी रूप से हटाएं?" else "Delete Model Permanently?",
+                    color = ErrorRed,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    text = if (isHindi) {
+                        "${model.fullName} का निजी पंजीकरण और पब्लिक कैटलॉग कार्ड दोनों स्थायी रूप से हट जाएंगे। इस कार्रवाई को वापस नहीं किया जा सकता।"
+                    } else {
+                        "This will permanently delete ${model.fullName}'s registration record and remove their public catalog card. This action cannot be undone."
+                    },
+                    color = TextSecondary,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            },
+            confirmButton = {
+                Button(
+                    enabled = !isBusy,
+                    onClick = {
+                        showDeleteConfirmDialog = false
+                        onDelete(model.id)
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ErrorRed,
+                        contentColor = Color.White
+                    ),
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("model_delete_confirm_${model.id}")
+                ) {
+                    Text(if (isHindi) "स्थायी रूप से हटाएं" else "Delete Permanently")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !isBusy,
+                    onClick = { showDeleteConfirmDialog = false },
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("model_delete_cancel_${model.id}")
                 ) {
                     Text(
                         text = if (isHindi) "रद्द करें" else "Cancel",

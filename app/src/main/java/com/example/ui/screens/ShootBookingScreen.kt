@@ -105,6 +105,7 @@ import com.example.data.model.AppLanguage
 import com.example.data.model.ServiceReview
 import com.example.data.model.ShootBooking
 import com.example.data.model.UserProfile
+import com.example.data.model.WeddingAlbumCalculator
 import com.example.ui.components.BookingReviewStatusBlock
 import com.example.ui.components.BookingsSkeletonList
 import com.example.ui.components.InteractiveBookingCalendar
@@ -1054,7 +1055,9 @@ data class BookingStatusVisual(
 fun normalizeBookingStatusKey(rawStatus: String): String {
     return when (rawStatus.trim().lowercase(Locale.ROOT)) {
         "confirmed", "approved" -> "Confirmed"
+        "in progress" -> "In Progress"
         "completed", "done" -> "Completed"
+        "delivered" -> "Delivered"
         "cancelled", "canceled", "rejected" -> "Cancelled"
         else -> "Pending"
     }
@@ -1075,11 +1078,23 @@ fun resolveBookingStatusVisual(
             icon = Icons.Default.CheckCircle,
             accentColor = if (isLight) Color(0xFF1B7A34) else SuccessGreen
         )
+        "In Progress" -> BookingStatusVisual(
+            canonicalStatus = "In Progress",
+            label = if (isHindi) "प्रगति पर (In Progress)" else "In Progress",
+            icon = Icons.Default.Schedule,
+            accentColor = if (isLight) Color(0xFF1D4ED8) else Color(0xFF60A5FA)
+        )
         "Completed" -> BookingStatusVisual(
             canonicalStatus = "Completed",
             label = if (isHindi) "पूर्ण (Completed)" else "Completed",
             icon = Icons.Default.TaskAlt,
             accentColor = if (isLight) GoldDark else GoldLight
+        )
+        "Delivered" -> BookingStatusVisual(
+            canonicalStatus = "Delivered",
+            label = if (isHindi) "डिलीवर (Delivered)" else "Delivered",
+            icon = Icons.Default.CheckCircle,
+            accentColor = if (isLight) Color(0xFF0F766E) else Color(0xFF2DD4BF)
         )
         "Cancelled" -> BookingStatusVisual(
             canonicalStatus = "Cancelled",
@@ -1140,7 +1155,8 @@ fun BookingStatusCard(
     existingReview: ServiceReview? = null,
     onOpenReviewDialog: () -> Unit = {}
 ) {
-    val statusVisual = resolveBookingStatusVisual(booking.status, language)
+    val effectiveStatus = WeddingAlbumCalculator.resolveEffectiveStatus(booking)
+    val statusVisual = resolveBookingStatusVisual(effectiveStatus, language)
     val statusColor = statusVisual.accentColor
 
     Card(
@@ -1187,7 +1203,7 @@ fun BookingStatusCard(
                     )
 
                     BookingStatusBadge(
-                        status = booking.status,
+                        status = effectiveStatus,
                         language = language,
                         modifier = Modifier.testTag("booking_status_badge_${booking.id}")
                     )
@@ -1257,8 +1273,16 @@ fun BookingStatusCard(
                             .border(0.5.dp, StudioOutline, RoundedCornerShape(6.dp))
                             .padding(8.dp)
                     ) {
+                        val formattedNotes = WeddingAlbumCalculator.formatReadableNotesOrSummary(
+                            booking = booking,
+                            isHindi = language == AppLanguage.HINDI
+                        )
                         Text(
-                            text = "Instructions: ${booking.notes}",
+                            text = if (WeddingAlbumCalculator.isAlbumOrder(booking)) {
+                                formattedNotes
+                            } else {
+                                "Instructions: $formattedNotes"
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             color = TextSecondary
                         )

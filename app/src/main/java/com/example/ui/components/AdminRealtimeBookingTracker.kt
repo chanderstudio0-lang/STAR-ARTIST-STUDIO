@@ -8,6 +8,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -28,19 +29,25 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Autorenew
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -52,6 +59,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.AppLanguage
@@ -245,9 +253,13 @@ fun AdminRealtimeBookingTrackerCard(
     language: AppLanguage,
     onToggleAutoComplete: () -> Unit,
     onCheckNow: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    collapsible: Boolean = false,
+    initiallyExpanded: Boolean = true,
+    horizontalPadding: Dp = 16.dp
 ) {
     val isHindi = language == AppLanguage.HINDI
+    var isExpanded by remember { mutableStateOf(if (collapsible) initiallyExpanded else true) }
     val summary = remember(bookings, trackerState.lastCheckedAtMillis) {
         AdminRealtimeBookingTrackerLogic.summarize(bookings)
     }
@@ -288,7 +300,7 @@ fun AdminRealtimeBookingTrackerCard(
     Card(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .padding(horizontal = horizontalPadding, vertical = 6.dp)
             .border(
                 BorderStroke(
                     1.dp,
@@ -300,6 +312,66 @@ fun AdminRealtimeBookingTrackerCard(
         colors = CardDefaults.cardColors(containerColor = StudioCardSurface),
         shape = RoundedCornerShape(14.dp)
     ) {
+        if (collapsible && !isExpanded) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { isExpanded = true }
+                    .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .alpha(if (trackerState.isEnabled) pulseAlpha else 1f)
+                            .clip(CircleShape)
+                            .background(statusDotColor)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (isHindi) "रीयल-टाइम बुकिंग ट्रैकर" else "Real-Time Booking Tracker",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = GoldLight,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = if (isHindi) {
+                                "$statusLabel • आगामी ${summary.confirmedUpcoming} • आज ${summary.confirmedToday} • पूर्ण ${summary.completed}"
+                            } else {
+                                "$statusLabel • Up ${summary.confirmedUpcoming} • Today ${summary.confirmedToday} • Done ${summary.completed}"
+                            },
+                            color = Color(0xFFB5B5B5),
+                            fontSize = 10.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = { isExpanded = true },
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("admin_tracker_collapse_toggle")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.KeyboardArrowDown,
+                        contentDescription = if (isHindi) "ट्रैकर खोलें" else "Expand booking tracker",
+                        tint = GoldLight,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+            return@Card
+        }
+
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
@@ -312,6 +384,25 @@ fun AdminRealtimeBookingTrackerCard(
             val isStackedFooter = maxWidth < 340.dp || fontScale > 1.15f
 
             Column(modifier = Modifier.fillMaxWidth()) {
+                val collapseAction: @Composable (() -> Unit)? = if (collapsible) {
+                    {
+                        IconButton(
+                            onClick = { isExpanded = false },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("admin_tracker_collapse_toggle")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.KeyboardArrowUp,
+                                contentDescription = if (isHindi) "ट्रैकर समेटें" else "Collapse booking tracker",
+                                tint = GoldLight,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                } else {
+                    null
+                }
                 val titleBlock: @Composable (Modifier) -> Unit = { titleMod ->
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -386,7 +477,14 @@ fun AdminRealtimeBookingTrackerCard(
                         modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        titleBlock(Modifier.fillMaxWidth())
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            titleBlock(Modifier.weight(1f))
+                            collapseAction?.invoke()
+                        }
                         liveStatusPill()
                     }
                 } else {
@@ -397,6 +495,7 @@ fun AdminRealtimeBookingTrackerCard(
                     ) {
                         titleBlock(Modifier.weight(1f).padding(end = 8.dp))
                         liveStatusPill()
+                        collapseAction?.invoke()
                     }
                 }
 

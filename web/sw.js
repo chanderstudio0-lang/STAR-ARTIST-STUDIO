@@ -1,4 +1,4 @@
-const CACHE_VERSION = "star-artist-pwa-v117";
+const CACHE_VERSION = "star-artist-pwa-v125";
 const SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const MEDIA_CACHE = `${CACHE_VERSION}-media`;
 
@@ -35,6 +35,7 @@ const APP_SHELL_URLS = [
   "/js/booking-status.js",
   "/js/booking-status-chart.js",
   "/js/booking-status-tracker.js",
+  "/js/catalog-controls.js",
   "/js/catalog-reviews.js",
   "/js/category-bookings.js",
   "/js/company-booking.js",
@@ -48,6 +49,7 @@ const APP_SHELL_URLS = [
   "/js/modules/creator-registration.js",
   "/js/footer-search.js",
   "/js/gallery-share.js",
+  "/js/home-services.js",
   "/js/i18n.js",
   "/js/image-editor.js",
   "/js/image-upload.js",
@@ -65,6 +67,8 @@ const APP_SHELL_URLS = [
   "/js/quick-actions-drag.js",
   "/js/testimonials.js",
   "/js/tier-info.js",
+  "/js/wedding-album.js",
+  "/js/wedding-album-catalogue.js",
   "/js/wedding-packages.js",
   "/js/zip-builder.js",
   "/icons/brand-logo-white-v45.png",

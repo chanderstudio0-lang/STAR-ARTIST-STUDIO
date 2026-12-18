@@ -50,6 +50,8 @@ import {
 } from "./admin-guard.js";
 import {
   buildUnifiedNotifications,
+  buildLiveAdminSubmissionAlerts,
+  resolveAdminAlertTabTarget,
   syncHeaderNotificationBadge,
   renderNotificationCenterHtml,
   markAllNotificationsInStore
@@ -129,7 +131,11 @@ import {
   normalizeSparkEmailRelayConfig,
   renderSparkEmailRelayPanelHtml
 } from "./email-relay.js";
-import { renderCatalogTierSectionHtml } from "./tier-info.js";
+import {
+  renderCatalogTierSectionHtml,
+  getLocalizedTierField,
+  getLocalizedTierDeliverables
+} from "./tier-info.js";
 import {
   renderLazyBlurImageHtml,
   initLazyBlurImages
@@ -254,6 +260,31 @@ import {
   renderAdminWeddingPackagesSectionHtml
 } from "./wedding-packages.js";
 import {
+  ALBUM_BOX_TYPES,
+  ALBUM_COVER_TYPES,
+  ALBUM_PAPER_TYPES,
+  WEDDING_VIDEO_ONLY_BOOKING_VALUE,
+  buildWeddingAlbumOrderBookingPayload,
+  cloneWeddingAlbumPricing,
+  isWeddingAlbumOrderRecord,
+  isWeddingVideoOnlyServiceValue,
+  loadWeddingAlbumPricing,
+  loadWeddingVideoOnlyConfig,
+  parseWeddingAlbumOrderRecord,
+  renderAdminAlbumOrdersTabHtml,
+  renderAdminAlbumPricingEditorHtml,
+  renderAdminWeddingVideoOnlyControlHtml,
+  renderCustomerAlbumOrdersHtml,
+  renderWeddingAlbumDesignerHtml,
+  renderWeddingVideoOnlyBookingSummaryHtml,
+  renderWeddingVideoOnlyCardHtml,
+  resetWeddingAlbumPricing,
+  resetWeddingVideoOnlyConfig,
+  saveWeddingAlbumPricing,
+  saveWeddingVideoOnlyConfig
+} from "./wedding-album.js";
+import { renderWeddingAlbumCatalogueHtml } from "./wedding-album-catalogue.js";
+import {
   subscribeAuthState,
   signInWithGooglePopup,
   signInWithEmailPassword,
@@ -263,6 +294,8 @@ import {
   fetchApprovedGallery,
   fetchMyBookings,
   createShootBooking,
+  createWeddingAlbumOrder,
+  adminUpdateWeddingAlbumOrderStatus,
   getBookingSyncContext,
   cancelMyBooking,
   fetchMyModels,
@@ -366,6 +399,7 @@ import {
   submitCustomerPaymentUtr,
   requestCustomerPaymentRefund,
   adminFetchAllBookingPayments,
+  adminSubscribeAllBookingPaymentsRealtime,
   adminSetBookingPaymentPricing,
   adminVerifyBookingPayment,
   adminRejectBookingPayment,
@@ -435,6 +469,23 @@ import {
   parseUpiPaymentQrDetails,
   renderCameraPermissionNoticeHtml
 } from "./qr-pay-scanner.js";
+import {
+  loadFavoriteServiceIds,
+  saveFavoriteServiceIds,
+  toggleFavoriteServiceId,
+  filterAndSortHomeServices,
+  buildPackageWhatsAppUrl,
+  buildPackageSharePayload,
+  renderHomeServicesToolbarHtml
+} from "./home-services.js";
+import {
+  filterAndSortCatalogPackages,
+  findCatalogMatchingSnippet,
+  renderCatalogHeaderStatsHtml,
+  renderCatalogQuickFiltersHtml,
+  renderCatalogBudgetAndSortHtml,
+  renderCatalogHighlightsBlockHtml
+} from "./catalog-controls.js";
 
 const state = {
   lang: localStorage.getItem("star_artist_lang") === "hi" ? "hi" : "en",
@@ -450,9 +501,19 @@ const state = {
   deferredInstallPrompt: null,
   catalogCategory: "all",
   catalogSearch: "",
+  catalogBudget: "all",
+  catalogSort: "featured",
+  catalogFavoritesOnly: false,
+  expandedCatalogHighlights: {},
+  homeServiceCategory: "all",
+  homeServiceFavoritesOnly: false,
+  homeServiceSort: "featured",
+  homeServicesExpanded: false,
+  favoriteServiceIds: loadFavoriteServiceIds(),
   selectedTiers: {},
   bookingStatusFilter: "all",
   galleryFilter: "All",
+  gallerySearch: "",
   adminTab: "bookings",
   adminQrUploadState: { status: "idle", previewDataUrl: "", fileName: "", error: "", approxKb: 0 },
   adminGrowthChartType: "area",
@@ -496,6 +557,7 @@ const state = {
   sparkEmailRelayTestResult: null,
   _knownBookingIds: null,
   _knownModelIds: null,
+  _knownPaymentIds: null,
   publicModels: [],
   publicModelFilters: { ...DEFAULT_MODEL_DISCOVERY_FILTERS, skills: [] },
   activeProfileModelId: null,
@@ -508,8 +570,12 @@ const state = {
   queuedOfflineBookings: [],
   myModels: [],
   myNotifications: [],
+  userNotificationsError: "",
+  adminAlertsError: "",
+  acknowledgedLiveAlertIds: new Set(),
   notificationFilter: "all",
   isMarkingAllNotificationsRead: false,
+  adminPaymentSearch: "",
   activeEntertainmentServiceId: "",
   myUserProfile: null,
   myCustomerCatalogs: [],
@@ -568,6 +634,31 @@ const state = {
   editingModelId: null,
   editModelDraftPhotos: [],
   weddingPackageConfigs: [],
+  weddingVideoOnlyConfig: loadWeddingVideoOnlyConfig(),
+  weddingAlbumPricing: loadWeddingAlbumPricing(),
+  albumCatalogueSizeFilter: "all",
+  albumCatalogueCollapsed:
+    typeof window !== "undefined" && typeof window.innerWidth === "number"
+      ? window.innerWidth <= 768
+      : false,
+  albumDesignerSelection: {
+    sizeId: "12x18",
+    paperId: "glossy",
+    sheets: 20,
+    coverId: "leather",
+    boxId: "premium",
+    orderMode: "standalone",
+    linkedBookingId: "",
+    customerName: "",
+    phoneNumber: "",
+    weddingDate: "",
+    customerNotes: ""
+  },
+  isSubmittingAlbumOrder: false,
+  lastSubmittedAlbumOrder: null,
+  adminAlbumPricingSizeId: "12x18",
+  adminAlbumOrdersFilter: "all",
+  adminUpdatingAlbumOrderId: "",
   savingWeddingTierId: null,
   selectedWeddingAddonIds: [],
   reviews: [],
@@ -775,6 +866,7 @@ function applyTranslations() {
   });
   renderLegalPages();
   renderFooterSupportSearch();
+  syncNotificationPushStatusUi();
   const searchInput = document.getElementById("catalogSearchInput");
   if (searchInput) searchInput.placeholder = t("catalogSearchPlaceholder");
 
@@ -1165,7 +1257,13 @@ function renderServiceCards(containerId, services) {
   if (!container) return;
 
   if (!services.length) {
-    const showReset = containerId === "catalogGrid" && (Boolean(state.catalogSearch.trim()) || state.catalogCategory !== "all");
+    const showReset =
+      containerId === "catalogGrid" &&
+      (Boolean(state.catalogSearch.trim()) ||
+        state.catalogCategory !== "all" ||
+        state.catalogBudget !== "all" ||
+        state.catalogSort !== "featured" ||
+        state.catalogFavoritesOnly);
     container.innerHTML = `<div class="studio-card catalog-empty-card">
       <p style="margin:0;color:var(--text-secondary);">${escapeHtml(
         state.lang === "hi"
@@ -1184,6 +1282,10 @@ function renderServiceCards(containerId, services) {
   }
 
   const interactiveFeedback = containerId === "catalogGrid";
+  const isHomeGrid = containerId === "homeFeaturedServicesGrid";
+  const isCatalogGrid = containerId === "catalogGrid";
+  const showCardExtras = isHomeGrid || isCatalogGrid;
+  const favSet = showCardExtras ? new Set(state.favoriteServiceIds || []) : null;
 
   container.innerHTML = services
     .map((pkg) => {
@@ -1195,6 +1297,10 @@ function renderServiceCards(containerId, services) {
       const title = state.lang === "hi" ? pkg.titleHi : pkg.titleEn;
       const summary = state.lang === "hi" ? pkg.summaryHi : pkg.summaryEn;
       const tag = state.lang === "hi" ? pkg.tagHi : pkg.tagEn;
+
+      const localizedDuration = getLocalizedTierField(tier, "durationEn", "durationHi", state.lang);
+      const localizedTurnaround = getLocalizedTierField(tier, "turnaroundEn", "turnaroundHi", state.lang);
+      const localizedDeliverables = getLocalizedTierDeliverables(tier, state.lang);
 
       const targetBookingId = catalogReviewBookingId(pkg.id).toLowerCase();
       const existingReview = state.user
@@ -1218,6 +1324,66 @@ function renderServiceCards(containerId, services) {
         interactive: interactiveFeedback
       });
 
+      const isFav = showCardExtras && favSet.has(pkg.id);
+      const favBtnHtml = showCardExtras
+        ? `<button
+            type="button"
+            class="home-fav-btn ${isFav ? "is-favorited" : ""}"
+            data-toggle-fav-service="${escapeHtml(pkg.id)}"
+            aria-pressed="${isFav ? "true" : "false"}"
+            aria-label="${escapeHtml(state.lang === "hi" ? "पसंदीदा में सहेजें" : "Toggle favorite package")}"
+            title="${escapeHtml(state.lang === "hi" ? "पसंदीदा" : "Favorite")}"
+          >${isFav ? "♥" : "♡"}</button>`
+        : "";
+
+      const matchedSnippet =
+        isCatalogGrid && state.catalogSearch.trim()
+          ? findCatalogMatchingSnippet(pkg, state.catalogSearch, state.lang)
+          : null;
+      const matchedSnippetHtml = matchedSnippet
+        ? `<div class="catalog-search-match-pill" role="status">
+            <strong>${escapeHtml(state.lang === "hi" ? "मिलान:" : "Matched:")}</strong> ${escapeHtml(matchedSnippet)}
+          </div>`
+        : "";
+
+      const highlightsBlockHtml = isCatalogGrid
+        ? renderCatalogHighlightsBlockHtml({
+            pkg,
+            isExpanded: Boolean(state.expandedCatalogHighlights[pkg.id]),
+            lang: state.lang,
+            escapeHtml
+          })
+        : "";
+
+      const footerActionsHtml = showCardExtras
+        ? `<div class="home-card-action-row" style="margin-top:auto;">
+            <button type="button" class="btn-gold home-card-book-btn" data-book-service="${escapeHtml(getServiceTierBookingValue(pkg, tier))}">
+              ${escapeHtml(t("bookTierBtn"))}
+            </button>
+            <a
+              href="${escapeHtml(buildPackageWhatsAppUrl(pkg, tier, state.lang, STUDIO_CONTACT.whatsappUrl))}"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="btn-whatsapp home-card-wa-btn"
+              aria-label="${escapeHtml(`${state.lang === "hi" ? "व्हाट्सऐप पूछताछ" : "WhatsApp Quote"}: ${title}`)}"
+            >
+              <span aria-hidden="true">💬</span>
+              <span>${escapeHtml(state.lang === "hi" ? "व्हाट्सऐप कोट" : "WhatsApp Quote")}</span>
+            </a>
+            <button
+              type="button"
+              class="btn-outline home-card-share-btn"
+              data-share-service="${escapeHtml(pkg.id)}"
+              aria-label="${escapeHtml(`${state.lang === "hi" ? "साझा करें" : "Share"}: ${title}`)}"
+              title="${escapeHtml(state.lang === "hi" ? "साझा करें" : "Share")}"
+            >
+              <span aria-hidden="true">↗</span>
+            </button>
+          </div>`
+        : `<button type="button" class="btn-gold" style="margin-top:auto;" data-book-service="${escapeHtml(getServiceTierBookingValue(pkg, tier))}">
+            ${escapeHtml(t("bookTierBtn"))}
+          </button>`;
+
       return `
       <article class="studio-card" data-pkg-card="${escapeHtml(pkg.id)}">
         ${
@@ -1230,12 +1396,16 @@ function renderServiceCards(containerId, services) {
               })
             : ""
         }
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+        <div class="home-card-top-row" style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
           <span class="badge">${escapeHtml(tag)}</span>
-          <strong style="color:var(--gold);font-size:1.15rem;">${escapeHtml(tier.priceFormatted)}</strong>
+          <div class="home-card-header-actions">
+            <strong style="color:var(--gold);font-size:1.15rem;">${escapeHtml(tier.priceFormatted)}</strong>
+            ${favBtnHtml}
+          </div>
         </div>
         <h3 style="margin:0;color:var(--text-primary);">${escapeHtml(title)}</h3>
         <p style="margin:0;font-size:0.88rem;color:var(--text-secondary);">${escapeHtml(summary)}</p>
+        ${matchedSnippetHtml}
         ${renderCatalogTierSectionHtml({
           pkg,
           activeTier: tier,
@@ -1244,19 +1414,80 @@ function renderServiceCards(containerId, services) {
           t,
           escapeHtml
         })}
-        <div style="font-size:0.8rem;color:var(--text-muted);">${escapeHtml(tier.durationEn)} • ${escapeHtml(tier.turnaroundEn)}</div>
+        <div style="font-size:0.8rem;color:var(--text-muted);">${escapeHtml(localizedDuration)} • ${escapeHtml(localizedTurnaround)}</div>
         <ul style="margin:0;padding-left:18px;font-size:0.84rem;color:var(--text-secondary);">
-          ${tier.deliverablesEn.map((d) => `<li>${escapeHtml(d)}</li>`).join("")}
+          ${localizedDeliverables.map((d) => `<li>${escapeHtml(d)}</li>`).join("")}
         </ul>
+        ${highlightsBlockHtml}
         ${feedbackHtml}
-        <button type="button" class="btn-gold" style="margin-top:auto;" data-book-service="${escapeHtml(getServiceTierBookingValue(pkg, tier))}">
-          ${escapeHtml(t("bookTierBtn"))}
-        </button>
+        ${footerActionsHtml}
       </article>`;
     })
     .join("");
 
   initLazyBlurImages(container);
+}
+
+function renderHomeServices() {
+  const effectiveServices = getEffectiveStudioServices();
+  const result = filterAndSortHomeServices(effectiveServices, {
+    category: state.homeServiceCategory,
+    favoritesOnly: state.homeServiceFavoritesOnly,
+    favoriteIds: state.favoriteServiceIds,
+    sortOrder: state.homeServiceSort,
+    expanded: state.homeServicesExpanded,
+    collapsedLimit: 3
+  });
+
+  const toolbarEl = document.getElementById("homeServicesToolbar");
+  if (toolbarEl) {
+    toolbarEl.innerHTML = renderHomeServicesToolbarHtml({
+      services: effectiveServices,
+      category: state.homeServiceCategory,
+      favoritesOnly: state.homeServiceFavoritesOnly,
+      favoriteIds: state.favoriteServiceIds,
+      sortOrder: state.homeServiceSort,
+      visibleCount: result.visibleServices.length,
+      totalMatchingCount: result.allMatchingServices.length,
+      totalCatalogCount: result.totalCatalogCount,
+      canExpandToggle: result.canExpandToggle,
+      isExpanded: state.homeServicesExpanded,
+      lang: state.lang,
+      escapeHtml
+    });
+  }
+
+  const expandBtn = document.getElementById("homeServicesExpandBtn");
+  if (expandBtn) {
+    expandBtn.classList.toggle("hidden", !result.canExpandToggle);
+    expandBtn.setAttribute("aria-expanded", state.homeServicesExpanded ? "true" : "false");
+    expandBtn.textContent = state.homeServicesExpanded
+      ? t("homeServicesCollapseTop")
+      : `${t("homeServicesExpandAll")} (${result.totalCatalogCount})`;
+  }
+
+  if (!result.visibleServices.length) {
+    const gridEl = document.getElementById("homeFeaturedServicesGrid");
+    if (gridEl) {
+      gridEl.innerHTML = `<div class="studio-card catalog-empty-card">
+        <p style="margin:0;color:var(--text-secondary);">${escapeHtml(
+          state.homeServiceFavoritesOnly
+            ? state.lang === "hi"
+              ? "आपकी पसंदीदा सूची अभी खाली है। किसी पैकेज पर ♡ दबाकर उसे सहेजें।"
+              : "No saved favorite packages yet. Tap ♡ on any service card to bookmark it."
+            : state.lang === "hi"
+              ? "इस श्रेणी में कोई पैकेज नहीं मिला।"
+              : "No studio packages match this filter."
+        )}</p>
+        <button type="button" class="chip-btn" data-home-cat="all">${escapeHtml(
+          state.lang === "hi" ? "सभी पैकेज दिखाएँ" : "Show All Packages"
+        )}</button>
+      </div>`;
+    }
+    return;
+  }
+
+  renderServiceCards("homeFeaturedServicesGrid", result.visibleServices);
 }
 
 function getEffectiveStudioServices() {
@@ -1317,19 +1548,53 @@ function renderCatalog() {
     clearBtn.classList.toggle("hidden", !q);
   }
 
-  const filtered = effectiveServices.filter((pkg) => {
-    const catOk = state.catalogCategory === "all" || pkg.category === state.catalogCategory;
-    if (!catOk) return false;
-    if (!tokens.length) return true;
-    const tierText = (pkg.tiers || [])
-      .map((tr) => `${tr.tierNameEn || ""} ${tr.tierNameHi || ""} ${(tr.deliverablesEn || []).join(" ")} ${tr.priceFormatted || ""}`)
-      .join(" ");
-    const text = `${pkg.titleEn} ${pkg.titleHi} ${pkg.summaryEn} ${pkg.summaryHi || ""} ${pkg.tagEn} ${pkg.tagHi || ""} ${pkg.recommendedServiceType} ${tierText}`.toLowerCase();
-    return tokens.every((token) => text.includes(token));
+  const statsStripEl = document.getElementById("catalogStatsStrip");
+  if (statsStripEl) {
+    statsStripEl.innerHTML = renderCatalogHeaderStatsHtml({
+      services: effectiveServices,
+      lang: state.lang,
+      escapeHtml
+    });
+  }
+
+  const quickFiltersEl = document.getElementById("catalogQuickFiltersHost");
+  if (quickFiltersEl) {
+    quickFiltersEl.innerHTML = renderCatalogQuickFiltersHtml({
+      searchQuery: state.catalogSearch,
+      lang: state.lang,
+      escapeHtml
+    });
+  }
+
+  const budgetSortEl = document.getElementById("catalogBudgetSortHost");
+  if (budgetSortEl) {
+    budgetSortEl.innerHTML = renderCatalogBudgetAndSortHtml({
+      services: effectiveServices,
+      favoriteIds: state.favoriteServiceIds,
+      favoritesOnly: state.catalogFavoritesOnly,
+      budgetFilter: state.catalogBudget,
+      sortOrder: state.catalogSort,
+      lang: state.lang,
+      escapeHtml
+    });
+  }
+
+  const filtered = filterAndSortCatalogPackages(effectiveServices, {
+    category: state.catalogCategory,
+    searchQuery: state.catalogSearch,
+    budgetFilter: state.catalogBudget,
+    sortOrder: state.catalogSort,
+    favoritesOnly: state.catalogFavoritesOnly,
+    favoriteIds: state.favoriteServiceIds
   });
 
   const matchedPros = filterCatalogMatchingProfessionals(state.publicProfessionals, q);
-  const hasActiveFilter = Boolean(q) || state.catalogCategory !== "all";
+  const hasActiveFilter =
+    Boolean(q) ||
+    state.catalogCategory !== "all" ||
+    state.catalogBudget !== "all" ||
+    state.catalogSort !== "featured" ||
+    state.catalogFavoritesOnly;
   const resultsBar = document.getElementById("catalogResultsBar");
   const resultsCount = document.getElementById("catalogResultsCount");
   if (resultsBar && resultsCount) {
@@ -1348,7 +1613,54 @@ function renderCatalog() {
     }
   }
 
-  renderServiceCards("homeFeaturedServicesGrid", effectiveServices.filter((p) => p.isPopular).slice(0, 3));
+  const videoOnlyHost = document.getElementById("catalogWeddingVideoOnlyHost");
+  if (videoOnlyHost) {
+    const budgetAllowsVideoOnly =
+      state.catalogBudget === "all" || state.catalogBudget === "under_15k";
+    const showVideoOnly =
+      !state.catalogFavoritesOnly &&
+      budgetAllowsVideoOnly &&
+      (state.catalogCategory === "all" || state.catalogCategory === "production") &&
+      (!tokens.length ||
+        tokens.every((tok) =>
+          "wedding video shoot only videography 12000 12,000 album".includes(tok)
+        ));
+    videoOnlyHost.innerHTML = showVideoOnly
+      ? renderWeddingVideoOnlyCardHtml({
+          config: state.weddingVideoOnlyConfig,
+          lang: state.lang,
+          escapeHtml
+        })
+      : "";
+    videoOnlyHost.classList.toggle("hidden", !showVideoOnly);
+  }
+
+  const albumCatalogueHost = document.getElementById("catalogWeddingAlbumCatalogueHost");
+  if (albumCatalogueHost) {
+    const showAlbumCatalogue =
+      !state.catalogFavoritesOnly &&
+      (state.catalogCategory === "all" ||
+        state.catalogCategory === "photography" ||
+        state.catalogCategory === "production") &&
+      (!tokens.length ||
+        tokens.every((tok) =>
+          "wedding album catalogue catalog price list 12x18 12x24 14x18 12x36 glossy matte silky hd ntr luster velvet metallic embossed cover leather crystal acrylic designer luxury box sheet".includes(
+            tok
+          )
+        ));
+    albumCatalogueHost.innerHTML = showAlbumCatalogue
+      ? renderWeddingAlbumCatalogueHtml({
+          pricing: state.weddingAlbumPricing,
+          activeSizeId: state.albumCatalogueSizeFilter || "all",
+          isCollapsed: Boolean(state.albumCatalogueCollapsed),
+          lang: state.lang,
+          escapeHtml
+        })
+      : "";
+    albumCatalogueHost.classList.toggle("hidden", !showAlbumCatalogue);
+  }
+
+  renderHomeServices();
   if (!filtered.length && matchedPros.length) {
     const gridEl = document.getElementById("catalogGrid");
     if (gridEl) {
@@ -1365,6 +1677,37 @@ function renderCatalog() {
   }
 }
 
+const GALLERY_CATEGORY_I18N = {
+  All: "filterAll",
+  Fashion: "galCatFashion",
+  Editorial: "galCatEditorial",
+  Portrait: "galCatPortrait",
+  Bridal: "galCatBridal",
+  Commercial: "galCatCommercial",
+  "Video Reel": "galCatVideoReel"
+};
+
+function filterGalleryVisibleItems() {
+  const byCategory = getVisibleGalleryItems(state.galleryItems, state.galleryFilter);
+  const query = String(state.gallerySearch || "").trim().toLowerCase();
+  if (!query) return byCategory;
+  return byCategory.filter((item) => {
+    const haystack = [item.title, item.category, item.mediaType, item.status]
+      .filter(Boolean)
+      .join(" ")
+      .toLowerCase();
+    return haystack.includes(query);
+  });
+}
+
+function resetGalleryFilters() {
+  state.galleryFilter = "All";
+  state.gallerySearch = "";
+  const inputEl = document.getElementById("gallerySearchInput");
+  if (inputEl) inputEl.value = "";
+  renderGallery();
+}
+
 function renderGallery() {
   const categories = ["All", "Fashion", "Editorial", "Portrait", "Bridal", "Commercial", "Video Reel"];
   const galCounts = countGalleryByCategory(state.galleryItems, categories);
@@ -1373,18 +1716,42 @@ function renderGallery() {
     filterBar.innerHTML = categories
       .map((cat) => {
         const count = galCounts[cat] ?? 0;
-        return `<button type="button" class="chip-btn ${state.galleryFilter === cat ? "active" : ""}" data-gal-cat="${escapeHtml(cat)}"><span>${escapeHtml(cat)}</span><span class="filter-count-badge" data-gal-count="${escapeHtml(cat)}" aria-label="${count} items">${count}</span></button>`;
+        const labelKey = GALLERY_CATEGORY_I18N[cat];
+        const labelText = labelKey ? t(labelKey) : cat;
+        return `<button type="button" class="chip-btn ${state.galleryFilter === cat ? "active" : ""}" data-gal-cat="${escapeHtml(cat)}"><span>${escapeHtml(labelText)}</span><span class="filter-count-badge" data-gal-count="${escapeHtml(cat)}" aria-label="${count} items">${count}</span></button>`;
       })
       .join("");
   }
 
-  const visible = state.galleryItems.filter(
-    (item) => state.galleryFilter === "All" || item.category === state.galleryFilter
-  );
+  const visible = filterGalleryVisibleItems();
+  const hasActiveFilter = state.galleryFilter !== "All" || String(state.gallerySearch || "").trim().length > 0;
+  const metaEl = document.getElementById("galleryResultsMeta");
+  if (metaEl) {
+    metaEl.textContent = `${t("galleryShowingPrefix")} ${visible.length} ${t("galleryWorksSuffix")}`;
+  }
+  const clearBtn = document.getElementById("gallerySearchClearBtn");
+  if (clearBtn) {
+    clearBtn.classList.toggle("hidden", String(state.gallerySearch || "").trim().length === 0);
+  }
+  const resetBtn = document.getElementById("galleryResetFilterBtn");
+  if (resetBtn) {
+    resetBtn.classList.toggle("hidden", !hasActiveFilter);
+  }
 
-  const renderGrid = (elId, list) => {
+  const renderGrid = (elId, list, { allowEmptyState = false } = {}) => {
     const el = document.getElementById(elId);
     if (!el) return;
+    if (allowEmptyState && !list.length) {
+      el.innerHTML = `
+        <div class="studio-card gallery-empty-state">
+          <strong style="color: var(--gold);">${escapeHtml(t("galleryEmptyTitle"))}</strong>
+          <p style="margin: 4px 0 0; font-size: 0.85rem; color: var(--text-secondary);">${escapeHtml(t("galleryEmptyDesc"))}</p>
+          <div>
+            <button type="button" class="btn-outline btn-sm" data-gal-reset="true">${escapeHtml(t("galleryResetBtn"))}</button>
+          </div>
+        </div>`;
+      return;
+    }
     el.innerHTML = list
       .map(
         (item) => `
@@ -1409,7 +1776,7 @@ function renderGallery() {
   };
 
   renderGrid("homeShowcaseGrid", state.galleryItems.slice(0, 3));
-  renderGrid("galleryGrid", visible);
+  renderGrid("galleryGrid", visible, { allowEmptyState: true });
 }
 
 function getActiveTestimonials() {
@@ -1541,6 +1908,8 @@ function selectBookingCategory(categoryId, { syncServiceSelect = true } = {}) {
 function renderMyBookings() {
   renderOfflineBookingQueue();
   renderBookingCategoryTabs();
+  renderWeddingAlbumDesigner();
+  renderMyWeddingAlbumOrders();
   const el = document.getElementById("myBookingsList");
   const statusBar = document.getElementById("myBookingsStatusBar");
   const catSummaryEl = document.getElementById("myBookingsCategorySummary");
@@ -1554,8 +1923,9 @@ function renderMyBookings() {
 
   const activeCategoryId = resolveBookingCategoryId("", state.selectedBookingCategory);
   const activeCategoryLabel = getBookingCategoryLabel(activeCategoryId, state.lang);
+  const shootOnlyBookings = (state.myBookings || []).filter((b) => !isWeddingAlbumOrderRecord(b));
   const categoryBookings = filterCustomerCategoryBookings({
-    bookings: state.myBookings,
+    bookings: shootOnlyBookings,
     customerUid: state.user.uid,
     categoryId: activeCategoryId
   });
@@ -2395,6 +2765,35 @@ function renderAdminModelExperienceChart() {
 let adminBookingsUnsubscribe = null;
 let adminModelsUnsubscribe = null;
 let adminEmailAlertsUnsubscribe = null;
+let adminPaymentsUnsubscribe = null;
+
+function getAckLiveAlertsStorageKey(uid = "") {
+  const cleanUid = String(uid || "").trim();
+  return cleanUid ? `starartist_ack_admin_alerts_${cleanUid}` : "";
+}
+
+function loadAcknowledgedLiveAlertIds(uid = "") {
+  try {
+    const key = getAckLiveAlertsStorageKey(uid);
+    if (!key || typeof localStorage === "undefined") return new Set();
+    const raw = localStorage.getItem(key);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    return new Set(Array.isArray(parsed) ? parsed.map((x) => String(x || "").trim()).filter(Boolean) : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function saveAcknowledgedLiveAlertIds(uid = "", nextSet = new Set()) {
+  try {
+    const key = getAckLiveAlertsStorageKey(uid);
+    if (!key || typeof localStorage === "undefined") return;
+    localStorage.setItem(key, JSON.stringify([...nextSet]));
+  } catch {
+    // Ignore storage quota / privacy mode warnings
+  }
+}
 
 const adminBookingTracker = createRealtimeBookingTracker({
   getBookings: () => state.adminData.bookings,
@@ -2449,22 +2848,46 @@ function stopAdminRealtimeTracker() {
     }
     adminEmailAlertsUnsubscribe = null;
   }
+  if (typeof adminPaymentsUnsubscribe === "function") {
+    try {
+      adminPaymentsUnsubscribe();
+    } catch {
+      // Ignore cleanup error
+    }
+    adminPaymentsUnsubscribe = null;
+  }
   stopAdminChatSubscriptions();
   state._knownBookingIds = null;
   state._knownModelIds = null;
+  state._knownPaymentIds = null;
   state._prevAdminChatUnread = null;
+  state.adminAlertsError = "";
   adminBookingTracker.stop();
 }
 
 async function handleLiveAdminSubmissionAlerts(type, newItems = []) {
   if (!hasVerifiedAdminSession() || !Array.isArray(newItems) || !newItems.length) return;
   const cfg = normalizeAdminEmailAlertSettings(state.adminEmailAlertSettings);
-  const enabled = type === "model" ? cfg.modelAlertsEnabled : cfg.bookingAlertsEnabled;
+  const enabled =
+    type === "model"
+      ? cfg.modelAlertsEnabled
+      : type === "payment"
+      ? true
+      : cfg.bookingAlertsEnabled;
   if (!enabled) return;
 
   for (const item of newItems) {
     const recordId = String(item?.id || "").trim();
     if (!recordId) continue;
+    if (type === "payment") {
+      const normStatus = String(item?.paymentStatus || "").toLowerCase();
+      if (
+        normStatus !== "submitted for verification" &&
+        normStatus !== "refund requested"
+      ) {
+        continue;
+      }
+    }
     const alreadyLogged = (state.adminEmailAlerts || []).some(
       (a) => a?.type === type && String(a?.recordId || "") === recordId
     );
@@ -2482,9 +2905,22 @@ async function handleLiveAdminSubmissionAlerts(type, newItems = []) {
       }
     }
     if (cfg.browserAlertsEnabled) {
-      const displayName = type === "model" ? item.fullName || "Applicant" : item.clientName || "Client";
-      const toastKey = type === "model" ? "adminEmailAlertLiveModelToast" : "adminEmailAlertLiveBookingToast";
-      showToast(t(toastKey).replace("{name}", displayName));
+      const displayName =
+        type === "model"
+          ? item.fullName || "Applicant"
+          : type === "payment"
+          ? item.customerName || "Customer"
+          : item.clientName || "Client";
+      if (type === "payment") {
+        showToast(
+          state.lang === "hi"
+            ? `${displayName} से नया पेमेंट / रिफंड अपडेट प्राप्त हुआ!`
+            : `New payment / UTR update from ${displayName}!`
+        );
+      } else {
+        const toastKey = type === "model" ? "adminEmailAlertLiveModelToast" : "adminEmailAlertLiveBookingToast";
+        showToast(t(toastKey).replace("{name}", displayName));
+      }
     }
   }
 }
@@ -2512,6 +2948,10 @@ async function ensureAdminRealtimeTracker() {
           adminBookingTracker.setLiveConnected(true);
           if (!detected.initialized && detected.newItems.length > 0) {
             handleLiveAdminSubmissionAlerts("booking", detected.newItems);
+          }
+          updateHeaderNotificationsBadge();
+          if (state.route === "notifications") {
+            renderNotificationsView();
           }
           if (state.route === "admin") {
             renderAdminConsole();
@@ -2546,6 +2986,10 @@ async function ensureAdminRealtimeTracker() {
           if (!detected.initialized && detected.newItems.length > 0) {
             handleLiveAdminSubmissionAlerts("model", detected.newItems);
           }
+          updateHeaderNotificationsBadge();
+          if (state.route === "notifications") {
+            renderNotificationsView();
+          }
           if (state.route === "admin") {
             renderAdminConsole();
           }
@@ -2567,6 +3011,7 @@ async function ensureAdminRealtimeTracker() {
             stopAdminRealtimeTracker();
             return;
           }
+          state.adminAlertsError = "";
           state.adminEmailAlerts = liveAlerts;
           updateHeaderNotificationsBadge();
           if (state.route === "notifications") {
@@ -2577,15 +3022,78 @@ async function ensureAdminRealtimeTracker() {
           }
         },
         onError: (err) => {
+          state.adminAlertsError = err?.message || "Unable to sync Admin email alerts.";
+          if (state.route === "notifications") {
+            renderNotificationsView();
+          }
           console.warn("Realtime email alerts listener warning:", err?.message || err);
         }
       });
     } catch (err) {
+      state.adminAlertsError = err?.message || "Unable to start Admin alerts listener.";
       console.warn("Unable to start real-time email alerts listener:", err?.message || err);
     }
   }
 
+  if (!adminPaymentsUnsubscribe && state.firebaseReady) {
+    try {
+      adminPaymentsUnsubscribe = await adminSubscribeAllBookingPaymentsRealtime({
+        onPayments: (livePayments) => {
+          if (!hasVerifiedAdminSession()) {
+            stopAdminRealtimeTracker();
+            return;
+          }
+          const detected = detectNewAdminAlertItems({
+            prevIds: state._knownPaymentIds,
+            items: livePayments
+          });
+          state._knownPaymentIds = detected.nextIds;
+          state.adminBookingPayments = livePayments;
+          if (!detected.initialized && detected.newItems.length > 0) {
+            handleLiveAdminSubmissionAlerts("payment", detected.newItems);
+          }
+          updateHeaderNotificationsBadge();
+          if (state.route === "notifications") {
+            renderNotificationsView();
+          }
+          if (state.route === "admin" && state.adminQrUploadState?.status !== "uploading") {
+            renderAdminConsole();
+          }
+        },
+        onError: (err) => {
+          console.warn("Realtime bookingPayments listener warning:", err?.message || err);
+        }
+      });
+    } catch (err) {
+      console.warn("Unable to start real-time payments listener:", err?.message || err);
+    }
+  }
+
   await ensureAdminChatSubscription();
+}
+
+async function bootstrapAdminInboxAlertsOnSignIn() {
+  if (!hasVerifiedAdminSession() || !state.firebaseReady) return;
+  try {
+    const [alertSettings, alertLogs, allPayments] = await Promise.all([
+      adminFetchEmailAlertSettings().catch(() => state.adminEmailAlertSettings),
+      adminFetchEmailAlerts().catch(() => state.adminEmailAlerts),
+      adminFetchAllBookingPayments().catch(() => state.adminBookingPayments || [])
+    ]);
+    state.adminEmailAlertSettings = normalizeAdminEmailAlertSettings(alertSettings);
+    state.adminEmailAlerts = Array.isArray(alertLogs) ? alertLogs : [];
+    state.adminBookingPayments = Array.isArray(allPayments) ? allPayments : [];
+    updateHeaderNotificationsBadge();
+    if (state.route === "notifications") {
+      renderNotificationsView();
+    }
+    await ensureAdminRealtimeTracker();
+  } catch (err) {
+    state.adminAlertsError = err?.message || "Unable to load Admin inbox alerts.";
+    if (state.route === "notifications") {
+      renderNotificationsView();
+    }
+  }
 }
 
 function renderAdminBookingTracker() {
@@ -2695,12 +3203,17 @@ function renderAdminConsole() {
   const registeredCompanies = Array.isArray(state.adminData.companies) ? state.adminData.companies : [];
   const stats = document.getElementById("adminStatsGrid");
   if (stats) {
+    const totalBookingsLbl = state.lang === "hi" ? t("adminStatBookings") : "Total Bookings";
+    const modelsLbl = state.lang === "hi" ? t("adminStatModels") : "18+ Models";
+    const companyReqLbl = state.lang === "hi" ? t("adminStatCompanies") : "Company Requests";
+    const gallerySubLbl = state.lang === "hi" ? t("adminStatGallery") : "Gallery Submissions";
+    const announcementsLbl = state.lang === "hi" ? t("adminStatAnnouncements") : "Announcements";
     stats.innerHTML = `
-      <div class="studio-card"><div class="stat-value">${state.adminData.bookings.length}</div><div class="stat-label">Total Bookings</div></div>
-      <div class="studio-card"><div class="stat-value">${state.adminData.models.length}</div><div class="stat-label">18+ Models</div></div>
-      <div class="studio-card"><div class="stat-value">${companyRequests.length}</div><div class="stat-label">Company Requests</div></div>
-      <div class="studio-card"><div class="stat-value">${state.adminData.gallery.length}</div><div class="stat-label">Gallery Submissions</div></div>
-      <div class="studio-card"><div class="stat-value">${state.adminData.announcements.length}</div><div class="stat-label">Announcements</div></div>`;
+      <div class="studio-card"><div class="stat-value">${state.adminData.bookings.length}</div><div class="stat-label">${escapeHtml(totalBookingsLbl)}</div></div>
+      <div class="studio-card"><div class="stat-value">${state.adminData.models.length}</div><div class="stat-label">${escapeHtml(modelsLbl)}</div></div>
+      <div class="studio-card"><div class="stat-value">${companyRequests.length}</div><div class="stat-label">${escapeHtml(companyReqLbl)}</div></div>
+      <div class="studio-card"><div class="stat-value">${state.adminData.gallery.length}</div><div class="stat-label">${escapeHtml(gallerySubLbl)}</div></div>
+      <div class="studio-card"><div class="stat-value">${state.adminData.announcements.length}</div><div class="stat-label">${escapeHtml(announcementsLbl)}</div></div>`;
   }
 
   renderAdminBookingTracker();
@@ -2725,7 +3238,8 @@ function renderAdminConsole() {
     companies: companyRequests.length,
     gallery: state.adminData.gallery.length,
     announcements: state.adminData.announcements.length,
-    "wedding-packages": 3,
+    "wedding-packages": 4,
+    "album-orders": (state.adminData.bookings || []).filter(isWeddingAlbumOrderRecord).length,
     "email-alerts": emailAlertSummary.unread > 0 ? emailAlertSummary.unread : emailAlertSummary.total,
     "pro-registrations": proList.length,
     "pro-hiring": hiringList.length,
@@ -2803,27 +3317,54 @@ function renderAdminConsole() {
       escapeHtml
     });
   } else if (state.adminTab === "gallery") {
-    body.innerHTML = state.adminData.gallery
-      .map(
-        (g) => `
+    const galleryItems = Array.isArray(state.adminData.gallery) ? state.adminData.gallery : [];
+    body.innerHTML = galleryItems.length
+      ? galleryItems
+          .map(
+            (g) => `
       <div class="studio-card">
         <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;">
           <strong>${escapeHtml(g.title)} (${escapeHtml(g.category)})</strong>
           <span class="badge status-${String(g.status || "pending").toLowerCase()}">${escapeHtml(g.status)}</span>
         </div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <button type="button" class="chip-btn" data-adm-gal-id="${escapeHtml(g.id)}" data-adm-gal-st="approved">Approve</button>
-          <button type="button" class="chip-btn" data-adm-gal-id="${escapeHtml(g.id)}" data-adm-gal-st="rejected">Reject</button>
-          <button type="button" class="btn-danger" data-adm-gal-del="${escapeHtml(g.id)}">Delete</button>
+        <div class="action-row" style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="chip-btn" data-adm-gal-id="${escapeHtml(g.id)}" data-adm-gal-st="approved">${escapeHtml(t("adminGalleryApproveBtn"))}</button>
+          <button type="button" class="chip-btn" data-adm-gal-id="${escapeHtml(g.id)}" data-adm-gal-st="rejected">${escapeHtml(t("adminGalleryRejectBtn"))}</button>
+          <button type="button" class="btn-danger" data-adm-gal-del="${escapeHtml(g.id)}">${escapeHtml(t("adminGalleryDeleteBtn"))}</button>
         </div>
       </div>`
-      )
-      .join("");
+          )
+          .join("")
+      : `<div class="studio-card"><p style="margin:0;color:var(--text-secondary);">${escapeHtml(t("adminGalleryEmpty"))}</p></div>`;
   } else if (state.adminTab === "wedding-packages") {
-    body.innerHTML = renderAdminWeddingPackagesSectionHtml({
+    const baseWeddingHtml = renderAdminWeddingPackagesSectionHtml({
       services: getEffectiveStudioServices(),
       savingTierId: state.savingWeddingTierId,
       t,
+      escapeHtml
+    });
+    const videoOnlyControlHtml = renderAdminWeddingVideoOnlyControlHtml({
+      config: state.weddingVideoOnlyConfig,
+      lang: state.lang,
+      escapeHtml
+    });
+    const albumPricingHtml = renderAdminAlbumPricingEditorHtml({
+      pricing: state.weddingAlbumPricing,
+      selectedSizeId: state.adminAlbumPricingSizeId,
+      lang: state.lang,
+      escapeHtml
+    });
+    body.innerHTML = `${baseWeddingHtml}${videoOnlyControlHtml}${albumPricingHtml}`;
+  } else if (state.adminTab === "album-orders") {
+    const parsedAlbumOrders = (state.adminData.bookings || [])
+      .filter(isWeddingAlbumOrderRecord)
+      .map(parseWeddingAlbumOrderRecord)
+      .filter(Boolean);
+    body.innerHTML = renderAdminAlbumOrdersTabHtml({
+      orders: parsedAlbumOrders,
+      filterStatus: state.adminAlbumOrdersFilter,
+      updatingOrderId: state.adminUpdatingAlbumOrderId,
+      lang: state.lang,
       escapeHtml
     });
   } else if (state.adminTab === "email-alerts") {
@@ -2935,6 +3476,7 @@ function renderAdminConsole() {
       paymentConfig: state.paymentConfig || DEFAULT_PAYMENT_CONFIG,
       qrUploadState: state.adminQrUploadState || null,
       filterStatus: state.adminPaymentFilter || "all",
+      searchQuery: state.adminPaymentSearch || "",
       lang: state.lang,
       t,
       escapeHtml
@@ -3097,19 +3639,27 @@ async function refreshCloudData() {
       renderTestimonialCarousel();
       renderProNetworkView();
       renderCustomerPortalView({ checkUrlDeepLink: state.route === "portal" });
+      state.acknowledgedLiveAlertIds = loadAcknowledgedLiveAlertIds(user.uid);
       updateHeaderNotificationsBadge();
       if (state.route === "notifications") {
         renderNotificationsView();
       }
       await startUserNotificationsSubscription();
       await startUserPrivateChatSubscription();
-      if (state.isAdmin && state.route === "admin") {
-        await loadAdminConsole();
+      if (state.isAdmin) {
+        if (state.route === "admin") {
+          await loadAdminConsole();
+        } else {
+          await bootstrapAdminInboxAlertsOnSignIn();
+        }
       }
     } else {
       state.reviews = [];
       state.myModels = [];
       state.myNotifications = [];
+      state.userNotificationsError = "";
+      state.adminAlertsError = "";
+      state.acknowledgedLiveAlertIds = new Set();
       state.myUserProfile = null;
       state.myContentCreatorProfile = null;
       state.creatorPhotoDraft = "";
@@ -3282,10 +3832,66 @@ function updateFirebaseUiStatus() {
   applyTranslations();
 }
 
+function renderWeddingAlbumDesigner() {
+  const host = document.getElementById("weddingAlbumDesignerHost");
+  if (!host) return;
+  const existingWeddingBookings = (state.myBookings || []).filter(
+    (b) =>
+      !isWeddingAlbumOrderRecord(b) &&
+      resolveBookingCategoryId(b.serviceType, b.categoryId) === "wedding" &&
+      String(b.status || "").toLowerCase() !== "cancelled" &&
+      String(b.status || "").toLowerCase() !== "rejected"
+  );
+  const customerDefaults = {
+    customerName: state.user?.displayName || "",
+    phoneNumber: "",
+    weddingDate: document.getElementById("bookingDate")?.value || ""
+  };
+  host.innerHTML = renderWeddingAlbumDesignerHtml({
+    selection: state.albumDesignerSelection,
+    pricing: state.weddingAlbumPricing,
+    existingWeddingBookings,
+    lastSubmittedOrder: state.lastSubmittedAlbumOrder,
+    customerDefaults,
+    isSignedIn: isAuthenticatedMember(state.user),
+    isSubmitting: state.isSubmittingAlbumOrder,
+    lang: state.lang,
+    escapeHtml
+  });
+}
+
+function renderMyWeddingAlbumOrders() {
+  const listEl = document.getElementById("myWeddingAlbumOrdersList");
+  if (!listEl) return;
+  if (!state.user) {
+    listEl.innerHTML = `<p style="color:var(--text-secondary);margin:0;">${escapeHtml(t("authRequiredNotice"))}</p>`;
+    return;
+  }
+  const albumOrders = (state.myBookings || [])
+    .filter((b) => b.userId === state.user.uid && isWeddingAlbumOrderRecord(b))
+    .map(parseWeddingAlbumOrderRecord)
+    .filter(Boolean);
+  listEl.innerHTML = renderCustomerAlbumOrdersHtml({
+    orders: albumOrders,
+    lang: state.lang,
+    escapeHtml
+  });
+}
+
 function renderBookingWeddingSummary() {
   const select = document.getElementById("bookingService");
   const box = document.getElementById("bookingWeddingSummary");
   if (!select || !box) return;
+  if (isWeddingVideoOnlyServiceValue(select.value)) {
+    state.selectedWeddingAddonIds = [];
+    box.innerHTML = renderWeddingVideoOnlyBookingSummaryHtml({
+      config: state.weddingVideoOnlyConfig,
+      lang: state.lang,
+      escapeHtml
+    });
+    box.classList.remove("hidden");
+    return;
+  }
   const matchedTier = findWeddingTierByBookingValue(getEffectiveStudioServices(), select.value);
   if (!matchedTier) {
     state.selectedWeddingAddonIds = [];
@@ -3327,6 +3933,13 @@ function populateBookingServicesDropdown() {
       }
     });
   });
+
+  if (state.weddingVideoOnlyConfig?.available !== false) {
+    weddingOptions.push({
+      value: WEDDING_VIDEO_ONLY_BOOKING_VALUE,
+      label: `Wedding Video Shoot Only (${state.weddingVideoOnlyConfig.priceFormatted} • Video Only / No Photo or Album)`
+    });
+  }
 
   const weddingGroupHtml = weddingOptions.length
     ? `<optgroup label="Wedding Packages">${weddingOptions
@@ -3637,10 +4250,145 @@ function wireEvents() {
       return;
     }
 
+    const catQuickBtn = e.target.closest("[data-cat-quick]");
+    if (catQuickBtn) {
+      const token = catQuickBtn.getAttribute("data-cat-quick") || "";
+      const isSame = state.catalogSearch.trim().toLowerCase() === token.trim().toLowerCase();
+      state.catalogSearch = isSame ? "" : token;
+      const input = document.getElementById("catalogSearchInput");
+      if (input) input.value = state.catalogSearch;
+      renderCatalog();
+      return;
+    }
+
+    const catBudgetBtn = e.target.closest("[data-cat-budget]");
+    if (catBudgetBtn) {
+      state.catalogBudget = catBudgetBtn.getAttribute("data-cat-budget") || "all";
+      renderCatalog();
+      return;
+    }
+
+    const catSortBtn = e.target.closest("[data-cat-sort]");
+    if (catSortBtn) {
+      state.catalogSort = catSortBtn.getAttribute("data-cat-sort") || "featured";
+      renderCatalog();
+      return;
+    }
+
+    const catFavFilterBtn = e.target.closest("[data-cat-fav-filter]");
+    if (catFavFilterBtn) {
+      state.catalogFavoritesOnly = !state.catalogFavoritesOnly;
+      renderCatalog();
+      return;
+    }
+
+    const toggleHighlightsBtn = e.target.closest("[data-toggle-highlights]");
+    if (toggleHighlightsBtn) {
+      const pkgId = toggleHighlightsBtn.getAttribute("data-toggle-highlights") || "";
+      if (pkgId) {
+        state.expandedCatalogHighlights[pkgId] = !state.expandedCatalogHighlights[pkgId];
+        renderCatalog();
+      }
+      return;
+    }
+
+    const homeCatBtn = e.target.closest("[data-home-cat]");
+    if (homeCatBtn) {
+      state.homeServiceCategory = homeCatBtn.getAttribute("data-home-cat") || "all";
+      state.homeServiceFavoritesOnly = false;
+      renderHomeServices();
+      return;
+    }
+
+    const homeFavFilterBtn = e.target.closest("[data-home-fav-filter]");
+    if (homeFavFilterBtn) {
+      state.homeServiceFavoritesOnly = !state.homeServiceFavoritesOnly;
+      renderHomeServices();
+      return;
+    }
+
+    const homeSortBtn = e.target.closest("[data-home-sort]");
+    if (homeSortBtn) {
+      state.homeServiceSort = homeSortBtn.getAttribute("data-home-sort") || "featured";
+      renderHomeServices();
+      return;
+    }
+
+    const homeExpandBtn = e.target.closest("[data-home-services-expand]");
+    if (homeExpandBtn) {
+      state.homeServicesExpanded = !state.homeServicesExpanded;
+      renderHomeServices();
+      return;
+    }
+
+    const favServiceBtn = e.target.closest("[data-toggle-fav-service]");
+    if (favServiceBtn) {
+      const pkgId = favServiceBtn.getAttribute("data-toggle-fav-service") || "";
+      const wasFav = (state.favoriteServiceIds || []).includes(pkgId);
+      state.favoriteServiceIds = saveFavoriteServiceIds(toggleFavoriteServiceId(state.favoriteServiceIds, pkgId));
+      renderCatalog();
+      showToast(wasFav ? t("homeFavRemovedToast") : t("homeFavAddedToast"));
+      return;
+    }
+
+    const shareServiceBtn = e.target.closest("[data-share-service]");
+    if (shareServiceBtn) {
+      const pkgId = shareServiceBtn.getAttribute("data-share-service") || "";
+      const pkg = getEffectiveStudioServices().find((item) => item.id === pkgId);
+      if (pkg) {
+        const selectedTierId =
+          state.selectedTiers[pkg.id] ||
+          pkg.tiers.find((x) => x.isRecommended)?.id ||
+          pkg.tiers[0]?.id;
+        const activeTier = pkg.tiers.find((x) => x.id === selectedTierId) || pkg.tiers[0];
+        const payload = buildPackageSharePayload(
+          pkg,
+          activeTier,
+          state.lang,
+          typeof window !== "undefined" ? `${window.location.origin}/#home` : ""
+        );
+        if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+          try {
+            await navigator.share(payload);
+            showToast(t("homeShareSuccessToast"));
+            return;
+          } catch (shareErr) {
+            if (shareErr?.name === "AbortError") return;
+          }
+        }
+        if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+          try {
+            await navigator.clipboard.writeText(`${payload.text}\n${payload.url}`);
+            showToast(t("homeShareCopiedToast"));
+            return;
+          } catch {
+            // Fall through to WhatsApp/toast notice
+          }
+        }
+        showToast(t("homeShareCopiedToast"));
+      }
+      return;
+    }
+
+    const galResetBtn = e.target.closest("[data-gal-reset]");
+    if (galResetBtn) {
+      resetGalleryFilters();
+      return;
+    }
+
     const galCatBtn = e.target.closest("[data-gal-cat]");
     if (galCatBtn) {
       state.galleryFilter = galCatBtn.getAttribute("data-gal-cat") || "All";
       renderGallery();
+      return;
+    }
+
+    const jumpBtn = e.target.closest("[data-jump-target]");
+    if (jumpBtn) {
+      const targetId = jumpBtn.getAttribute("data-jump-target") || "";
+      const bar = jumpBtn.closest(".quick-jump-bar");
+      bar?.querySelectorAll("[data-jump-target]").forEach((btn) => btn.classList.toggle("active", btn === jumpBtn));
+      document.getElementById(targetId)?.scrollIntoView({ behavior: "smooth", block: "start" });
       return;
     }
 
@@ -3650,7 +4398,7 @@ function wireEvents() {
       const fromGalleryGrid = Boolean(cardLightbox.closest("#galleryGrid"));
       const folderName = fromGalleryGrid ? state.galleryFilter : "All";
       const pool = fromGalleryGrid
-        ? getVisibleGalleryItems(state.galleryItems, state.galleryFilter)
+        ? filterGalleryVisibleItems()
         : [...state.galleryItems];
       const idx = pool.findIndex((g) => g.id === id);
       if (idx >= 0) {
@@ -4532,8 +5280,12 @@ function wireEvents() {
       const nextFilter = btn.getAttribute("data-notif-filter") || "all";
       state.notificationFilter = nextFilter;
       renderNotificationsView();
+    } else if (e.target.closest("[data-notif-retry]")) {
+      await retryNotificationsSync();
     } else if (e.target.closest("#notifMarkAllReadBtn")) {
       await markAllUnifiedNotificationsRead();
+    } else if (e.target.closest("#notifPushEnableBtn")) {
+      await requestBrowserNotificationPermissionUi();
     } else if (e.target.closest("[data-mark-notif-read]")) {
       const btn = e.target.closest("[data-mark-notif-read]");
       const notifId = btn.getAttribute("data-mark-notif-read") || "";
@@ -4544,10 +5296,14 @@ function wireEvents() {
     } else if (e.target.closest("[data-open-notif-route]")) {
       const btn = e.target.closest("[data-open-notif-route]");
       const targetRoute = btn.getAttribute("data-open-notif-route") || "portal";
+      const targetAdminTab = btn.getAttribute("data-open-notif-admin-tab") || "";
       const notifId = btn.getAttribute("data-open-notif-id") || "";
       const source = btn.getAttribute("data-notif-source") || "user_notification";
       if (notifId) {
         await markUnifiedNotificationRead(notifId, source, { silent: true });
+      }
+      if (targetRoute === "admin" && targetAdminTab && hasVerifiedAdminSession()) {
+        state.adminTab = targetAdminTab;
       }
       navigateTo(targetRoute);
     } else if (e.target.closest("[data-profile-photo-src]")) {
@@ -4800,6 +5556,19 @@ function wireEvents() {
       return;
     }
 
+    const paySearchInput = e.target.closest("#adminPaymentSearchInput");
+    if (paySearchInput && hasVerifiedAdminSession()) {
+      state.adminPaymentSearch = paySearchInput.value || "";
+      renderAdminConsole();
+      const restored = document.getElementById("adminPaymentSearchInput");
+      if (restored) {
+        restored.focus();
+        const len = restored.value.length;
+        restored.setSelectionRange?.(len, len);
+      }
+      return;
+    }
+
     const admNotesInput = e.target.closest("[data-adm-model-notes]");
     if (admNotesInput) {
       const modelId = admNotesInput.getAttribute("data-adm-model-notes");
@@ -4848,6 +5617,9 @@ function wireEvents() {
   const resetCatalogFilters = ({ focusInput = false } = {}) => {
     state.catalogSearch = "";
     state.catalogCategory = "all";
+    state.catalogBudget = "all";
+    state.catalogSort = "featured";
+    state.catalogFavoritesOnly = false;
     const input = document.getElementById("catalogSearchInput");
     if (input) {
       input.value = "";
@@ -4953,14 +5725,37 @@ function wireEvents() {
     }
   });
 
+  document.getElementById("gallerySearchInput")?.addEventListener("input", (e) => {
+    state.gallerySearch = e.target.value || "";
+    renderGallery();
+  });
+
+  document.getElementById("gallerySearchClearBtn")?.addEventListener("click", () => {
+    state.gallerySearch = "";
+    const inputEl = document.getElementById("gallerySearchInput");
+    if (inputEl) {
+      inputEl.value = "";
+      inputEl.focus();
+    }
+    renderGallery();
+  });
+
+  document.getElementById("galleryResetFilterBtn")?.addEventListener("click", () => {
+    resetGalleryFilters();
+  });
+
   document.getElementById("langToggleBtn")?.addEventListener("click", () => {
     state.lang = state.lang === "en" ? "hi" : "en";
     localStorage.setItem("star_artist_lang", state.lang);
     applyTranslations();
     if (isAuthenticatedMember(state.user)) {
       renderCatalog();
+      renderGallery();
+      renderBookingCategoryTabs();
+      renderBookingSlotCalendar();
       renderTestimonialCarousel();
       renderMyBookings();
+      renderMyModels();
       renderPublicModels();
       renderSelectedRequestedModels();
       renderMyCompanyBookings();
@@ -7121,16 +7916,245 @@ function wireEvents() {
 
   document.addEventListener("input", (e) => {
     const priceInput = e.target.closest("[data-admin-wedding-price-input]");
-    if (!priceInput) return;
-    const tierId = priceInput.getAttribute("data-admin-wedding-price-input");
-    const previewEl = document.querySelector(`[data-admin-wedding-price-preview="${tierId}"]`);
-    if (previewEl) {
-      const parsed = Number.parseInt(String(priceInput.value || "").replace(/[^\d]/g, ""), 10);
-      previewEl.textContent = Number.isInteger(parsed) && parsed > 0 ? formatInrCurrency(parsed) : "₹0";
+    if (priceInput) {
+      const tierId = priceInput.getAttribute("data-admin-wedding-price-input");
+      const previewEl = document.querySelector(`[data-admin-wedding-price-preview="${tierId}"]`);
+      if (previewEl) {
+        const parsed = Number.parseInt(String(priceInput.value || "").replace(/[^\d]/g, ""), 10);
+        previewEl.textContent = Number.isInteger(parsed) && parsed > 0 ? formatInrCurrency(parsed) : "₹0";
+      }
+      return;
+    }
+
+    if (e.target.id === "adminVideoOnlyPriceInput") {
+      const previewEl = document.querySelector("[data-admin-video-only-preview]");
+      if (previewEl) {
+        const parsed = Number.parseInt(String(e.target.value || "").replace(/[^\d]/g, ""), 10);
+        previewEl.textContent = Number.isInteger(parsed) && parsed > 0 ? formatInrCurrency(parsed) : "₹0";
+      }
+      return;
+    }
+
+    const albumField = e.target.closest("[data-album-calc-field]");
+    if (albumField) {
+      const key = albumField.getAttribute("data-album-calc-field");
+      if (key === "sheets") {
+        const rawVal = Number.parseInt(String(albumField.value || ""), 10);
+        if (Number.isFinite(rawVal) && rawVal >= 1 && rawVal <= 300) {
+          state.albumDesignerSelection.sheets = rawVal;
+          renderWeddingAlbumDesigner();
+          const reEl = document.getElementById("albumSheetsInput");
+          if (reEl) {
+            reEl.focus();
+            try {
+              reEl.setSelectionRange(String(rawVal).length, String(rawVal).length);
+            } catch {
+              // Ignore number input selectionRange unsupported in some browsers
+            }
+          }
+        }
+      }
+      return;
+    }
+
+    if (e.target.id === "albumCustomerName") {
+      state.albumDesignerSelection.customerName = e.target.value;
+    } else if (e.target.id === "albumCustomerPhone") {
+      state.albumDesignerSelection.phoneNumber = e.target.value;
+    } else if (e.target.id === "albumWeddingDate") {
+      state.albumDesignerSelection.weddingDate = e.target.value;
+    } else if (e.target.id === "albumCustomerNotes") {
+      state.albumDesignerSelection.customerNotes = e.target.value;
     }
   });
 
+  document.addEventListener("change", (e) => {
+    const albumField = e.target.closest("[data-album-calc-field]");
+    if (!albumField) return;
+    const key = albumField.getAttribute("data-album-calc-field");
+    if (!key) return;
+    if (key === "sheets") {
+      const parsed = Number.parseInt(String(albumField.value || "20"), 10);
+      state.albumDesignerSelection.sheets = Number.isFinite(parsed) ? Math.min(Math.max(parsed, 1), 300) : 20;
+    } else {
+      state.albumDesignerSelection[key] = albumField.value;
+    }
+    renderWeddingAlbumDesigner();
+  });
+
   document.addEventListener("click", async (e) => {
+    const bookVideoOnlyBtn = e.target.closest("[data-book-wedding-video-only]");
+    if (bookVideoOnlyBtn) {
+      if (state.weddingVideoOnlyConfig?.available === false) {
+        showToast(state.lang === "hi" ? "Wedding Video Shoot Only वर्तमान में अनुपलब्ध है।" : "Wedding Video Shoot Only is currently unavailable.");
+        return;
+      }
+      navigateTo("booking");
+      state.selectedBookingCategory = "wedding";
+      populateBookingServicesDropdown();
+      const select = document.getElementById("bookingService");
+      if (select) {
+        select.value = WEDDING_VIDEO_ONLY_BOOKING_VALUE;
+        renderBookingWeddingSummary();
+        renderBookingCategoryTabs();
+        renderBookingSlotCalendar();
+        renderMyBookings();
+      }
+      return;
+    }
+
+    const catalogueCollapseBtn = e.target.closest("[data-catalogue-collapse-toggle]");
+    if (catalogueCollapseBtn) {
+      state.albumCatalogueCollapsed = !state.albumCatalogueCollapsed;
+      renderCatalog();
+      return;
+    }
+
+    const catalogueSizeTabBtn = e.target.closest("[data-catalogue-size-tab]");
+    if (catalogueSizeTabBtn) {
+      const nextFilter = catalogueSizeTabBtn.getAttribute("data-catalogue-size-tab") || "all";
+      state.albumCatalogueSizeFilter = nextFilter;
+      state.albumCatalogueCollapsed = false;
+      renderCatalog();
+      return;
+    }
+
+    const catalogueOrderBtn = e.target.closest("[data-catalogue-order-now]");
+    if (catalogueOrderBtn) {
+      const chosenSizeId = String(catalogueOrderBtn.getAttribute("data-catalogue-order-now") || "").trim();
+      if (chosenSizeId) {
+        state.albumDesignerSelection.sizeId = chosenSizeId;
+      }
+      state.selectedBookingCategory = "wedding";
+      navigateTo("booking");
+      renderBookingCategoryTabs();
+      renderWeddingAlbumDesigner();
+      const scrollToCalculator = () => {
+        const target = document.getElementById("weddingAlbumCollectionSection");
+        if (target) {
+          target.scrollIntoView({ behavior: "smooth", block: "start" });
+        }
+        const sizeSelect = document.getElementById("albumSizeSelect");
+        if (sizeSelect && chosenSizeId) {
+          sizeSelect.value = chosenSizeId;
+        }
+      };
+      if (typeof requestAnimationFrame === "function") {
+        requestAnimationFrame(scrollToCalculator);
+      } else {
+        scrollToCalculator();
+      }
+      return;
+    }
+
+    const openAlbumBtn = e.target.closest("[data-open-album-designer]");
+    if (openAlbumBtn) {
+      navigateTo("booking");
+      state.selectedBookingCategory = "wedding";
+      renderWeddingAlbumDesigner();
+      const target = document.getElementById("weddingAlbumCollectionSection");
+      if (target) {
+        target.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+      return;
+    }
+
+    const quickPaperBtn = e.target.closest("[data-album-quick-paper]");
+    if (quickPaperBtn) {
+      const paperId = quickPaperBtn.getAttribute("data-album-quick-paper");
+      if (paperId) {
+        state.albumDesignerSelection.paperId = paperId;
+        renderWeddingAlbumDesigner();
+      }
+      return;
+    }
+
+    const albumSizeTabBtn = e.target.closest("[data-admin-album-size-tab]");
+    if (albumSizeTabBtn) {
+      const nextSize = albumSizeTabBtn.getAttribute("data-admin-album-size-tab");
+      if (nextSize) {
+        state.adminAlbumPricingSizeId = nextSize;
+        renderAdminConsole();
+      }
+      return;
+    }
+
+    const resetVideoOnlyBtn = e.target.closest("[data-admin-video-only-reset]");
+    if (resetVideoOnlyBtn) {
+      if (!hasVerifiedAdminSession()) {
+        showToast(t("adminAccessDeniedToast"));
+        return;
+      }
+      state.weddingVideoOnlyConfig = resetWeddingVideoOnlyConfig();
+      renderCatalog();
+      populateBookingServicesDropdown();
+      renderAdminConsole();
+      showToast(state.lang === "hi" ? "Wedding Video Shoot Only ₹12,000 डिफ़ॉल्ट पर रीसेट हो गया।" : "Wedding Video Shoot Only reset to ₹12,000 default.");
+      return;
+    }
+
+    const resetAlbumPricingBtn = e.target.closest("[data-admin-album-pricing-reset]");
+    if (resetAlbumPricingBtn) {
+      if (!hasVerifiedAdminSession()) {
+        showToast(t("adminAccessDeniedToast"));
+        return;
+      }
+      state.weddingAlbumPricing = resetWeddingAlbumPricing();
+      renderCatalog();
+      renderWeddingAlbumDesigner();
+      renderAdminConsole();
+      showToast(state.lang === "hi" ? "सभी Album Price List डिफ़ॉल्ट कीमतों पर रीसेट हो गई। पुराने ऑर्डर अपरिवर्तित हैं।" : "All Wedding Album prices reset to studio defaults. Existing orders remain unchanged.");
+      return;
+    }
+
+    const albumFilterBtn = e.target.closest("[data-admin-album-filter]");
+    if (albumFilterBtn) {
+      state.adminAlbumOrdersFilter = albumFilterBtn.getAttribute("data-admin-album-filter") || "all";
+      renderAdminConsole();
+      return;
+    }
+
+    const albumStatusSaveBtn = e.target.closest("[data-admin-album-status-save]");
+    if (albumStatusSaveBtn) {
+      if (!hasVerifiedAdminSession()) {
+        showToast(t("adminAccessDeniedToast"));
+        return;
+      }
+      const orderId = albumStatusSaveBtn.getAttribute("data-admin-album-status-save");
+      const cardScope = albumStatusSaveBtn.closest(".admin-album-order-card, .admin-cat-booking-card");
+      const sel =
+        cardScope?.querySelector(`[data-admin-album-status-select="${orderId}"]`) ||
+        document.querySelector(`[data-admin-album-status-select="${orderId}"]`);
+      if (!orderId || !sel) return;
+      const nextAlbumStatus = sel.value;
+      state.adminUpdatingAlbumOrderId = orderId;
+      renderAdminConsole();
+      try {
+        const res = await adminUpdateWeddingAlbumOrderStatus(orderId, nextAlbumStatus);
+        state.adminData.bookings = (state.adminData.bookings || []).map((b) =>
+          b.id === orderId ? { ...b, status: res.status, notes: res.notes } : b
+        );
+        state.myBookings = (state.myBookings || []).map((b) =>
+          b.id === orderId ? { ...b, status: res.status, notes: res.notes } : b
+        );
+        renderMyWeddingAlbumOrders();
+        if (typeof renderCustomerPortal === "function") {
+          renderCustomerPortal();
+        }
+        showToast(
+          state.lang === "hi"
+            ? `एल्बम ऑर्डर स्टेटस अपडेट हुआ: ${res.orderStatus}`
+            : `Album order status updated to ${res.orderStatus}`
+        );
+      } catch (err) {
+        showToast(err.message || "Unable to update album order status.");
+      } finally {
+        state.adminUpdatingAlbumOrderId = "";
+        renderAdminConsole();
+      }
+      return;
+    }
+
     const resetBtn = e.target.closest("[data-admin-wedding-reset]");
     if (!resetBtn) return;
     if (!hasVerifiedAdminSession()) {
@@ -7158,6 +8182,131 @@ function wireEvents() {
   });
 
   document.addEventListener("submit", async (e) => {
+    if (e.target.id === "weddingAlbumOrderForm") {
+      e.preventDefault();
+      if (state.isSubmittingAlbumOrder) return;
+      if (!isAuthenticatedMember(state.user)) {
+        showToast(t("authRequiredNotice"));
+        document.getElementById("authModal")?.classList.remove("hidden");
+        return;
+      }
+      const form = e.target;
+      const fd = new FormData(form);
+      const sel = state.albumDesignerSelection;
+      const linkedId = sel.orderMode === "linked" ? String(sel.linkedBookingId || "").trim() : "";
+      const linkedObj = linkedId
+        ? (state.myBookings || []).find((b) => String(b.id) === linkedId)
+        : null;
+      const linkedSummary = linkedObj
+        ? `${linkedObj.serviceType || "Wedding Shoot"} (${linkedObj.preferredDate || ""})`
+        : "";
+
+      let built;
+      try {
+        built = buildWeddingAlbumOrderBookingPayload({
+          customerName: fd.get("customerName"),
+          phoneNumber: fd.get("phoneNumber"),
+          weddingDate: fd.get("weddingDate"),
+          sizeId: sel.sizeId,
+          paperId: sel.paperId,
+          sheets: sel.sheets,
+          coverId: sel.coverId,
+          boxId: sel.boxId,
+          linkedBookingId: linkedId,
+          linkedBookingSummary: linkedSummary,
+          customerNotes: fd.get("customerNotes"),
+          pricing: state.weddingAlbumPricing
+        });
+      } catch (valErr) {
+        showToast(valErr.message || "Please check album order details.");
+        return;
+      }
+
+      state.isSubmittingAlbumOrder = true;
+      renderWeddingAlbumDesigner();
+      try {
+        const orderId = await createWeddingAlbumOrder(built.bookingDoc);
+        state.lastSubmittedAlbumOrder = { ...built.orderSummary, id: orderId };
+        state.albumDesignerSelection.customerNotes = "";
+        showToast(
+          state.lang === "hi"
+            ? `वेडिंग एल्बम ऑर्डर सफलतापूर्वक दर्ज हो गया! (${formatInrCurrency(built.orderSummary.finalTotal)})`
+            : `Wedding Album Order placed successfully! (${formatInrCurrency(built.orderSummary.finalTotal)})`
+        );
+        await refreshCloudData();
+        renderWeddingAlbumDesigner();
+        renderMyWeddingAlbumOrders();
+      } catch (err) {
+        showToast(err.message || "Unable to place Wedding Album Order.");
+      } finally {
+        state.isSubmittingAlbumOrder = false;
+        renderWeddingAlbumDesigner();
+      }
+      return;
+    }
+
+    if (e.target.id === "adminWeddingVideoOnlyForm") {
+      e.preventDefault();
+      if (!hasVerifiedAdminSession()) {
+        showToast(t("adminAccessDeniedToast"));
+        return;
+      }
+      const fd = new FormData(e.target);
+      try {
+        const available = document.getElementById("adminVideoOnlyAvailableCheck")?.checked === true;
+        state.weddingVideoOnlyConfig = saveWeddingVideoOnlyConfig({
+          priceInr: fd.get("priceInr"),
+          available
+        });
+        renderCatalog();
+        populateBookingServicesDropdown();
+        renderAdminConsole();
+        showToast(
+          state.lang === "hi"
+            ? `Wedding Video Shoot Only अपडेट हुआ: ${state.weddingVideoOnlyConfig.priceFormatted}`
+            : `Wedding Video Shoot Only saved: ${state.weddingVideoOnlyConfig.priceFormatted}`
+        );
+      } catch (err) {
+        showToast(err.message || "Unable to save Wedding Video Shoot Only config.");
+      }
+      return;
+    }
+
+    if (e.target.id === "adminAlbumPricingForm") {
+      e.preventDefault();
+      if (!hasVerifiedAdminSession()) {
+        showToast(t("adminAccessDeniedToast"));
+        return;
+      }
+      const sizeId = e.target.getAttribute("data-album-pricing-size") || state.adminAlbumPricingSizeId;
+      const fd = new FormData(e.target);
+      const nextMatrix = cloneWeddingAlbumPricing(state.weddingAlbumPricing);
+      const target = nextMatrix[sizeId];
+      if (!target) return;
+      ALBUM_PAPER_TYPES.forEach((p) => {
+        const val = Number.parseInt(String(fd.get(`paper_${p.id}`) || ""), 10);
+        if (Number.isInteger(val) && val > 0) target.papers[p.id] = val;
+      });
+      ALBUM_COVER_TYPES.forEach((c) => {
+        const val = Number.parseInt(String(fd.get(`cover_${c.id}`) || ""), 10);
+        if (Number.isInteger(val) && val > 0) target.covers[c.id] = val;
+      });
+      ALBUM_BOX_TYPES.forEach((b) => {
+        const val = Number.parseInt(String(fd.get(`box_${b.id}`) || ""), 10);
+        if (Number.isInteger(val) && val > 0) target.boxes[b.id] = val;
+      });
+      state.weddingAlbumPricing = saveWeddingAlbumPricing(nextMatrix);
+      renderCatalog();
+      renderWeddingAlbumDesigner();
+      renderAdminConsole();
+      showToast(
+        state.lang === "hi"
+          ? `${sizeId.replace("x", "×")} एल्बम प्राइस लिस्ट सहेजी गई। पुराने ऑर्डर की कीमत सुरक्षित है।`
+          : `${sizeId.replace("x", "×")} Album Price List saved. Existing orders keep their frozen prices.`
+      );
+      return;
+    }
+
     const weddingForm = e.target.closest("[data-admin-wedding-form]");
     if (weddingForm) {
       e.preventDefault();
@@ -7437,7 +8586,13 @@ function clearProtectedStudioViews() {
   inFlightReadReceiptKeys.clear();
   stopUserChatSubscriptions();
 
+  state.homeServiceCategory = "all";
+  state.homeServiceFavoritesOnly = false;
+  state.homeServiceSort = "featured";
+  state.homeServicesExpanded = false;
+
   for (const id of [
+    "homeServicesToolbar",
     "homeFeaturedServicesGrid",
     "homeShowcaseGrid",
     "homeTestimonialCarousel",
@@ -7496,6 +8651,7 @@ async function startUserNotificationsSubscription() {
   try {
     userNotificationsUnsubscribe = await subscribeMyNotifications(state.user.uid, {
       onNotifications: (items) => {
+        state.userNotificationsError = "";
         state.myNotifications = Array.isArray(items) ? items : [];
         updateHeaderNotificationsBadge();
         renderMyModels();
@@ -7504,20 +8660,52 @@ async function startUserNotificationsSubscription() {
         }
       },
       onError: (err) => {
+        state.userNotificationsError = err?.message || "Unable to load notifications. Check your connection and retry.";
+        if (state.route === "notifications") {
+          renderNotificationsView();
+        }
         console.warn("Realtime notifications listener warning:", err?.message || err);
       }
     });
   } catch (err) {
+    state.userNotificationsError = err?.message || "Unable to start notifications listener.";
+    if (state.route === "notifications") {
+      renderNotificationsView();
+    }
     console.warn("Unable to start notifications listener:", err?.message || err);
+  }
+}
+
+async function retryNotificationsSync() {
+  state.userNotificationsError = "";
+  state.adminAlertsError = "";
+  renderNotificationsView();
+  await startUserNotificationsSubscription();
+  if (hasVerifiedAdminSession()) {
+    if (typeof adminEmailAlertsUnsubscribe === "function") {
+      try {
+        adminEmailAlertsUnsubscribe();
+      } catch {
+        // Ignore cleanup
+      }
+      adminEmailAlertsUnsubscribe = null;
+    }
+    await bootstrapAdminInboxAlertsOnSignIn();
   }
 }
 
 function getUnifiedNotifications() {
   if (!isAuthenticatedMember(state.user)) return [];
+  const isAdmin = hasVerifiedAdminSession();
   return buildUnifiedNotifications({
     myNotifications: state.myNotifications,
     adminEmailAlerts: state.adminEmailAlerts,
-    isAdmin: hasVerifiedAdminSession()
+    bookings: isAdmin ? state.adminData?.bookings || [] : [],
+    models: isAdmin ? state.adminData?.models || [] : [],
+    payments: isAdmin ? state.adminBookingPayments || [] : [],
+    acknowledgedAlertIds: state.acknowledgedLiveAlertIds,
+    isAdmin,
+    lang: state.lang
   });
 }
 
@@ -7530,6 +8718,47 @@ function updateHeaderNotificationsBadge() {
     activeRoute: state.route,
     t
   });
+}
+
+function syncNotificationPushStatusUi() {
+  const statusEl = document.getElementById("notifPushPermissionStatus");
+  const badgeEl = document.getElementById("notifPushPermissionBadge");
+  const btnEl = document.getElementById("notifPushEnableBtn");
+  if (!statusEl && !badgeEl && !btnEl) return;
+
+  const supported = typeof window !== "undefined" && "Notification" in window && typeof Notification !== "undefined";
+  const perm = supported ? Notification.permission : "unsupported";
+  let statusText = t("notifPushStatusUnsupported");
+  let badgeText = "Inbox";
+  if (perm === "granted") {
+    statusText = t("notifPushStatusGranted");
+    badgeText = state.lang === "hi" ? "सक्रिय" : "Active";
+  } else if (perm === "denied") {
+    statusText = t("notifPushStatusDenied");
+    badgeText = state.lang === "hi" ? "ब्लॉक" : "Blocked";
+  } else if (perm === "default") {
+    statusText = t("notifPushStatusDefault");
+    badgeText = state.lang === "hi" ? "ऑफ़" : "Off";
+  }
+  if (statusEl) statusEl.textContent = statusText;
+  if (badgeEl) badgeEl.textContent = badgeText;
+  if (btnEl) {
+    btnEl.classList.toggle("hidden", !supported || perm === "granted");
+    btnEl.disabled = perm === "denied";
+  }
+}
+
+async function requestBrowserNotificationPermissionUi() {
+  if (typeof window === "undefined" || typeof Notification === "undefined" || typeof Notification.requestPermission !== "function") {
+    syncNotificationPushStatusUi();
+    return;
+  }
+  try {
+    await Notification.requestPermission();
+  } catch {
+    // Ignore permission errors on unsupported webviews
+  }
+  syncNotificationPushStatusUi();
 }
 
 function renderNotificationsView() {
@@ -7560,22 +8789,32 @@ function renderNotificationsView() {
     btn.setAttribute("aria-selected", isActive ? "true" : "false");
   });
 
+  const combinedError =
+    state.userNotificationsError || (hasVerifiedAdminSession() ? state.adminAlertsError : "");
+
   if (container) {
     container.innerHTML = renderNotificationCenterHtml({
       notifications: items,
       filter: state.notificationFilter || "all",
+      error: combinedError,
       lang: state.lang,
       t,
       escapeHtml
     });
   }
+  syncNotificationPushStatusUi();
   updateHeaderNotificationsBadge();
 }
 
 async function markUnifiedNotificationRead(notifId, source = "user_notification", { silent = false } = {}) {
   if (!isAuthenticatedMember(state.user) || !notifId) return;
   try {
-    if (source === "admin_alert" && hasVerifiedAdminSession()) {
+    if ((source === "live_admin_alert" || String(notifId).startsWith("live_")) && hasVerifiedAdminSession()) {
+      const nextAck = new Set(state.acknowledgedLiveAlertIds || []);
+      nextAck.add(String(notifId));
+      state.acknowledgedLiveAlertIds = nextAck;
+      saveAcknowledgedLiveAlertIds(state.user.uid, nextAck);
+    } else if (source === "admin_alert" && hasVerifiedAdminSession()) {
       await adminMarkEmailAlertRead(notifId);
       state.adminEmailAlerts = (state.adminEmailAlerts || []).map((a) =>
         a.id === notifId ? { ...a, isRead: true } : a
@@ -7601,6 +8840,17 @@ async function markAllUnifiedNotificationsRead() {
   const hasUnread = getUnifiedNotifications().some((n) => n.isRead !== true);
   if (!hasUnread) return;
 
+  const liveAdminAlerts = isAdmin
+    ? buildLiveAdminSubmissionAlerts({
+        bookings: state.adminData?.bookings || [],
+        models: state.adminData?.models || [],
+        payments: state.adminBookingPayments || [],
+        adminEmailAlerts: state.adminEmailAlerts || [],
+        acknowledgedIds: state.acknowledgedLiveAlertIds,
+        lang: state.lang
+      })
+    : [];
+
   state.isMarkingAllNotificationsRead = true;
   renderNotificationsView();
   try {
@@ -7608,9 +8858,16 @@ async function markAllUnifiedNotificationsRead() {
       uid: state.user.uid,
       myNotifications: state.myNotifications,
       adminEmailAlerts: state.adminEmailAlerts,
+      liveAdminAlerts,
       isAdmin,
       markAllUserRead: markAllMyNotificationsRead,
-      markAllAdminRead: adminMarkAllEmailAlertsRead
+      markAllAdminRead: adminMarkAllEmailAlertsRead,
+      onAcknowledgeLiveAlerts: (liveIds) => {
+        const nextAck = new Set(state.acknowledgedLiveAlertIds || []);
+        for (const lid of liveIds) nextAck.add(lid);
+        state.acknowledgedLiveAlertIds = nextAck;
+        saveAcknowledgedLiveAlertIds(state.user.uid, nextAck);
+      }
     });
     if (result.updatedUserIds.length) {
       state.myNotifications = result.nextMyNotifications;
@@ -9983,6 +11240,79 @@ function wireProNetworkEvents() {
     if (adminPayFilterBtn && hasVerifiedAdminSession()) {
       state.adminPaymentFilter = adminPayFilterBtn.getAttribute("data-admin-pay-filter") || "all";
       renderAdminConsole();
+      return;
+    }
+
+    const adminPaySearchClearBtn = e.target.closest("[data-admin-pay-search-clear]");
+    if (adminPaySearchClearBtn && hasVerifiedAdminSession()) {
+      state.adminPaymentSearch = "";
+      renderAdminConsole();
+      return;
+    }
+
+    const adminPayPresetBtn = e.target.closest("[data-admin-pay-preset]");
+    if (adminPayPresetBtn && hasVerifiedAdminSession()) {
+      const preset = adminPayPresetBtn.getAttribute("data-admin-pay-preset") || "";
+      const modModeEl = document.getElementById("adminModelAdvMode");
+      const modValEl = document.getElementById("adminModelAdvValue");
+      const wedModeEl = document.getElementById("adminWedChargeMode");
+      const wedValEl = document.getElementById("adminWedChargeValue");
+      if (preset === "pct-half" && modModeEl && modValEl && wedModeEl && wedValEl) {
+        modModeEl.value = "percentage";
+        modValEl.value = "50";
+        wedModeEl.value = "percentage";
+        wedValEl.value = "50";
+      } else if (preset === "fixed-token" && modModeEl && modValEl && wedModeEl && wedValEl) {
+        modModeEl.value = "fixed";
+        modValEl.value = "1000";
+        wedModeEl.value = "fixed";
+        wedValEl.value = "5000";
+      } else if (modModeEl && modValEl && wedModeEl && wedValEl) {
+        modModeEl.value = "percentage";
+        modValEl.value = "30";
+        wedModeEl.value = "percentage";
+        wedValEl.value = "25";
+      }
+      showToast(
+        state.lang === "hi"
+          ? "प्रीसेट भरा गया — लागू करने के लिए 'UPI सेटिंग्स सहेजें' दबाएँ।"
+          : "Advance mode preset filled — click Save UPI Configuration to apply."
+      );
+      document.getElementById("adminUpiConfigForm")?.scrollIntoView?.({ behavior: "smooth", block: "center" });
+      return;
+    }
+
+    const adminPayToggleActiveBtn = e.target.closest("[data-admin-payment-toggle-active]");
+    if (adminPayToggleActiveBtn && hasVerifiedAdminSession()) {
+      const cfg = { ...DEFAULT_PAYMENT_CONFIG, ...(state.paymentConfig || {}) };
+      const hasSavedQr = isUploadedQrImageDataUrl(cfg.qrImageDataUrl);
+      if (!hasSavedQr || !cfg.qrVerified) {
+        showToast(t("adminPayQrNeedUploadFirst"));
+        document.getElementById("adminUpiQrFile")?.scrollIntoView?.({ behavior: "smooth", block: "center" });
+        return;
+      }
+      const nextEnabled = !isPaymentConfigReady(cfg);
+      try {
+        const savedConfig = await adminSavePaymentSettings({
+          ...cfg,
+          upiId: OFFICIAL_STUDIO_UPI_ID,
+          enabled: nextEnabled,
+          qrVerified: true
+        });
+        state.paymentConfig = { ...DEFAULT_PAYMENT_CONFIG, ...savedConfig };
+        renderAdminConsole();
+        showToast(
+          nextEnabled
+            ? state.lang === "hi"
+              ? "ग्राहक UPI भुगतान चालू कर दिया गया!"
+              : "Customer UPI Payments activated!"
+            : state.lang === "hi"
+            ? "ग्राहक UPI भुगतान अस्थायी रूप से रोका गया।"
+            : "Customer UPI Payments paused."
+        );
+      } catch (err) {
+        showToast(err?.message || "Unable to update payment mode status.");
+      }
       return;
     }
 

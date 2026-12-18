@@ -30,26 +30,43 @@ export async function markAllNotificationsInStore({
   uid = "",
   myNotifications = [],
   adminEmailAlerts = [],
+  liveAdminAlerts = [],
   isAdmin = false,
   markAllUserRead,
-  markAllAdminRead
+  markAllAdminRead,
+  onAcknowledgeLiveAlerts
 } = {}) {
   const cleanUid = String(uid || "").trim();
   const safeUserList = Array.isArray(myNotifications) ? myNotifications : [];
   const safeAdminList = Array.isArray(adminEmailAlerts) ? adminEmailAlerts : [];
+  const safeLiveList = Array.isArray(liveAdminAlerts) ? liveAdminAlerts : [];
 
   const unreadUserIds = cleanUid
     ? [...new Set(safeUserList.filter((n) => n && n.isRead !== true && n.id).map((n) => String(n.id).trim()).filter(Boolean))]
     : [];
   const unreadAdminIds = isAdmin === true
-    ? [...new Set(safeAdminList.filter((a) => a && a.isRead !== true && a.id).map((a) => String(a.id).trim()).filter(Boolean))]
+    ? [...new Set(safeAdminList.filter((a) => a && a.isRead !== true && a.id && !String(a.id).startsWith("live_")).map((a) => String(a.id).trim()).filter(Boolean))]
+    : [];
+  const unreadLiveIds = isAdmin === true
+    ? [
+        ...new Set(
+          [
+            ...safeLiveList,
+            ...safeAdminList.filter((a) => String(a?.id || "").startsWith("live_"))
+          ]
+            .filter((a) => a && a.isRead !== true && a.id)
+            .map((a) => String(a.id).trim())
+            .filter(Boolean)
+        )
+      ]
     : [];
 
-  if (!unreadUserIds.length && !unreadAdminIds.length) {
+  if (!unreadUserIds.length && !unreadAdminIds.length && !unreadLiveIds.length) {
     return {
       updatedCount: 0,
       updatedUserIds: [],
       updatedAdminIds: [],
+      updatedLiveIds: [],
       nextMyNotifications: safeUserList,
       nextAdminEmailAlerts: safeAdminList
     };
@@ -57,6 +74,7 @@ export async function markAllNotificationsInStore({
 
   let updatedUserIds = [];
   let updatedAdminIds = [];
+  let updatedLiveIds = [];
 
   if (unreadUserIds.length && typeof markAllUserRead === "function") {
     await markAllUserRead(cleanUid, unreadUserIds);
@@ -66,6 +84,13 @@ export async function markAllNotificationsInStore({
   if (unreadAdminIds.length && typeof markAllAdminRead === "function") {
     await markAllAdminRead(unreadAdminIds);
     updatedAdminIds = unreadAdminIds;
+  }
+
+  if (unreadLiveIds.length) {
+    if (typeof onAcknowledgeLiveAlerts === "function") {
+      await onAcknowledgeLiveAlerts(unreadLiveIds);
+    }
+    updatedLiveIds = unreadLiveIds;
   }
 
   const userIdSet = new Set(updatedUserIds);
@@ -79,9 +104,10 @@ export async function markAllNotificationsInStore({
   );
 
   return {
-    updatedCount: updatedUserIds.length + updatedAdminIds.length,
+    updatedCount: updatedUserIds.length + updatedAdminIds.length + updatedLiveIds.length,
     updatedUserIds,
     updatedAdminIds,
+    updatedLiveIds,
     nextMyNotifications,
     nextAdminEmailAlerts
   };
@@ -119,7 +145,7 @@ export function resolveNotificationTargetRoute(item = {}, { isAdmin = false } = 
   const source = String(item.source || "").trim().toLowerCase();
   const type = String(item.type || item.channelType || "").trim().toLowerCase();
 
-  if (source === "admin_alert" || item.recipientRole === "admin") {
+  if (source === "admin_alert" || source === "live_admin_alert" || item.recipientRole === "admin") {
     return isAdmin ? "admin" : "portal";
   }
   if (type.includes("model")) return "models";
@@ -133,14 +159,133 @@ export function resolveNotificationTargetRoute(item = {}, { isAdmin = false } = 
   return "portal";
 }
 
+export function resolveAdminAlertTabTarget(type = "") {
+  const norm = String(type || "").trim().toLowerCase();
+  if (norm.includes("payment") || norm.includes("utr") || norm.includes("refund")) return "payments";
+  if (norm.includes("model")) return "models";
+  if (norm.includes("company")) return "companies";
+  if (norm.includes("hiring")) return "pro-hiring";
+  if (norm.includes("outsource")) return "pro-outsourcing";
+  if (norm.includes("pro")) return "pro-registrations";
+  return "bookings";
+}
+
+export function buildLiveAdminSubmissionAlerts({
+  bookings = [],
+  models = [],
+  payments = [],
+  adminEmailAlerts = [],
+  acknowledgedIds = [],
+  lang = "en"
+} = {}) {
+  const ackSet = acknowledgedIds instanceof Set
+    ? acknowledgedIds
+    : new Set((Array.isArray(acknowledgedIds) ? acknowledgedIds : []).map((x) => String(x || "").trim()));
+  const coveredKeys = new Set();
+  for (const alert of Array.isArray(adminEmailAlerts) ? adminEmailAlerts : []) {
+    const recId = String(alert?.recordId || "").trim();
+    const recType = String(alert?.type || "").trim().toLowerCase();
+    if (recId && recType) {
+      coveredKeys.add(`${recType}:${recId}`);
+    }
+  }
+  const isHi = lang === "hi";
+  const live = [];
+
+  for (const booking of Array.isArray(bookings) ? bookings : []) {
+    const id = String(booking?.id || "").trim();
+    const status = String(booking?.status || "").trim().toLowerCase();
+    if (!id || (status && status !== "pending")) continue;
+    if (coveredKeys.has(`booking:${id}`)) continue;
+    const alertId = `live_booking_${id}`;
+    const client = String(booking.clientName || "").trim() || (isHi ? "ग्राहक" : "Client");
+    const service = String(booking.serviceType || "").trim() || (isHi ? "शूट बुकिंग" : "Studio Shoot");
+    live.push({
+      id: alertId,
+      source: "live_admin_alert",
+      type: "booking",
+      recordId: id,
+      subject: isHi ? `नई बुकिंग अनुरोध: ${client}` : `New Booking Request: ${client}`,
+      summary: `${service} • ${booking.preferredDate || "TBD"} ${booking.preferredTime || ""}`.trim(),
+      status: "queued",
+      isRead: ackSet.has(alertId),
+      createdAt: booking.createdAt || booking.updatedAt || null,
+      updatedAt: booking.updatedAt || booking.createdAt || null
+    });
+  }
+
+  for (const model of Array.isArray(models) ? models : []) {
+    const id = String(model?.id || "").trim();
+    const status = String(model?.status || "").trim().toLowerCase();
+    if (!id || model?.isDisabled === true || (status && status !== "pending")) continue;
+    if (coveredKeys.has(`model:${id}`)) continue;
+    const alertId = `live_model_${id}`;
+    const fullName = String(model.fullName || "").trim() || (isHi ? "नया मॉडल" : "Model Applicant");
+    live.push({
+      id: alertId,
+      source: "live_admin_alert",
+      type: "model",
+      recordId: id,
+      subject: isHi ? `नया मॉडल रजिस्ट्रेशन: ${fullName}` : `New Model Registration: ${fullName}`,
+      summary: `${model.city || "Studio"} • ${model.gender || "18+"} • ${model.age || "18+"} yrs`,
+      status: "queued",
+      isRead: ackSet.has(alertId),
+      createdAt: model.createdAt || model.updatedAt || null,
+      updatedAt: model.updatedAt || model.createdAt || null
+    });
+  }
+
+  for (const payment of Array.isArray(payments) ? payments : []) {
+    const id = String(payment?.id || "").trim();
+    if (!id || coveredKeys.has(`payment:${id}`)) continue;
+    const pStatus = String(payment.paymentStatus || "").trim();
+    const normStatus = pStatus.toLowerCase();
+    const needsAttention =
+      normStatus === "submitted for verification" ||
+      normStatus === "refund requested" ||
+      (payment.priceSetByAdmin !== true && normStatus === "payment pending");
+    if (!needsAttention) continue;
+    const alertId = `live_payment_${id}`;
+    const customer = String(payment.customerName || "").trim() || (isHi ? "ग्राहक" : "Client");
+    let subject = "";
+    if (normStatus === "submitted for verification") {
+      subject = isHi ? `UTR सत्यापन अलर्ट: ${customer}` : `UTR Verification Alert: ${customer}`;
+    } else if (normStatus === "refund requested") {
+      subject = isHi ? `रिफंड अनुरोध अलर्ट: ${customer}` : `Refund Request Alert: ${customer}`;
+    } else {
+      subject = isHi ? `पेमेंट प्राइसिंग लंबित: ${customer}` : `Payment Pricing Pending: ${customer}`;
+    }
+    const utrPart = payment.utrNumber ? `UTR: ${payment.utrNumber} • ` : "";
+    live.push({
+      id: alertId,
+      source: "live_admin_alert",
+      type: "payment",
+      recordId: id,
+      subject,
+      summary: `${utrPart}${payment.serviceType || payment.eventType || "Studio Payment"} • ${pStatus || "Payment Pending"}`,
+      status: "queued",
+      isRead: ackSet.has(alertId),
+      createdAt: payment.submittedAt || payment.updatedAt || payment.createdAt || null,
+      updatedAt: payment.updatedAt || payment.createdAt || null
+    });
+  }
+
+  return live;
+}
+
 /**
  * Normalizes customer notifications (`users/{uid}/notifications`) and optional verified-admin
- * alerts (`adminEmailAlerts`) into a unified, sorted, deduplicated notification feed.
+ * alerts (`adminEmailAlerts` + live pending Booking/Model/Payment submissions) into a unified, sorted feed.
  */
 export function buildUnifiedNotifications({
   myNotifications = [],
   adminEmailAlerts = [],
-  isAdmin = false
+  bookings = [],
+  models = [],
+  payments = [],
+  acknowledgedAlertIds = [],
+  isAdmin = false,
+  lang = "en"
 } = {}) {
   const items = [];
   const seenKeys = new Set();
@@ -168,11 +313,16 @@ export function buildUnifiedNotifications({
       targetRoute: resolveNotificationTargetRoute(
         { ...raw, source: "user_notification", recipientRole: "customer" },
         { isAdmin }
-      )
+      ),
+      targetAdminTab: ""
     });
   }
 
   if (isAdmin === true) {
+    const ackSet = acknowledgedAlertIds instanceof Set
+      ? acknowledgedAlertIds
+      : new Set((Array.isArray(acknowledgedAlertIds) ? acknowledgedAlertIds : []).map((x) => String(x || "").trim()));
+
     for (const raw of Array.isArray(adminEmailAlerts) ? adminEmailAlerts : []) {
       if (!raw || typeof raw !== "object") continue;
       const id = String(raw.id || "").trim();
@@ -190,10 +340,41 @@ export function buildUnifiedNotifications({
         title: String(raw.subject || "Admin Alert").trim(),
         message: String(raw.summary || raw.errorMessage || "").trim(),
         relatedId: String(raw.recordId || "").trim(),
-        isRead: raw.isRead === true,
+        isRead: raw.isRead === true || ackSet.has(id),
         createdAt: raw.createdAt || raw.updatedAt || null,
         createdAtMs: toEpochMs(raw.createdAt || raw.updatedAt),
-        targetRoute: "admin"
+        targetRoute: "admin",
+        targetAdminTab: resolveAdminAlertTabTarget(raw.type)
+      });
+    }
+
+    const liveAlerts = buildLiveAdminSubmissionAlerts({
+      bookings,
+      models,
+      payments,
+      adminEmailAlerts,
+      acknowledgedIds: ackSet,
+      lang
+    });
+    for (const live of liveAlerts) {
+      const key = `live:${live.id}`;
+      if (seenKeys.has(key)) continue;
+      seenKeys.add(key);
+
+      items.push({
+        id: live.id,
+        source: "live_admin_alert",
+        recipientRole: "admin",
+        type: live.type,
+        status: live.status,
+        title: live.subject,
+        message: live.summary,
+        relatedId: live.recordId,
+        isRead: live.isRead === true,
+        createdAt: live.createdAt,
+        createdAtMs: toEpochMs(live.createdAt || live.updatedAt),
+        targetRoute: "admin",
+        targetAdminTab: resolveAdminAlertTabTarget(live.type)
       });
     }
   }
@@ -335,12 +516,29 @@ function formatNotificationDateTime(ms, lang = "en") {
 export function renderNotificationCenterHtml({
   notifications = [],
   filter = "all",
+  error = "",
   lang = "en",
   t = (k) => k,
   escapeHtml = defaultEscapeHtml
 } = {}) {
+  const cleanError = String(error || "").trim();
+  const errorBannerHtml = cleanError
+    ? `
+      <div class="notif-error-card" role="alert" data-notif-error="true">
+        <div class="notif-error-copy">
+          <strong>⚠️ ${escapeHtml(t("notifErrorTitle"))}</strong>
+          <p>${escapeHtml(cleanError)}</p>
+        </div>
+        <button type="button" class="btn-gold btn-sm" data-notif-retry="true">${escapeHtml(t("notifRetryBtn"))}</button>
+      </div>
+    `
+    : "";
+
   const filtered = filterNotificationsList(notifications, filter);
   if (!filtered.length) {
+    if (cleanError) {
+      return errorBannerHtml;
+    }
     const emptyTitleKey =
       filter === "unread"
         ? "notifEmptyUnreadTitle"
@@ -356,28 +554,39 @@ export function renderNotificationCenterHtml({
     `;
   }
 
-  return filtered
-    .map((item) => {
-      const unread = item.isRead !== true;
-      const roleLabel =
-        item.recipientRole === "admin"
-          ? t("notifRoleAdminBadge")
-          : t("notifRoleCustomerBadge");
-      const statusPill = unread ? t("notifStatusUnread") : t("notifStatusRead");
-      const timeLabel = formatNotificationDateTime(item.createdAtMs, lang);
-      const relatedChip = item.relatedId
-        ? `<span class="notif-meta-chip">${escapeHtml(t("notifRelatedIdLabel"))}: ${escapeHtml(item.relatedId)}</span>`
-        : "";
-      const markReadBtn = unread
-        ? `<button type="button" class="btn-outline btn-sm" data-mark-notif-read="${escapeHtml(item.id)}" data-notif-source="${escapeHtml(item.source)}">${escapeHtml(t("notifMarkReadBtn"))}</button>`
-        : "";
+  return (
+    errorBannerHtml +
+    filtered
+      .map((item) => {
+        const unread = item.isRead !== true;
+        const roleLabel =
+          item.recipientRole === "admin"
+            ? t("notifRoleAdminBadge")
+            : t("notifRoleCustomerBadge");
+        const normType = String(item.type || "").toLowerCase();
+        const typeChip =
+          item.recipientRole === "admin" && normType
+            ? `<span class="notif-type-pill is-${escapeHtml(normType.replace(/[^a-z0-9_-]/g, ""))}">${escapeHtml(normType.toUpperCase())}</span>`
+            : "";
+        const statusPill = unread ? t("notifStatusUnread") : t("notifStatusRead");
+        const timeLabel = formatNotificationDateTime(item.createdAtMs, lang);
+        const relatedChip = item.relatedId
+          ? `<span class="notif-meta-chip">${escapeHtml(t("notifRelatedIdLabel"))}: ${escapeHtml(item.relatedId)}</span>`
+          : "";
+        const markReadBtn = unread
+          ? `<button type="button" class="btn-outline btn-sm" data-mark-notif-read="${escapeHtml(item.id)}" data-notif-source="${escapeHtml(item.source)}">${escapeHtml(t("notifMarkReadBtn"))}</button>`
+          : "";
+        const adminTabAttr = item.targetAdminTab
+          ? `data-open-notif-admin-tab="${escapeHtml(item.targetAdminTab)}"`
+          : "";
 
-      return `
+        return `
         <article class="notif-card ${unread ? "is-unread" : "is-read"}" data-notif-id="${escapeHtml(item.id)}" data-read-state="${unread ? "unread" : "read"}">
           <div class="notif-card-head">
             <div class="notif-card-badges">
               <span class="notif-state-pill ${unread ? "is-unread" : "is-read"}">${escapeHtml(statusPill)}</span>
               <span class="notif-role-pill">${escapeHtml(roleLabel)}</span>
+              ${typeChip}
             </div>
             ${timeLabel ? `<time class="notif-card-time">${escapeHtml(timeLabel)}</time>` : ""}
           </div>
@@ -387,11 +596,12 @@ export function renderNotificationCenterHtml({
             <div class="notif-card-meta">${relatedChip}</div>
             <div class="notif-card-actions">
               ${markReadBtn}
-              <button type="button" class="btn-gold btn-sm" data-open-notif-route="${escapeHtml(item.targetRoute)}" data-open-notif-id="${escapeHtml(item.id)}" data-notif-source="${escapeHtml(item.source)}">${escapeHtml(t("notifOpenRelatedBtn"))}</button>
+              <button type="button" class="btn-gold btn-sm" data-open-notif-route="${escapeHtml(item.targetRoute)}" ${adminTabAttr} data-open-notif-id="${escapeHtml(item.id)}" data-notif-source="${escapeHtml(item.source)}">${escapeHtml(t("notifOpenRelatedBtn"))}</button>
             </div>
           </div>
         </article>
       `;
-    })
-    .join("");
+      })
+      .join("")
+  );
 }

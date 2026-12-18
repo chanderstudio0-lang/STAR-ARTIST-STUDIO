@@ -1602,16 +1602,74 @@ export function renderCustomerPaymentsPortalHtml({
   `;
 }
 
+export function resolveActivePaymentModesSummary(paymentConfig = DEFAULT_PAYMENT_CONFIG) {
+  const cfg = { ...DEFAULT_PAYMENT_CONFIG, ...(paymentConfig || {}) };
+  const hasQr = isUploadedQrImageDataUrl(cfg.qrImageDataUrl);
+  const qrVerified = Boolean(hasQr && cfg.qrVerified === true);
+  const isEnabled = Boolean(cfg.enabled === true && qrVerified);
+  return {
+    isEnabled,
+    hasQr,
+    qrVerified,
+    upiId: OFFICIAL_STUDIO_UPI_ID,
+    modelAdvanceMode: cfg.modelAdvanceMode === "fixed" ? "fixed" : "percentage",
+    modelAdvanceValue: Number(cfg.modelAdvanceValue || 0),
+    weddingChargeMode: cfg.weddingChargeMode === "fixed" ? "fixed" : "percentage",
+    weddingChargeValue: Number(cfg.weddingChargeValue || 0),
+    modes: [
+      { id: "upi_id", active: true, lockedOfficial: true },
+      { id: "qr_scan", active: qrVerified, pending: hasQr && !qrVerified },
+      { id: "manual_utr", active: isEnabled },
+      { id: "refund_tracking", active: true }
+    ]
+  };
+}
+
+export function filterAdminPayments(payments = [], { filterStatus = "all", searchQuery = "" } = {}) {
+  const list = Array.isArray(payments) ? payments : [];
+  const cleanStatus = String(filterStatus || "all").trim();
+  const byStatus =
+    cleanStatus && cleanStatus !== "all"
+      ? list.filter((p) => String(p?.paymentStatus || "") === cleanStatus)
+      : list;
+  const tokens = String(searchQuery || "")
+    .trim()
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (!tokens.length) return byStatus;
+  return byStatus.filter((p) => {
+    const haystack = [
+      p?.id,
+      p?.customerName,
+      p?.customerContact,
+      p?.customerEmail,
+      p?.utrNumber,
+      p?.utrKey,
+      p?.serviceType,
+      p?.eventType,
+      p?.modelName,
+      p?.paymentStatus,
+      p?.refundReference
+    ]
+      .map((v) => String(v || "").toLowerCase())
+      .join(" ");
+    return tokens.every((tk) => haystack.includes(tk));
+  });
+}
+
 export function renderAdminPaymentDashboardHtml({
   payments = [],
   paymentConfig = DEFAULT_PAYMENT_CONFIG,
   qrUploadState = null,
   filterStatus = "all",
+  searchQuery = "",
   lang = "en",
   t = (k) => k,
   escapeHtml = defaultEscapeHtml
 } = {}) {
   const cfg = { ...DEFAULT_PAYMENT_CONFIG, ...(paymentConfig || {}) };
+  const modeSummary = resolveActivePaymentModesSummary(cfg);
   const uploadState = qrUploadState && typeof qrUploadState === "object" ? qrUploadState : {};
   const hasSavedQr = isUploadedQrImageDataUrl(cfg.qrImageDataUrl);
   const isUploadingQr = uploadState.status === "uploading";
@@ -1636,12 +1694,10 @@ export function renderAdminPaymentDashboardHtml({
     ? t("adminPayQrPendingSaveBadge")
     : t("adminPayStatusPendingQr");
   const allPayments = Array.isArray(payments) ? payments : [];
-  const filtered =
-    filterStatus && filterStatus !== "all"
-      ? allPayments.filter((p) => p.paymentStatus === filterStatus)
-      : allPayments;
+  const filtered = filterAdminPayments(allPayments, { filterStatus, searchQuery });
 
   const pendingVerifyCount = allPayments.filter((p) => p.paymentStatus === "Submitted for Verification").length;
+  const refundPendingCount = allPayments.filter((p) => p.paymentStatus === "Refund Requested").length;
   const totalVerifiedInr = allPayments.reduce((sum, p) => sum + Math.max(0, Number(p.paidAmount || 0)), 0);
   const duplicateInfo = detectDuplicateUtrGroups(allPayments);
 
@@ -1712,6 +1768,11 @@ export function renderAdminPaymentDashboardHtml({
                 <div class="payment-money-box is-balance"><span>Remaining</span><strong>${escapeHtml(formatInrAmount(p.remainingBalance))}</strong></div>
               </div>
 
+              ${
+                p.refundReason
+                  ? `<p class="payment-meta-line is-refund-reason">↩️ <strong>${escapeHtml(t("adminPayRefundReasonLabel"))}:</strong> ${escapeHtml(p.refundReason)}</p>`
+                  : ""
+              }
               ${
                 p.utrNumber
                   ? `<div class="payment-ref-line">
@@ -1798,11 +1859,52 @@ export function renderAdminPaymentDashboardHtml({
   return `
     <div class="admin-payments-dashboard" data-admin-payments-dashboard="true">
       <div class="admin-pay-summary-strip">
-        <div class="payment-money-box"><span>Total Payment Records</span><strong>${allPayments.length}</strong></div>
-        <div class="payment-money-box is-balance"><span>Pending Verification</span><strong>${pendingVerifyCount}</strong></div>
-        <div class="payment-money-box is-paid"><span>Verified Received</span><strong>${escapeHtml(formatInrAmount(totalVerifiedInr))}</strong></div>
-        <div class="payment-money-box"><span>UPI Status</span><strong>${escapeHtml(isPaymentConfigReady(cfg) ? t("adminPayStatusActive") : t("adminPayStatusPendingQr"))}</strong></div>
+        <div class="payment-money-box"><span>${escapeHtml(t("adminPaySummaryTotalRecords"))}</span><strong>${allPayments.length}</strong></div>
+        <div class="payment-money-box is-balance"><span>${escapeHtml(t("adminPaySummaryPendingVerify"))}</span><strong>${pendingVerifyCount}</strong></div>
+        <div class="payment-money-box is-balance"><span>${escapeHtml(t("adminPaySummaryRefundQueue"))}</span><strong>${refundPendingCount}</strong></div>
+        <div class="payment-money-box is-paid"><span>${escapeHtml(t("adminPaySummaryVerifiedReceived"))}</span><strong>${escapeHtml(formatInrAmount(totalVerifiedInr))}</strong></div>
+        <div class="payment-money-box"><span>${escapeHtml(t("adminPaySummaryUpiStatus"))}</span><strong>${escapeHtml(isPaymentConfigReady(cfg) ? t("adminPayStatusActive") : t("adminPayStatusPendingQr"))}</strong></div>
       </div>
+
+      <section id="adminPaymentModePanel" class="studio-card admin-payment-mode-card" aria-labelledby="adminPaymentModeHeading">
+        <div class="admin-payment-mode-head">
+          <div>
+            <span class="eyebrow">${escapeHtml(t("adminPayModesEyebrow"))}</span>
+            <h4 id="adminPaymentModeHeading" style="margin:4px 0 2px;color:var(--gold);">${escapeHtml(t("adminPayModesTitle"))}</h4>
+            <p class="admin-payment-mode-sub">${escapeHtml(t("adminPayModesSub"))}</p>
+          </div>
+          <button
+            type="button"
+            class="${modeSummary.isEnabled ? "btn-outline btn-sm" : "btn-gold btn-sm"}"
+            data-admin-payment-toggle-active="true"
+            ${modeSummary.qrVerified ? "" : 'data-requires-qr-verify="true"'}
+          >${escapeHtml(modeSummary.isEnabled ? t("adminPayPauseGatewayBtn") : t("adminPayActivateGatewayBtn"))}</button>
+        </div>
+        <div class="admin-payment-mode-grid">
+          <div class="admin-payment-mode-pill is-active">
+            <strong>💳 ${escapeHtml(t("adminPayModeUpiTitle"))}</strong>
+            <span>${escapeHtml(modeSummary.upiId)} • ${escapeHtml(t("adminPayModeAlwaysVerified"))}</span>
+          </div>
+          <div class="admin-payment-mode-pill ${modeSummary.qrVerified ? "is-active" : "is-pending"}">
+            <strong>📷 ${escapeHtml(t("adminPayModeQrTitle"))}</strong>
+            <span>${escapeHtml(modeSummary.qrVerified ? t("adminPayStatusActive") : t("adminPayStatusPendingQr"))}</span>
+          </div>
+          <div class="admin-payment-mode-pill is-active">
+            <strong>🧮 ${escapeHtml(t("adminPayModeAdvanceTitle"))}</strong>
+            <span>Model: ${escapeHtml(modeSummary.modelAdvanceMode === "fixed" ? `₹${modeSummary.modelAdvanceValue}` : `${modeSummary.modelAdvanceValue}%`)} • Wedding: ${escapeHtml(modeSummary.weddingChargeMode === "fixed" ? `₹${modeSummary.weddingChargeValue}` : `${modeSummary.weddingChargeValue}%`)}</span>
+          </div>
+          <div class="admin-payment-mode-pill ${modeSummary.isEnabled ? "is-active" : "is-pending"}">
+            <strong>🧾 ${escapeHtml(t("adminPayModeUtrRefundTitle"))}</strong>
+            <span>${escapeHtml(modeSummary.isEnabled ? t("adminPayModeManualReady") : t("adminPayModePausedNote"))}</span>
+          </div>
+        </div>
+        <div class="admin-payment-mode-presets">
+          <span class="admin-payment-preset-label">${escapeHtml(t("adminPayQuickPresetsLabel"))}:</span>
+          <button type="button" class="chip-btn" data-admin-pay-preset="pct-standard">${escapeHtml(t("adminPayPresetStandard"))}</button>
+          <button type="button" class="chip-btn" data-admin-pay-preset="pct-half">${escapeHtml(t("adminPayPresetHalf"))}</button>
+          <button type="button" class="chip-btn" data-admin-pay-preset="fixed-token">${escapeHtml(t("adminPayPresetFixed"))}</button>
+        </div>
+      </section>
 
       <form id="adminUpiConfigForm" class="studio-card form-grid two-col" style="margin-bottom:18px;">
         <div class="field full">
@@ -1900,6 +2002,21 @@ export function renderAdminPaymentDashboardHtml({
         <div>
           <h4>🧾 ${escapeHtml(t("adminPayRecordsSectionTitle"))} (${allPayments.length})</h4>
           <p>${escapeHtml(t("adminPayRecordsSectionSub"))}</p>
+        </div>
+        <div class="admin-pay-search-wrap">
+          <input
+            id="adminPaymentSearchInput"
+            type="search"
+            class="input admin-pay-search-input"
+            value="${escapeHtml(searchQuery)}"
+            placeholder="${escapeHtml(t("adminPaySearchPlaceholder"))}"
+            aria-label="${escapeHtml(t("adminPaySearchPlaceholder"))}"
+          />
+          ${
+            String(searchQuery || "").trim()
+              ? `<button type="button" class="btn-outline btn-sm" data-admin-pay-search-clear="true">${escapeHtml(t("footerSearchClearBtn"))}</button>`
+              : ""
+          }
         </div>
       </div>
 

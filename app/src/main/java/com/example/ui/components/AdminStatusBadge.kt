@@ -87,15 +87,35 @@ enum class AdminItemStatus(
         borderColor = Color(0xFF059669),
         icon = Icons.Default.CheckCircle
     ),
+    IN_PROGRESS(
+        key = "in_progress",
+        displayLabel = "IN PROGRESS",
+        shortLabel = "In Progress",
+        hindiLabel = "प्रगति पर",
+        primaryColor = Color(0xFF60A5FA), // Royal Blue
+        backgroundColor = Color(0xFF172554),
+        borderColor = Color(0xFF2563EB),
+        icon = Icons.Default.HourglassTop
+    ),
     COMPLETED(
         key = "completed",
         displayLabel = "COMPLETED",
         shortLabel = "Completed",
         hindiLabel = "पूर्ण",
-        primaryColor = Color(0xFF38BDF8), // Sky Blue
-        backgroundColor = Color(0xFF0C4A6E),
-        borderColor = Color(0xFF0284C7),
+        primaryColor = Color(0xFFD4AF37), // Royal Gold
+        backgroundColor = Color(0xFF332604),
+        borderColor = Color(0xFFB8860B),
         icon = Icons.Default.Check
+    ),
+    DELIVERED(
+        key = "delivered",
+        displayLabel = "DELIVERED",
+        shortLabel = "Delivered",
+        hindiLabel = "डिलीवर",
+        primaryColor = Color(0xFF2DD4BF), // Luxury Teal
+        backgroundColor = Color(0xFF042F2E),
+        borderColor = Color(0xFF0D9488),
+        icon = Icons.Default.CheckCircle
     ),
     REJECTED(
         key = "rejected",
@@ -123,7 +143,9 @@ enum class AdminItemStatus(
             return when (statusStr.lowercase().trim()) {
                 "approved" -> APPROVED
                 "confirmed" -> CONFIRMED
+                "in progress" -> IN_PROGRESS
                 "completed" -> COMPLETED
+                "delivered" -> DELIVERED
                 "rejected" -> REJECTED
                 "cancelled", "canceled" -> CANCELLED
                 else -> PENDING

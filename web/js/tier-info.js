@@ -60,13 +60,31 @@ export function getTierInfoMeta(tierId, lang = "en") {
   };
 }
 
+export function getLocalizedTierField(tier, keyEn, keyHi, lang = "en") {
+  if (!tier) return "";
+  if (lang === "hi" && !tier.isCustomized && tier[keyHi]) {
+    return tier[keyHi];
+  }
+  return tier[keyEn] || "";
+}
+
+export function getLocalizedTierDeliverables(tier, lang = "en") {
+  if (!tier) return [];
+  if (lang === "hi" && !tier.isCustomized && Array.isArray(tier.deliverablesHi) && tier.deliverablesHi.length) {
+    return tier.deliverablesHi;
+  }
+  return Array.isArray(tier.deliverablesEn) ? tier.deliverablesEn : [];
+}
+
 export function buildTierTooltipText(tier, lang = "en") {
   if (!tier) return "";
   const isHi = lang === "hi";
   const name = isHi ? tier.tierNameHi || tier.tierNameEn : tier.tierNameEn;
   const meta = getTierInfoMeta(tier.id, lang);
-  const topDeliverables = Array.isArray(tier.deliverablesEn) ? tier.deliverablesEn.slice(0, 2).join("; ") : "";
-  return `${name} (${meta.badge}): ${meta.summary}${topDeliverables ? ` Includes: ${topDeliverables}.` : ""}`;
+  const delivs = getLocalizedTierDeliverables(tier, lang);
+  const topDeliverables = delivs.slice(0, 2).join("; ");
+  const incLabel = isHi ? "शामिल:" : "Includes:";
+  return `${name} (${tier.priceFormatted || ""} • ${meta.badge}): ${meta.summary}${topDeliverables ? ` ${incLabel} ${topDeliverables}.` : ""}`;
 }
 
 export function renderCatalogTierSectionHtml({ pkg, activeTier, isGuideExpanded, lang, t, escapeHtml }) {
@@ -92,6 +110,7 @@ export function renderCatalogTierSectionHtml({ pkg, activeTier, isGuideExpanded,
         >
           <span class="tier-tab-badge tone-${escapeHtml(meta.tone)}">${escapeHtml(meta.badge)}</span>
           <span class="tier-tab-name">${escapeHtml(tierLabel)}</span>
+          <span class="tier-tab-price">${escapeHtml(tr.priceFormatted || "")}</span>
         </button>`;
     })
     .join("");
@@ -100,13 +119,15 @@ export function renderCatalogTierSectionHtml({ pkg, activeTier, isGuideExpanded,
     .map((tr) => {
       const tierLabel = lang === "hi" ? tr.tierNameHi || tr.tierNameEn : tr.tierNameEn;
       const meta = getTierInfoMeta(tr.id, lang);
-      const deliverables = Array.isArray(tr.deliverablesEn) ? tr.deliverablesEn : [];
+      const deliverables = getLocalizedTierDeliverables(tr, lang);
+      const duration = getLocalizedTierField(tr, "durationEn", "durationHi", lang);
+      const turnaround = getLocalizedTierField(tr, "turnaroundEn", "turnaroundHi", lang);
       return `
         <div class="tier-guide-row tone-${escapeHtml(meta.tone)}" data-tier-guide-row="${escapeHtml(tr.id)}">
           <div class="tier-guide-row-head">
             <span class="tier-tab-badge tone-${escapeHtml(meta.tone)}">${escapeHtml(meta.badge)}</span>
             <strong>${escapeHtml(tierLabel)} • ${escapeHtml(tr.priceFormatted)}</strong>
-            <span class="tier-guide-timing">${escapeHtml(tr.durationEn)} • ${escapeHtml(tr.turnaroundEn)}</span>
+            <span class="tier-guide-timing">${escapeHtml(duration)} • ${escapeHtml(turnaround)}</span>
           </div>
           <p class="tier-guide-summary">${escapeHtml(meta.summary)}</p>
           <ul class="tier-guide-deliverables">

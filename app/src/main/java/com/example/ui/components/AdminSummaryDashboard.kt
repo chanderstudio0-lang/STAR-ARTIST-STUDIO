@@ -29,11 +29,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.HourglassTop
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -154,9 +157,14 @@ fun AdminSummaryDashboard(
     metrics: AdminDashboardMetrics,
     language: AppLanguage,
     modifier: Modifier = Modifier,
-    onSelectTab: (Int) -> Unit = {}
+    onSelectTab: (Int) -> Unit = {},
+    isExpanded: Boolean = true,
+    onToggleExpanded: (() -> Unit)? = null,
+    selectedBookingStatusFilter: String? = null,
+    onSelectBookingStatus: ((String) -> Unit)? = null
 ) {
     val s = StudioStrings(language)
+    val isHindi = language == AppLanguage.HINDI
 
     Card(
         modifier = modifier
@@ -182,9 +190,89 @@ fun AdminSummaryDashboard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 12.dp)
+                .padding(horizontal = 12.dp, vertical = if (isExpanded) 12.dp else 6.dp)
         ) {
-            // Header Row: Section Title & Live Status
+            // Header Row: Section Title, Quick Collapse Toggle & Live Status
+            val collapseToggle: @Composable (() -> Unit)? = onToggleExpanded?.let { toggle ->
+                {
+                    IconButton(
+                        onClick = toggle,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("admin_summary_collapse_toggle")
+                    ) {
+                        Icon(
+                            imageVector = if (isExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                            contentDescription = if (isExpanded) {
+                                if (isHindi) "सारांश कार्ड समेटें" else "Collapse summary card"
+                            } else {
+                                if (isHindi) "सारांश कार्ड खोलें" else "Expand summary card"
+                            },
+                            tint = GoldLight,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+            }
+
+            if (!isExpanded) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .let { mod ->
+                            if (onToggleExpanded != null) mod.clickable(onClick = onToggleExpanded) else mod
+                        },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(26.dp)
+                                .clip(CircleShape)
+                                .background(GoldContainer)
+                                .border(1.dp, GoldPrimary.copy(alpha = 0.4f), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.TrendingUp,
+                                contentDescription = "Studio Metrics",
+                                tint = GoldPrimary,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = s.adminMetricsTitle,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = GoldLight,
+                                fontSize = 12.5.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = if (isHindi) {
+                                    "${metrics.pendingApprovalsTotal} लंबित • ${metrics.totalModelsCount} मॉडल • ${metrics.totalBookingsCount} बुकिंग"
+                                } else {
+                                    "${metrics.pendingApprovalsTotal} Pending • ${metrics.totalModelsCount} Models • ${metrics.totalBookingsCount} Bookings"
+                                },
+                                color = TextSecondary,
+                                fontSize = 10.5.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    collapseToggle?.invoke()
+                }
+                return@Column
+            }
+
             BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                 val isCompactHeader = maxWidth < 420.dp || LocalDensity.current.fontScale > 1.15f
                 val titleBlock: @Composable (Modifier) -> Unit = { titleModifier ->
@@ -301,7 +389,14 @@ fun AdminSummaryDashboard(
                         modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        titleBlock(Modifier.fillMaxWidth())
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            titleBlock(Modifier.weight(1f).padding(end = 4.dp))
+                            collapseToggle?.invoke()
+                        }
                         statusChipsRow()
                     }
                 } else {
@@ -312,6 +407,7 @@ fun AdminSummaryDashboard(
                     ) {
                         titleBlock(Modifier.weight(1f).padding(end = 8.dp))
                         statusChipsRow()
+                        collapseToggle?.invoke()
                     }
                 }
             }
@@ -466,42 +562,84 @@ fun AdminSummaryDashboard(
 
             // Color-coded Booking Status Indicator Chips across all Firestore booking requests
             Spacer(modifier = Modifier.height(10.dp))
-            Row(
+            FlowRow(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(end = 4.dp)
                     .testTag("admin_overview_booking_status_chips"),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 BookingStatusChip(
                     statusStr = "Pending",
                     language = language,
                     count = metrics.pendingBookingsCount,
-                    onClick = { onSelectTab(1) },
-                    modifier = Modifier.testTag("overview_chip_booking_pending")
+                    onClick = {
+                        onSelectBookingStatus?.invoke("PENDING")
+                        onSelectTab(1)
+                    },
+                    modifier = Modifier
+                        .then(
+                            if (selectedBookingStatusFilter.equals("PENDING", ignoreCase = true)) {
+                                Modifier.border(1.5.dp, GoldPrimary, CircleShape)
+                            } else {
+                                Modifier
+                            }
+                        )
+                        .testTag("overview_chip_booking_pending")
                 )
                 BookingStatusChip(
                     statusStr = "Confirmed",
                     language = language,
                     count = metrics.confirmedBookingsCount,
-                    onClick = { onSelectTab(1) },
-                    modifier = Modifier.testTag("overview_chip_booking_confirmed")
+                    onClick = {
+                        onSelectBookingStatus?.invoke("CONFIRMED")
+                        onSelectTab(1)
+                    },
+                    modifier = Modifier
+                        .then(
+                            if (selectedBookingStatusFilter.equals("CONFIRMED", ignoreCase = true)) {
+                                Modifier.border(1.5.dp, GoldPrimary, CircleShape)
+                            } else {
+                                Modifier
+                            }
+                        )
+                        .testTag("overview_chip_booking_confirmed")
                 )
                 BookingStatusChip(
                     statusStr = "Completed",
                     language = language,
                     count = metrics.completedBookingsCount,
-                    onClick = { onSelectTab(1) },
-                    modifier = Modifier.testTag("overview_chip_booking_completed")
+                    onClick = {
+                        onSelectBookingStatus?.invoke("COMPLETED")
+                        onSelectTab(1)
+                    },
+                    modifier = Modifier
+                        .then(
+                            if (selectedBookingStatusFilter.equals("COMPLETED", ignoreCase = true)) {
+                                Modifier.border(1.5.dp, GoldPrimary, CircleShape)
+                            } else {
+                                Modifier
+                            }
+                        )
+                        .testTag("overview_chip_booking_completed")
                 )
                 BookingStatusChip(
                     statusStr = "Cancelled",
                     language = language,
                     count = metrics.cancelledBookingsCount,
-                    onClick = { onSelectTab(1) },
-                    modifier = Modifier.testTag("overview_chip_booking_cancelled")
+                    onClick = {
+                        onSelectBookingStatus?.invoke("CANCELLED")
+                        onSelectTab(1)
+                    },
+                    modifier = Modifier
+                        .then(
+                            if (selectedBookingStatusFilter.equals("CANCELLED", ignoreCase = true)) {
+                                Modifier.border(1.5.dp, GoldPrimary, CircleShape)
+                            } else {
+                                Modifier
+                            }
+                        )
+                        .testTag("overview_chip_booking_cancelled")
                 )
             }
         }

@@ -139,8 +139,14 @@ data class PublicModelCard(
     val bio: String = "",
     val portfolioUrls: String = "",
     val portfolioPhotos: List<String> = emptyList(),
-    val status: String = "approved"
-)
+    val status: String = "approved",
+    val portfolioUrl: String = "",
+    val photoConsent: Boolean = false,
+    val avatarUrl: String = ""
+) {
+    val resolvedPortfolioUrl: String
+        get() = portfolioUrl.trim().ifEmpty { portfolioUrls.trim() }
+}
 
 data class SparkEmailRelayConfig(
     val enabled: Boolean = false,

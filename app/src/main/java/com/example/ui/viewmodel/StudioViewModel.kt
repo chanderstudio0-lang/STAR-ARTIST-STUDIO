@@ -1,5 +1,6 @@
 package com.example.ui.viewmodel
 
+import android.content.SharedPreferences
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.local.entity.ArtistBioEntity
@@ -8,9 +9,11 @@ import com.example.data.local.entity.PortfolioProjectMediaType
 import com.example.data.local.entity.ProjectDraftEntity
 import com.example.data.local.entity.ServiceCatalogReferenceEntity
 import com.example.data.local.entity.StudioInfoEntity
+import com.example.data.model.AdminEmailAlert
 import com.example.data.model.AppLanguage
 import com.example.data.model.AppointmentNotification
 import com.example.data.model.BlogPost
+import com.example.data.model.BookingPaymentRecord
 import com.example.data.model.GalleryItem
 import com.example.data.model.ModelRegistration
 import com.example.data.model.ServiceReview
@@ -18,6 +21,9 @@ import com.example.data.model.ShootBooking
 import com.example.data.model.StudioAnnouncement
 import com.example.data.model.StudioServicesData
 import com.example.data.model.UserProfile
+import com.example.data.model.WeddingAlbumCalculator
+import com.example.data.model.WeddingAlbumOrderStatus
+import com.example.data.model.WeddingAlbumSize
 import com.example.data.repository.ArtistBioRepository
 import com.example.data.repository.ArtistDraftsRepository
 import com.example.data.repository.PortfolioProjectsRepository
@@ -34,6 +40,7 @@ import com.example.util.StudioStrings
 import com.example.util.VoiceBookingCommandParser
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
+import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
@@ -42,9 +49,11 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -77,6 +86,7 @@ sealed interface StudioScreen {
     data object ProductionHouse : StudioScreen
     data object PhotographerNetwork : StudioScreen
     data object ContentCreator : StudioScreen
+    data object WeddingAlbumDesigner : StudioScreen
 }
 
 enum class PhotoPreviewDestination {
@@ -103,7 +113,8 @@ class StudioViewModel(
     private val artistDraftsRepository: ArtistDraftsRepository? = null,
     private val artistBioRepository: ArtistBioRepository? = null,
     private val portfolioProjectsRepository: PortfolioProjectsRepository? = null,
-    private val serviceCatalogReferenceRepository: ServiceCatalogReferenceRepository? = null
+    private val serviceCatalogReferenceRepository: ServiceCatalogReferenceRepository? = null,
+    private val acknowledgedAlertsPrefs: SharedPreferences? = null
 ) : ViewModel() {
 
     // Offline-cached studio info from Room database
@@ -206,22 +217,48 @@ class StudioViewModel(
         .catch { emit(emptyList()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
-    // Firebase Cloud Messaging: Studio Announcements (topic) & Per-User Appointment Status Updates
-    val studioAnnouncements: StateFlow<List<StudioAnnouncement>> = repository.observeStudioAnnouncements()
-        .catch { emit(emptyList()) }
+    // Notification error & retry channels (never mask Firestore failures as empty inbox)
+    private val notificationsRetryTrigger = MutableStateFlow(0)
+    private val _userNotificationsError = MutableStateFlow<String?>(null)
+    private val _announcementsError = MutableStateFlow<String?>(null)
+    private val _adminAlertsError = MutableStateFlow<String?>(null)
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val studioAnnouncements: StateFlow<List<StudioAnnouncement>> = notificationsRetryTrigger
+        .flatMapLatest {
+            repository.observeStudioAnnouncements()
+                .onEach { _announcementsError.value = null }
+                .catch { err ->
+                    if (err is CancellationException) throw err
+                    _announcementsError.value = formatSafeNotificationError(err, _language.value == AppLanguage.HINDI)
+                    emit(emptyList())
+                }
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
-    val myAppointmentNotifications: StateFlow<List<AppointmentNotification>> =
-        repository.observeUserNotifications(currentUserId)
-            .catch { emit(emptyList()) }
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
-
-    val unreadNotificationsCount: StateFlow<Int> = myAppointmentNotifications
-        .map { list -> list.count { !it.isRead } }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), 0)
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val myAppointmentNotifications: StateFlow<List<AppointmentNotification>> = notificationsRetryTrigger
+        .flatMapLatest {
+            repository.observeUserNotifications(currentUserId)
+                .onEach { _userNotificationsError.value = null }
+                .catch { err ->
+                    if (err is CancellationException) throw err
+                    _userNotificationsError.value = formatSafeNotificationError(err, _language.value == AppLanguage.HINDI)
+                    emit(emptyList())
+                }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
     private val _fcmToken = MutableStateFlow("")
     val fcmToken: StateFlow<String> = _fcmToken.asStateFlow()
+
+    private val _selectedCatalogueAlbumSize = MutableStateFlow(WeddingAlbumSize.SIZE_12X18)
+    val selectedCatalogueAlbumSize: StateFlow<WeddingAlbumSize> = _selectedCatalogueAlbumSize.asStateFlow()
+
+    fun openWeddingAlbumDesignerWithSize(size: WeddingAlbumSize) {
+        _selectedCatalogueAlbumSize.value = size
+        navigateTo(StudioScreen.WeddingAlbumDesigner)
+    }
 
     val announcementsOptIn: StateFlow<Boolean> = _userProfile
         .map { it?.announcementsOptIn ?: true }
@@ -455,28 +492,181 @@ class StudioViewModel(
         }
     }
 
-    // Admin flows (strictly gated on verified admin role to prevent unauthorized reads)
+    // Admin flows (strictly gated on verified admin role to prevent unauthorized reads;
+    // errors are surfaced to the Admin Dashboard rather than silently masked as 0-count data)
+    private val adminReloadTrigger = MutableStateFlow(0)
+    private val _adminSectionErrors = MutableStateFlow<Map<String, String>>(emptyMap())
+    val adminSectionErrors: StateFlow<Map<String, String>> = _adminSectionErrors.asStateFlow()
+    val adminDataError: StateFlow<String?> = _adminSectionErrors
+        .map { errors -> errors.values.firstOrNull() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), null)
+
+    private fun setAdminSectionError(section: String, message: String) {
+        _adminSectionErrors.update { current -> current + (section to message) }
+    }
+
+    private fun clearAdminSectionError(section: String) {
+        _adminSectionErrors.update { current ->
+            if (section in current) current - section else current
+        }
+    }
+
     @OptIn(ExperimentalCoroutinesApi::class)
-    val allModels: StateFlow<List<ModelRegistration>> = _isAdmin
+    val allModels: StateFlow<List<ModelRegistration>> = combine(_isAdmin, adminReloadTrigger) { admin, _ -> admin }
         .flatMapLatest { admin ->
-            if (admin) repository.observeAllModelRegistrations().catch { emit(emptyList()) }
-            else flowOf(emptyList())
+            if (admin) {
+                repository.observeAllModelRegistrations()
+                    .onEach {
+                        clearAdminSectionError("models")
+                        _isLoadingAdmin.value = false
+                    }
+                    .catch { err ->
+                        if (err is CancellationException) throw err
+                        setAdminSectionError(
+                            "models",
+                            formatSafeAdminDataError(err, _language.value == AppLanguage.HINDI)
+                        )
+                        _isLoadingAdmin.value = false
+                        emit(emptyList())
+                    }
+            } else {
+                clearAdminSectionError("models")
+                flowOf(emptyList())
+            }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    val allBookings: StateFlow<List<ShootBooking>> = _isAdmin
+    val allBookings: StateFlow<List<ShootBooking>> = combine(_isAdmin, adminReloadTrigger) { admin, _ -> admin }
         .flatMapLatest { admin ->
-            if (admin) repository.observeAllBookings().catch { emit(emptyList()) }
-            else flowOf(emptyList())
+            if (admin) {
+                repository.observeAllBookings()
+                    .onEach {
+                        clearAdminSectionError("bookings")
+                        _isLoadingAdmin.value = false
+                    }
+                    .catch { err ->
+                        if (err is CancellationException) throw err
+                        setAdminSectionError(
+                            "bookings",
+                            formatSafeAdminDataError(err, _language.value == AppLanguage.HINDI)
+                        )
+                        _isLoadingAdmin.value = false
+                        emit(emptyList())
+                    }
+            } else {
+                clearAdminSectionError("bookings")
+                flowOf(emptyList())
+            }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
+    private val acknowledgedAlertsStorageKey: String
+        get() = "acknowledged_admin_alerts_$currentUserId"
+
+    private val _acknowledgedAlertIds = MutableStateFlow<Set<String>>(
+        acknowledgedAlertsPrefs
+            ?.getStringSet(acknowledgedAlertsStorageKey, emptySet())
+            ?.toSet()
+            ?: emptySet()
+    )
+
+    private val _observedPaymentsForAdminAlerts = MutableStateFlow<List<BookingPaymentRecord>>(emptyList())
+
+    fun syncObservedPaymentsForAdminAlerts(payments: List<BookingPaymentRecord>) {
+        if (_observedPaymentsForAdminAlerts.value != payments) {
+            _observedPaymentsForAdminAlerts.value = payments
+        }
+    }
+
     @OptIn(ExperimentalCoroutinesApi::class)
-    val allGalleryItems: StateFlow<List<GalleryItem>> = _isAdmin
+    private val firestoreAdminEmailAlerts: StateFlow<List<AdminEmailAlert>> =
+        combine(_isAdmin, adminReloadTrigger, notificationsRetryTrigger) { admin, _, _ -> admin }
+            .flatMapLatest { admin ->
+                if (admin) {
+                    repository.observeAdminEmailAlerts()
+                        .onEach { _adminAlertsError.value = null }
+                        .catch { err ->
+                            if (err is CancellationException) throw err
+                            _adminAlertsError.value = formatSafeNotificationError(err, _language.value == AppLanguage.HINDI)
+                            emit(emptyList())
+                        }
+                } else {
+                    _adminAlertsError.value = null
+                    flowOf(emptyList())
+                }
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val adminInboxAlerts: StateFlow<List<AdminEmailAlert>> = combine(
+        _isAdmin,
+        firestoreAdminEmailAlerts,
+        combine(allBookings, allModels, _observedPaymentsForAdminAlerts) { b, m, p -> Triple(b, m, p) },
+        _acknowledgedAlertIds,
+        _language
+    ) { admin, remoteAlerts, triple, acknowledgedIds, lang ->
+        if (!admin) {
+            emptyList()
+        } else {
+            buildCombinedAdminInboxAlerts(
+                firestoreAlerts = remoteAlerts,
+                bookings = triple.first,
+                models = triple.second,
+                payments = triple.third,
+                acknowledgedAlertIds = acknowledgedIds,
+                isHindi = lang == AppLanguage.HINDI
+            )
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val notificationsError: StateFlow<String?> = combine(
+        _userNotificationsError,
+        _adminAlertsError,
+        _announcementsError,
+        _isAdmin
+    ) { userErr, adminErr, annErr, admin ->
+        userErr ?: (if (admin) adminErr else null) ?: annErr
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), null)
+
+    val unreadNotificationsCount: StateFlow<Int> = combine(
+        myAppointmentNotifications,
+        adminInboxAlerts,
+        _isAdmin
+    ) { userNotifs, adminAlerts, admin ->
+        computeUnreadInboxCount(
+            appointmentNotifications = userNotifs,
+            adminAlerts = adminAlerts,
+            isAdmin = admin
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), 0)
+
+    fun retryNotifications() {
+        _userNotificationsError.value = null
+        _adminAlertsError.value = null
+        _announcementsError.value = null
+        notificationsRetryTrigger.update { it + 1 }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val allGalleryItems: StateFlow<List<GalleryItem>> = combine(_isAdmin, adminReloadTrigger) { admin, _ -> admin }
         .flatMapLatest { admin ->
-            if (admin) repository.observeAllGalleryItems().catch { emit(emptyList()) }
-            else flowOf(emptyList())
+            if (admin) {
+                repository.observeAllGalleryItems()
+                    .onEach {
+                        clearAdminSectionError("gallery")
+                    }
+                    .catch { err ->
+                        if (err is CancellationException) throw err
+                        setAdminSectionError(
+                            "gallery",
+                            formatSafeAdminDataError(err, _language.value == AppLanguage.HINDI)
+                        )
+                        emit(emptyList())
+                    }
+            } else {
+                clearAdminSectionError("gallery")
+                flowOf(emptyList())
+            }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
@@ -485,10 +675,23 @@ class StudioViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), StudioRepository.defaultSeedBlogPosts())
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    val allBlogPostsForAdmin: StateFlow<List<BlogPost>> = _isAdmin
+    val allBlogPostsForAdmin: StateFlow<List<BlogPost>> = combine(_isAdmin, adminReloadTrigger) { admin, _ -> admin }
         .flatMapLatest { admin ->
-            if (admin) repository.observeAllBlogPostsForAdmin().catch { emit(StudioRepository.defaultSeedBlogPosts()) }
-            else flowOf(emptyList())
+            if (admin) {
+                repository.observeAllBlogPostsForAdmin()
+                    .onEach { clearAdminSectionError("blogs") }
+                    .catch { err ->
+                        if (err is CancellationException) throw err
+                        setAdminSectionError(
+                            "blogs",
+                            formatSafeAdminDataError(err, _language.value == AppLanguage.HINDI)
+                        )
+                        emit(emptyList())
+                    }
+            } else {
+                clearAdminSectionError("blogs")
+                flowOf(emptyList())
+            }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
@@ -501,6 +704,25 @@ class StudioViewModel(
 
     private val _isLoadingAdmin = MutableStateFlow(true)
     val isLoadingAdmin: StateFlow<Boolean> = _isLoadingAdmin.asStateFlow()
+
+    // Phase 1B: Admin model action double-tap protection, bulk progress & server-verified orphan catalog state
+    private val _busyModelIds = MutableStateFlow<Set<String>>(emptySet())
+    val busyModelIds: StateFlow<Set<String>> = _busyModelIds.asStateFlow()
+
+    private val _isBulkModelUpdating = MutableStateFlow(false)
+    val isBulkModelUpdating: StateFlow<Boolean> = _isBulkModelUpdating.asStateFlow()
+
+    private val _orphanPublicModelIds = MutableStateFlow<List<String>>(emptyList())
+    val orphanPublicModelIds: StateFlow<List<String>> = _orphanPublicModelIds.asStateFlow()
+
+    private val _isCheckingOrphanModels = MutableStateFlow(false)
+    val isCheckingOrphanModels: StateFlow<Boolean> = _isCheckingOrphanModels.asStateFlow()
+
+    private val _isCleaningOrphanModels = MutableStateFlow(false)
+    val isCleaningOrphanModels: StateFlow<Boolean> = _isCleaningOrphanModels.asStateFlow()
+
+    private val _orphanCheckError = MutableStateFlow<String?>(null)
+    val orphanCheckError: StateFlow<String?> = _orphanCheckError.asStateFlow()
 
     private val _isLoadingUserData = MutableStateFlow(true)
     val isLoadingUserData: StateFlow<Boolean> = _isLoadingUserData.asStateFlow()
@@ -536,16 +758,17 @@ class StudioViewModel(
                 _isLoadingUserData.value = false
             }
         }
-        @OptIn(ExperimentalCoroutinesApi::class)
         viewModelScope.launch {
-            _isAdmin
-                .flatMapLatest { admin ->
-                    if (admin) repository.observeAllModelRegistrations().catch { emit(emptyList()) }
-                    else flowOf(emptyList())
-                }
-                .collect {
+            _isAdmin.collect { admin ->
+                if (admin) {
+                    _isLoadingAdmin.value = true
+                    refreshOrphanPublicModels()
+                } else {
                     _isLoadingAdmin.value = false
+                    _orphanPublicModelIds.value = emptyList()
+                    _orphanCheckError.value = null
                 }
+            }
         }
         // Real-time booking status tracker: listens to Firestore bookings while admin is verified
         // and auto-transitions past-date 'Confirmed' events to 'Completed'.
@@ -582,11 +805,27 @@ class StudioViewModel(
         }
     }
 
+    fun retryAdminData() {
+        _adminSectionErrors.value = emptyMap()
+        if (_isAdmin.value) {
+            _isLoadingAdmin.value = true
+            adminReloadTrigger.update { it + 1 }
+            refreshOrphanPublicModels()
+        } else {
+            loadUserProfile()
+        }
+    }
+
     fun refreshData() {
         viewModelScope.launch {
             _isLoadingGallery.value = true
             _isLoadingAdmin.value = true
             _isLoadingUserData.value = true
+            _adminSectionErrors.value = emptyMap()
+            if (_isAdmin.value) {
+                adminReloadTrigger.update { it + 1 }
+                refreshOrphanPublicModels()
+            }
             kotlinx.coroutines.delay(600)
             _isLoadingGallery.value = false
             _isLoadingAdmin.value = false
@@ -630,16 +869,25 @@ class StudioViewModel(
                 }
                 val adminCheck = repository.isUserAdmin(user.uid)
                 _isAdmin.value = adminCheck
+                clearAdminSectionError("auth")
 
                 // If admin, seed initial demo gallery if not yet populated
                 if (adminCheck) {
                     repository.seedInitialDemoGalleryIfNeeded(user.uid)
+                } else {
+                    _isLoadingAdmin.value = false
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 _isAdmin.value = false
                 _isLoadingAdmin.value = false
+                if (user.email.equals(StudioConstants.ADMIN_EMAIL, ignoreCase = true)) {
+                    setAdminSectionError(
+                        "auth",
+                        formatSafeAdminDataError(e, _language.value == AppLanguage.HINDI)
+                    )
+                }
             }
         }
     }
@@ -1169,17 +1417,227 @@ class StudioViewModel(
 
     fun updateModelStatus(modelId: String, status: String, adminNotes: String = "") {
         if (!requireAdminAccess()) return
+        if (modelId in _busyModelIds.value || _isBulkModelUpdating.value) return
+        val isHindi = _language.value == AppLanguage.HINDI
         viewModelScope.launch {
-            val res = repository.updateModelStatus(modelId, status, adminNotes)
-            if (res.isSuccess) {
-                val msg = when (status.trim().lowercase()) {
-                    "approved" -> "Model manually verified and added to Official Studio Roster!"
-                    "rejected" -> "Model application rejected with admin review notes."
-                    else -> "Model application moved back to pending verification queue."
+            _busyModelIds.update { it + modelId }
+            try {
+                val res = repository.updateModelStatus(modelId, status, adminNotes)
+                if (res.isSuccess) {
+                    val msg = when (status.trim().lowercase()) {
+                        "approved" -> if (isHindi) {
+                            "मॉडल स्वीकृत किया गया और पब्लिक रोस्टर सिंक हो गया!"
+                        } else {
+                            "Model manually verified and synced to Official Studio Roster!"
+                        }
+                        "rejected" -> if (isHindi) {
+                            "मॉडल आवेदन अस्वीकृत किया गया और पब्लिक कैटलॉग से हटाया गया।"
+                        } else {
+                            "Model application rejected and removed from public catalog."
+                        }
+                        else -> if (isHindi) {
+                            "मॉडल आवेदन वापस लंबित कतार में भेजा गया।"
+                        } else {
+                            "Model application moved back to pending verification queue."
+                        }
+                    }
+                    showSnackbar(msg)
+                } else {
+                    showSnackbar(formatSafeAdminModelError(res.exceptionOrNull(), isHindi))
                 }
-                showSnackbar(msg)
-            } else {
-                showSnackbar("Failed to update status")
+            } finally {
+                _busyModelIds.update { it - modelId }
+            }
+        }
+    }
+
+    fun setModelDisabled(modelId: String, isDisabled: Boolean, adminNotes: String? = null) {
+        if (!requireAdminAccess()) return
+        if (modelId in _busyModelIds.value || _isBulkModelUpdating.value) return
+        val isHindi = _language.value == AppLanguage.HINDI
+        viewModelScope.launch {
+            _busyModelIds.update { it + modelId }
+            try {
+                val res = repository.setModelDisabled(modelId, isDisabled, adminNotes)
+                if (res.isSuccess) {
+                    val msg = if (isDisabled) {
+                        if (isHindi) "मॉडल प्रोफ़ाइल अस्थायी रूप से अक्षम (पब्लिक कैटलॉग से छिपाई गई)।"
+                        else "Model profile disabled and hidden from public catalog."
+                    } else {
+                        if (isHindi) "मॉडल प्रोफ़ाइल पुनः सक्रिय की गई और पब्लिक कैटलॉग सिंक हुआ।"
+                        else "Model profile re-enabled and public catalog synced."
+                    }
+                    showSnackbar(msg)
+                } else {
+                    showSnackbar(formatSafeAdminModelError(res.exceptionOrNull(), isHindi))
+                }
+            } finally {
+                _busyModelIds.update { it - modelId }
+            }
+        }
+    }
+
+    fun deleteModelRegistration(modelId: String) {
+        if (!requireAdminAccess()) return
+        if (modelId in _busyModelIds.value || _isBulkModelUpdating.value) return
+        val isHindi = _language.value == AppLanguage.HINDI
+        viewModelScope.launch {
+            _busyModelIds.update { it + modelId }
+            try {
+                val res = repository.deleteModelRegistration(modelId)
+                if (res.isSuccess) {
+                    showSnackbar(
+                        if (isHindi) "मॉडल पंजीकरण और पब्लिक कार्ड स्थायी रूप से हटाए गए।"
+                        else "Model registration and public catalog card permanently deleted."
+                    )
+                } else {
+                    showSnackbar(formatSafeAdminModelError(res.exceptionOrNull(), isHindi))
+                }
+            } finally {
+                _busyModelIds.update { it - modelId }
+            }
+        }
+    }
+
+    fun bulkUpdateModelStatus(
+        items: List<Pair<String, String>>,
+        newStatus: String,
+        onCompleted: (succeeded: Int, failed: Int, firstError: String?) -> Unit = { _, _, _ -> }
+    ) {
+        val isHindi = _language.value == AppLanguage.HINDI
+        if (!requireAdminAccess()) {
+            onCompleted(0, items.size, formatSafeAdminModelError(IllegalStateException("Admin required"), isHindi))
+            return
+        }
+        if (_isBulkModelUpdating.value || items.isEmpty()) return
+        val targetIds = items.map { it.first }.toSet()
+
+        viewModelScope.launch {
+            _isBulkModelUpdating.value = true
+            _busyModelIds.update { it + targetIds }
+            var succeeded = 0
+            var failed = 0
+            var firstError: String? = null
+            try {
+                for ((modelId, notes) in items) {
+                    val res = repository.updateModelStatus(modelId, newStatus, notes)
+                    if (res.isSuccess) {
+                        succeeded++
+                    } else {
+                        failed++
+                        if (firstError == null) {
+                            firstError = formatSafeAdminModelError(res.exceptionOrNull(), isHindi)
+                        }
+                    }
+                }
+            } finally {
+                _isBulkModelUpdating.value = false
+                _busyModelIds.update { it - targetIds }
+            }
+
+            val summaryMsg = when {
+                failed == 0 -> if (isHindi) {
+                    "$succeeded मॉडल सफलतापूर्वक अपडेट और सिंक किए गए।"
+                } else {
+                    "Updated and synced $succeeded model(s) successfully."
+                }
+                succeeded == 0 -> firstError ?: formatSafeAdminModelError(null, isHindi)
+                else -> if (isHindi) {
+                    "$succeeded अपडेट हुए, $failed विफल रहे। ${firstError.orEmpty()}"
+                } else {
+                    "Updated $succeeded model(s); $failed failed. ${firstError.orEmpty()}"
+                }
+            }
+            showSnackbar(summaryMsg.trim())
+            onCompleted(succeeded, failed, firstError)
+        }
+    }
+
+    fun refreshOrphanPublicModels() {
+        if (!_isAdmin.value || _isCheckingOrphanModels.value) return
+        val isHindi = _language.value == AppLanguage.HINDI
+        viewModelScope.launch {
+            _isCheckingOrphanModels.value = true
+            try {
+                val result = repository.findOrphanPublicModelIds()
+                result.fold(
+                    onSuccess = { orphanIds ->
+                        _orphanPublicModelIds.value = orphanIds
+                        _orphanCheckError.value = null
+                    },
+                    onFailure = { error ->
+                        // Fail closed: clear candidate list and record error so cleanup stays disabled
+                        _orphanPublicModelIds.value = emptyList()
+                        _orphanCheckError.value = formatSafeAdminModelError(error, isHindi)
+                    }
+                )
+            } finally {
+                _isCheckingOrphanModels.value = false
+            }
+        }
+    }
+
+    fun cleanupOrphanPublicModels() {
+        if (!requireAdminAccess()) return
+        if (_isLoadingAdmin.value || _isCheckingOrphanModels.value || _isCleaningOrphanModels.value || _orphanCheckError.value != null) {
+            return
+        }
+        val isHindi = _language.value == AppLanguage.HINDI
+        viewModelScope.launch {
+            _isCleaningOrphanModels.value = true
+            try {
+                // Re-verify fresh authoritative Source.SERVER list before any deletion
+                val serverCheck = repository.findOrphanPublicModelIds()
+                if (serverCheck.isFailure) {
+                    val safeErr = formatSafeAdminModelError(serverCheck.exceptionOrNull(), isHindi)
+                    _orphanPublicModelIds.value = emptyList()
+                    _orphanCheckError.value = safeErr
+                    showSnackbar(safeErr)
+                    return@launch
+                }
+
+                val confirmedOrphans = serverCheck.getOrDefault(emptyList())
+                if (confirmedOrphans.isEmpty()) {
+                    _orphanPublicModelIds.value = emptyList()
+                    _orphanCheckError.value = null
+                    showSnackbar(
+                        if (isHindi) "कोई अनाथ पब्लिक मॉडल रिकॉर्ड नहीं मिला।"
+                        else "No orphan public catalog entries found."
+                    )
+                    return@launch
+                }
+
+                val summary = repository.cleanupOrphanPublicModels(confirmedOrphans)
+                // Re-check server state after cleanup
+                val postCheck = repository.findOrphanPublicModelIds()
+                postCheck.fold(
+                    onSuccess = { remaining ->
+                        _orphanPublicModelIds.value = remaining
+                        _orphanCheckError.value = null
+                    },
+                    onFailure = { err ->
+                        _orphanPublicModelIds.value = emptyList()
+                        _orphanCheckError.value = formatSafeAdminModelError(err, isHindi)
+                    }
+                )
+
+                val feedback = if (summary.failed == 0) {
+                    if (isHindi) {
+                        "पब्लिक कैटलॉग क्लीनअप पूर्ण: ${summary.cleaned} हटाए गए, ${summary.skipped} सुरक्षित छोड़े गए।"
+                    } else {
+                        "Orphan cleanup complete: ${summary.cleaned} removed, ${summary.skipped} safely skipped."
+                    }
+                } else {
+                    val errText = formatSafeAdminModelError(summary.firstError, isHindi)
+                    if (isHindi) {
+                        "क्लीनअप आंशिक: ${summary.cleaned} हटाए गए, ${summary.skipped} छोड़े गए, ${summary.failed} विफल। $errText"
+                    } else {
+                        "Orphan cleanup partial: ${summary.cleaned} removed, ${summary.skipped} skipped, ${summary.failed} failed. $errText"
+                    }
+                }
+                showSnackbar(feedback)
+            } finally {
+                _isCleaningOrphanModels.value = false
             }
         }
     }
@@ -1230,6 +1688,60 @@ class StudioViewModel(
                     "Failed to update booking status"
                 }
                 showSnackbar(msg)
+            }
+        }
+    }
+
+    fun submitWeddingAlbumOrder(
+        orderBooking: ShootBooking,
+        onSuccess: (String) -> Unit
+    ) {
+        viewModelScope.launch {
+            _isSubmitting.value = true
+            try {
+                val res = repository.createBooking(orderBooking)
+                res.onSuccess { docId ->
+                    val msg = if (_language.value == AppLanguage.HINDI) {
+                        "वेडिंग एल्बम ऑर्डर सफलतापूर्वक दर्ज हो गया!"
+                    } else {
+                        "Wedding Album Order placed successfully!"
+                    }
+                    showSnackbar(msg)
+                    onSuccess(docId)
+                }.onFailure { err ->
+                    showSnackbar(err.message ?: "Unable to place Wedding Album Order.")
+                }
+            } finally {
+                _isSubmitting.value = false
+            }
+        }
+    }
+
+    fun updateWeddingAlbumOrderStatus(
+        bookingId: String,
+        nextStatus: WeddingAlbumOrderStatus
+    ) {
+        if (!requireAdminAccess()) return
+        viewModelScope.launch {
+            val existing = allBookings.value.firstOrNull { it.id == bookingId }
+            val updatedNotes = WeddingAlbumCalculator.updateStatusInNotes(
+                existingNotes = existing?.notes.orEmpty(),
+                nextStatus = nextStatus
+            )
+            val res = repository.updateWeddingAlbumOrderStatus(
+                bookingId = bookingId,
+                firestoreStatus = nextStatus.toFirestoreBookingStatus(),
+                updatedNotes = updatedNotes
+            )
+            if (res.isSuccess) {
+                val msg = if (_language.value == AppLanguage.HINDI) {
+                    "वेडिंग एल्बम ऑर्डर स्टेटस अपडेट हुआ: ${nextStatus.labelHi}"
+                } else {
+                    "Wedding Album Order status updated to ${nextStatus.labelEn}"
+                }
+                showSnackbar(msg)
+            } else {
+                showSnackbar("Failed to update Wedding Album Order status")
             }
         }
     }
@@ -1406,17 +1918,34 @@ class StudioViewModel(
     // --- DATA DELETION REQUEST ---
 
     fun requestDataDeletion(onComplete: () -> Unit) {
+        val isHindi = _language.value == AppLanguage.HINDI
         viewModelScope.launch {
             _isSubmitting.value = true
-            val res = repository.deleteUserData(currentUserId)
+            val res = repository.deleteUserDataDetailed(currentUserId)
             _isSubmitting.value = false
-            if (res.isSuccess) {
-                artistBioRepository?.deleteBio(currentUserId)
-                showSnackbar("All your data and submissions have been permanently deleted.")
-                onComplete()
-            } else {
-                showSnackbar("Data deletion failed: ${res.exceptionOrNull()?.localizedMessage}")
-            }
+            res.fold(
+                onSuccess = { report ->
+                    artistBioRepository?.deleteBio(currentUserId)
+                    if (report.remainingPublicModelOrphans > 0) {
+                        showSnackbar(
+                            if (isHindi) {
+                                "आपका निजी डेटा हटा दिया गया है। पब्लिक रोस्टर कार्ड को हटाने के लिए एडमिन क्लीनअप लंबित है।"
+                            } else {
+                                "Your private account data was deleted. Public roster card removal is queued for studio admin cleanup."
+                            }
+                        )
+                    } else {
+                        showSnackbar(
+                            if (isHindi) "आपका सारा डेटा और सबमिशन स्थायी रूप से हटा दिए गए हैं।"
+                            else "All your data and submissions have been permanently deleted."
+                        )
+                    }
+                    onComplete()
+                },
+                onFailure = { error ->
+                    showSnackbar(formatSafeAdminModelError(error, isHindi))
+                }
+            )
         }
     }
 
@@ -1652,29 +2181,88 @@ class StudioViewModel(
         }
     }
 
+    private fun persistAcknowledgedAlertIds(ids: Set<String>) {
+        _acknowledgedAlertIds.value = ids
+        acknowledgedAlertsPrefs?.edit()?.putStringSet(acknowledgedAlertsStorageKey, ids)?.apply()
+    }
+
     fun markNotificationRead(notificationId: String) {
         if (notificationId.isBlank() || currentUserId.isBlank()) return
         viewModelScope.launch {
-            repository.markNotificationRead(currentUserId, notificationId)
+            val res = repository.markNotificationRead(currentUserId, notificationId)
+            if (res.isFailure) {
+                showSnackbar(
+                    res.exceptionOrNull()?.localizedMessage
+                        ?: if (_language.value == AppLanguage.HINDI) "सूचना को पढ़ा हुआ चिह्नित नहीं किया जा सका।"
+                        else "Unable to mark notification as read."
+                )
+            }
+        }
+    }
+
+    fun markAdminAlertRead(alertId: String) {
+        val cleanId = alertId.trim()
+        if (cleanId.isEmpty() || !_isAdmin.value) return
+        val updatedSet = _acknowledgedAlertIds.value + cleanId
+        persistAcknowledgedAlertIds(updatedSet)
+        if (!cleanId.startsWith("live_")) {
+            viewModelScope.launch {
+                val res = repository.markAdminAlertRead(cleanId)
+                if (res.isFailure) {
+                    persistAcknowledgedAlertIds(_acknowledgedAlertIds.value - cleanId)
+                    showSnackbar(
+                        res.exceptionOrNull()?.localizedMessage
+                            ?: if (_language.value == AppLanguage.HINDI) "एडमिन अलर्ट अपडेट नहीं हो सका।"
+                            else "Unable to mark admin alert as read."
+                    )
+                }
+            }
         }
     }
 
     fun markAllNotificationsRead() {
         if (currentUserId.isBlank() || _isSubmitting.value) return
-        val unreadIds = myAppointmentNotifications.value.filter { !it.isRead }.map { it.id }
-        if (unreadIds.isEmpty()) return
+        val unreadUserIds = myAppointmentNotifications.value.filter { !it.isRead }.map { it.id }
+        val unreadAdmin = if (_isAdmin.value) {
+            adminInboxAlerts.value.filter { !it.isRead }
+        } else {
+            emptyList()
+        }
+        val unreadRemoteAdminIds = unreadAdmin.filter { !it.id.startsWith("live_") }.map { it.id }
+        val unreadLiveAdminIds = unreadAdmin.filter { it.id.startsWith("live_") }.map { it.id }
+
+        if (unreadUserIds.isEmpty() && unreadRemoteAdminIds.isEmpty() && unreadLiveAdminIds.isEmpty()) return
+
         viewModelScope.launch {
             _isSubmitting.value = true
             try {
-                val res = repository.markAllNotificationsRead(currentUserId, unreadIds)
-                if (res.isSuccess) {
+                if (unreadLiveAdminIds.isNotEmpty() || unreadRemoteAdminIds.isNotEmpty()) {
+                    persistAcknowledgedAlertIds(
+                        _acknowledgedAlertIds.value + unreadLiveAdminIds + unreadRemoteAdminIds
+                    )
+                }
+                val userRes = if (unreadUserIds.isNotEmpty()) {
+                    repository.markAllNotificationsRead(currentUserId, unreadUserIds)
+                } else {
+                    Result.success(Unit)
+                }
+                val adminRes = if (unreadRemoteAdminIds.isNotEmpty()) {
+                    repository.markAllAdminAlertsRead(unreadRemoteAdminIds)
+                } else {
+                    Result.success(Unit)
+                }
+                if (userRes.isSuccess && adminRes.isSuccess) {
                     showSnackbar(
                         if (_language.value == AppLanguage.HINDI) "सभी सूचनाएं पढ़ी हुई चिह्नित की गईं"
                         else "All notifications marked as read"
                     )
                 } else {
+                    val failure = userRes.exceptionOrNull() ?: adminRes.exceptionOrNull()
+                    if (adminRes.isFailure) {
+                        persistAcknowledgedAlertIds(_acknowledgedAlertIds.value - unreadRemoteAdminIds.toSet())
+                    }
                     showSnackbar(
-                        res.exceptionOrNull()?.localizedMessage
+                        failure?.localizedMessage
                             ?: if (_language.value == AppLanguage.HINDI) "सूचनाएं अपडेट नहीं हो सकीं।"
                             else "Unable to mark notifications as read."
                     )
@@ -1739,6 +2327,283 @@ class StudioViewModel(
                     if (_language.value == AppLanguage.HINDI) "पुश नोटिफिकेशन प्राथमिकताएं सहेजी गईं"
                     else "FCM notification preferences updated"
                 )
+            }
+        }
+    }
+
+    companion object {
+        /**
+         * Converts Firestore/domain exceptions into safe, user-readable admin feedback
+         * without leaking stack traces, internal collection paths, UIDs, or auth tokens.
+         */
+        internal fun formatSafeAdminModelError(error: Throwable?, isHindi: Boolean): String {
+            return when (error) {
+                is FirebaseFirestoreException -> when (error.code) {
+                    FirebaseFirestoreException.Code.PERMISSION_DENIED -> if (isHindi) {
+                        "अनुमति अस्वीकृत: सत्यापित एडमिन खाता आवश्यक है।"
+                    } else {
+                        "Permission denied: verified studio admin access is required."
+                    }
+                    FirebaseFirestoreException.Code.UNAVAILABLE -> if (isHindi) {
+                        "सर्वर से संपर्क नहीं हो सका। इंटरनेट जांचें और पुनः प्रयास करें।"
+                    } else {
+                        "Server unavailable. Check your internet connection and retry."
+                    }
+                    FirebaseFirestoreException.Code.DEADLINE_EXCEEDED -> if (isHindi) {
+                        "अनुरोध का समय समाप्त हो गया। कृपया फिर से प्रयास करें।"
+                    } else {
+                        "Request timed out. Please try again."
+                    }
+                    FirebaseFirestoreException.Code.ABORTED -> if (isHindi) {
+                        "एक साथ अपडेट के कारण टकराव हुआ। कृपया पुनः प्रयास करें।"
+                    } else {
+                        "Concurrent update conflict detected. Please retry."
+                    }
+                    FirebaseFirestoreException.Code.NOT_FOUND -> if (isHindi) {
+                        "यह मॉडल रिकॉर्ड अब उपलब्ध नहीं है।"
+                    } else {
+                        "This model record was not found."
+                    }
+                    FirebaseFirestoreException.Code.INVALID_ARGUMENT,
+                    FirebaseFirestoreException.Code.FAILED_PRECONDITION -> if (isHindi) {
+                        "मॉडल डेटा अधूरा या अमान्य है। नाम और शहर की जाँच करें।"
+                    } else {
+                        "Model data is incomplete or invalid. Verify required fields."
+                    }
+                    else -> if (isHindi) {
+                        "डेटाबेस सिंक विफल रहा (${error.code.name})। कृपया पुनः प्रयास करें।"
+                    } else {
+                        "Database sync failed (${error.code.name}). Please retry."
+                    }
+                }
+                is NoSuchElementException -> if (isHindi) {
+                    "यह मॉडल रिकॉर्ड पहले ही हटाया जा चुका है।"
+                } else {
+                    "Model record no longer exists."
+                }
+                is IllegalStateException -> if (isHindi) {
+                    "कृपया सत्यापित एडमिन खाते से पुनः साइन-इन करें।"
+                } else {
+                    "Please sign in with a verified admin account to continue."
+                }
+                is IllegalArgumentException -> if (isHindi) {
+                    "अमान्य मॉडल जानकारी: आवश्यक फ़ील्ड (नाम/शहर) जांचें।"
+                } else {
+                    "Invalid model details: verify required fields before syncing."
+                }
+                else -> if (isHindi) {
+                    "कार्रवाई पूरी नहीं हो सकी। कृपया कुछ क्षण बाद पुनः प्रयास करें।"
+                } else {
+                    "Action could not be completed. Please try again shortly."
+                }
+            }
+        }
+
+        internal fun formatSafeAdminDataError(error: Throwable?, isHindi: Boolean): String {
+            return when (error) {
+                is FirebaseFirestoreException -> when (error.code) {
+                    FirebaseFirestoreException.Code.PERMISSION_DENIED -> if (isHindi) {
+                        "अनुमति अस्वीकृत: सत्यापित एडमिन खाता आवश्यक है।"
+                    } else {
+                        "Permission denied: verified studio admin access is required."
+                    }
+                    FirebaseFirestoreException.Code.UNAVAILABLE -> if (isHindi) {
+                        "सर्वर से संपर्क नहीं हो सका। इंटरनेट जांचें और पुनः प्रयास करें।"
+                    } else {
+                        "Server unavailable. Check your internet connection and retry."
+                    }
+                    FirebaseFirestoreException.Code.DEADLINE_EXCEEDED -> if (isHindi) {
+                        "अनुरोध का समय समाप्त हो गया। कृपया फिर से प्रयास करें।"
+                    } else {
+                        "Request timed out. Please try again."
+                    }
+                    FirebaseFirestoreException.Code.ABORTED -> if (isHindi) {
+                        "एक साथ अपडेट के कारण टकराव हुआ। कृपया पुनः प्रयास करें।"
+                    } else {
+                        "Concurrent update conflict detected. Please retry."
+                    }
+                    FirebaseFirestoreException.Code.NOT_FOUND -> if (isHindi) {
+                        "डेटाबेस रिकॉर्ड उपलब्ध नहीं है।"
+                    } else {
+                        "Requested Firestore record was not found."
+                    }
+                    else -> if (isHindi) {
+                        "डेटाबेस सिंक विफल रहा (${error.code.name})। कृपया पुनः प्रयास करें।"
+                    } else {
+                        "Database sync failed (${error.code.name}). Please retry."
+                    }
+                }
+                is IllegalStateException -> if (isHindi) {
+                    "कृपया सत्यापित एडमिन खाते से पुनः साइन-इन करें।"
+                } else {
+                    "Please sign in with a verified admin account to continue."
+                }
+                else -> if (isHindi) {
+                    "एडमिन डेटा लोड नहीं हो सका। कृपया पुनः प्रयास करें।"
+                } else {
+                    "Unable to load admin data. Please check your connection and retry."
+                }
+            }
+        }
+
+        internal fun formatSafeNotificationError(error: Throwable?, isHindi: Boolean): String {
+            return when (error) {
+                is FirebaseFirestoreException -> when (error.code) {
+                    FirebaseFirestoreException.Code.PERMISSION_DENIED -> if (isHindi) {
+                        "सूचनाएं पढ़ने की अनुमति नहीं मिली। कृपया सत्यापित खाते से साइन इन करें।"
+                    } else {
+                        "Permission denied while loading notifications. Verify your signed-in account."
+                    }
+                    FirebaseFirestoreException.Code.UNAVAILABLE -> if (isHindi) {
+                        "इंटरनेट या सर्वर उपलब्ध नहीं है। सूचनाएं लोड नहीं हो सकीं।"
+                    } else {
+                        "Network or server unavailable. Notifications could not be synced."
+                    }
+                    FirebaseFirestoreException.Code.DEADLINE_EXCEEDED -> if (isHindi) {
+                        "सूचनाएं लोड करने में समय समाप्त हुआ। कृपया पुनः प्रयास करें।"
+                    } else {
+                        "Notification sync timed out. Please retry."
+                    }
+                    else -> if (isHindi) {
+                        "सूचनाएं लोड करने में त्रुटि हुई (${error.code.name})। पुनः प्रयास करें।"
+                    } else {
+                        "Failed to load notifications (${error.code.name}). Please retry."
+                    }
+                }
+                else -> if (isHindi) {
+                    "सूचनाएं लोड नहीं हो सकीं। कृपया इंटरनेट जाँचें और पुनः प्रयास करें।"
+                } else {
+                    "Could not load notifications. Check your connection and retry."
+                }
+            }
+        }
+
+        internal fun computeUnreadInboxCount(
+            appointmentNotifications: List<AppointmentNotification>,
+            adminAlerts: List<AdminEmailAlert>,
+            isAdmin: Boolean
+        ): Int {
+            val userUnread = appointmentNotifications.count { !it.isRead }
+            val adminUnread = if (isAdmin) adminAlerts.count { !it.isRead } else 0
+            return userUnread + adminUnread
+        }
+
+        internal fun buildCombinedAdminInboxAlerts(
+            firestoreAlerts: List<AdminEmailAlert>,
+            bookings: List<ShootBooking>,
+            models: List<ModelRegistration>,
+            payments: List<BookingPaymentRecord>,
+            acknowledgedAlertIds: Set<String>,
+            isHindi: Boolean
+        ): List<AdminEmailAlert> {
+            val normalizedRemote = firestoreAlerts.map { alert ->
+                if (alert.isRead || alert.id in acknowledgedAlertIds) {
+                    alert.copy(isRead = true)
+                } else {
+                    alert
+                }
+            }
+            val coveredKeys = normalizedRemote
+                .filter { it.recordId.isNotBlank() }
+                .map { "${it.type.trim().lowercase()}:${it.recordId.trim()}" }
+                .toHashSet()
+
+            val liveAlerts = mutableListOf<AdminEmailAlert>()
+
+            // Pending Booking alerts not yet mirrored in adminEmailAlerts
+            bookings
+                .filter { it.id.isNotBlank() && (it.status.isBlank() || it.status.equals("pending", ignoreCase = true)) }
+                .forEach { booking ->
+                    if ("booking:${booking.id}" !in coveredKeys) {
+                        val alertId = "live_booking_${booking.id}"
+                        val client = booking.clientName.ifBlank { if (isHindi) "नया ग्राहक" else "Studio Client" }
+                        val service = booking.serviceType.ifBlank { if (isHindi) "शूट बुकिंग" else "Shoot Booking" }
+                        liveAlerts.add(
+                            AdminEmailAlert(
+                                id = alertId,
+                                type = "booking",
+                                recordId = booking.id,
+                                subject = if (isHindi) "नई शूट बुकिंग: $client" else "New Booking Request: $client",
+                                summary = "$service • ${booking.preferredDate.ifBlank { "-" }} ${booking.preferredTime}".trim(),
+                                status = "queued",
+                                source = "dashboard-live",
+                                isRead = alertId in acknowledgedAlertIds,
+                                createdAt = booking.createdAt ?: booking.updatedAt,
+                                updatedAt = booking.updatedAt ?: booking.createdAt
+                            )
+                        )
+                    }
+                }
+
+            // Pending Model Registration alerts not yet mirrored in adminEmailAlerts
+            models
+                .filter {
+                    it.id.isNotBlank() &&
+                        !it.isDisabled &&
+                        (it.status.isBlank() || it.status.equals("pending", ignoreCase = true))
+                }
+                .forEach { model ->
+                    if ("model:${model.id}" !in coveredKeys) {
+                        val alertId = "live_model_${model.id}"
+                        val name = model.fullName.ifBlank { if (isHindi) "नया मॉडल" else "Applicant" }
+                        liveAlerts.add(
+                            AdminEmailAlert(
+                                id = alertId,
+                                type = "model",
+                                recordId = model.id,
+                                subject = if (isHindi) "नया मॉडल रजिस्ट्रेशन: $name" else "New Model Registration: $name",
+                                summary = "${model.city.ifBlank { "Studio" }} • ${model.gender}, ${model.age} yrs",
+                                status = "queued",
+                                source = "dashboard-live",
+                                isRead = alertId in acknowledgedAlertIds,
+                                createdAt = model.createdAt ?: model.updatedAt,
+                                updatedAt = model.updatedAt ?: model.createdAt
+                            )
+                        )
+                    }
+                }
+
+            // Actionable UPI Payment alerts (UTR submitted, refund requested, or pending admin pricing)
+            payments
+                .filter { payment ->
+                    payment.id.isNotBlank() && (
+                        payment.paymentStatus.equals("Submitted for Verification", ignoreCase = true) ||
+                            payment.paymentStatus.equals("Refund Requested", ignoreCase = true) ||
+                            (!payment.priceSetByAdmin && payment.paymentStatus.equals("Payment Pending", ignoreCase = true))
+                        )
+                }
+                .forEach { payment ->
+                    if ("payment:${payment.id}" !in coveredKeys) {
+                        val alertId = "live_payment_${payment.id}"
+                        val customer = payment.customerName.ifBlank { if (isHindi) "ग्राहक" else "Client" }
+                        val subject = when {
+                            payment.paymentStatus.equals("Submitted for Verification", ignoreCase = true) ->
+                                if (isHindi) "UTR सत्यापन अलर्ट: $customer" else "UTR Verification Alert: $customer"
+                            payment.paymentStatus.equals("Refund Requested", ignoreCase = true) ->
+                                if (isHindi) "रिफंड अनुरोध अलर्ट: $customer" else "Refund Request Alert: $customer"
+                            else ->
+                                if (isHindi) "पेमेंट प्राइसिंग बाकी: $customer" else "Payment Pricing Pending: $customer"
+                        }
+                        val utrInfo = payment.utrNumber.takeIf { it.isNotBlank() }?.let { "UTR: $it • " }.orEmpty()
+                        liveAlerts.add(
+                            AdminEmailAlert(
+                                id = alertId,
+                                type = "payment",
+                                recordId = payment.id,
+                                subject = subject,
+                                summary = "${utrInfo}${payment.serviceType.ifBlank { payment.paymentCategory }} • ${payment.paymentStatus}",
+                                status = "queued",
+                                source = "dashboard-live",
+                                isRead = alertId in acknowledgedAlertIds,
+                                createdAt = payment.submittedAt ?: payment.updatedAt ?: payment.createdAt,
+                                updatedAt = payment.updatedAt ?: payment.createdAt
+                            )
+                        )
+                    }
+                }
+
+            return (normalizedRemote + liveAlerts).sortedByDescending { alert ->
+                (alert.createdAt ?: alert.updatedAt)?.toDate()?.time ?: 0L
             }
         }
     }

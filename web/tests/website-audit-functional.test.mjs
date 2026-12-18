@@ -1002,9 +1002,813 @@ test("24. Admin Dashboard removes SECURITY-RULE ENFORCED CONSOLE and Authorized 
   );
 });
 
+test("25. .floating-quick-actions FAB includes smooth hover scale pulse animation and subtle floating glow aura", () => {
+  const stylesCssText = fs.readFileSync(path.join(WEB_DIR, "styles.css"), "utf8");
 
+  assert.ok(
+    stylesCssText.includes("@keyframes quickActionsFabHoverFloatGlow") &&
+      stylesCssText.includes("@keyframes quickActionsFabHoverAura") &&
+      stylesCssText.includes(".quick-actions-fab::before") &&
+      stylesCssText.includes(".floating-quick-actions .quick-actions-fab:not(.is-toggling-pulse):not(.is-dragging):hover") &&
+      stylesCssText.includes(".floating-quick-actions .quick-actions-fab:not(.is-dragging):hover::before") &&
+      stylesCssText.includes('[data-theme="light"] .quick-actions-fab::before'),
+    "styles.css must define hover scale pulse, subtle floating glow aura, non-conflicting hover selectors, and light-theme contrast override"
+  );
+});
 
+test("26. Wedding Video Shoot Only & Premium Wedding Album Collection calculator, frozen orders, and Option A Admin controls", async () => {
+  const albumMod = await import("../js/wedding-album.js");
 
+  // 1. Wedding Video Shoot Only default config & Admin local storage controls
+  const memStore = (() => {
+    const map = new Map();
+    return {
+      getItem: (k) => (map.has(k) ? map.get(k) : null),
+      setItem: (k, v) => map.set(k, String(v)),
+      removeItem: (k) => map.delete(k)
+    };
+  })();
 
+  const defVideo = albumMod.loadWeddingVideoOnlyConfig(memStore);
+  assert.equal(defVideo.priceInr, 12000);
+  assert.equal(defVideo.available, true);
+  const videoCardHtml = albumMod.renderWeddingVideoOnlyCardHtml({ config: defVideo, lang: "hi" });
+  assert.ok(videoCardHtml.includes("₹12,000"));
+  assert.ok(videoCardHtml.includes("Photography") && videoCardHtml.includes("Photo Album"));
+
+  const updatedVideo = albumMod.saveWeddingVideoOnlyConfig({ priceInr: 14500, available: false }, memStore);
+  assert.equal(updatedVideo.priceInr, 14500);
+  assert.equal(updatedVideo.available, false);
+  const resetVideo = albumMod.resetWeddingVideoOnlyConfig(memStore);
+  assert.equal(resetVideo.priceInr, 12000);
+  assert.equal(resetVideo.available, true);
+
+  // 2. Exact 4-size Price Matrix verification
+  const expectedMatrix = {
+    "12x18": {
+      papers: { glossy: 200, matte: 200, silky_matt: 250, hd_ntr: 250, luster: 300, velvet: 300, metallic: 350, embossed: 400 },
+      covers: { normal: 750, leather: 1000, crystal: 1250, acrylic: 1500, designer: 1750, luxury: 2250 },
+      boxes: { normal: 500, premium: 750, luxury: 1000 }
+    },
+    "12x24": {
+      papers: { glossy: 250, matte: 300, silky_matt: 300, hd_ntr: 350, luster: 400, velvet: 400, metallic: 450, embossed: 550 },
+      covers: { normal: 1000, leather: 1350, crystal: 1700, acrylic: 2000, designer: 2350, luxury: 3000 },
+      boxes: { normal: 700, premium: 1000, luxury: 1350 }
+    },
+    "14x18": {
+      papers: { glossy: 250, matte: 250, silky_matt: 300, hd_ntr: 300, luster: 350, velvet: 350, metallic: 400, embossed: 450 },
+      covers: { normal: 900, leather: 1200, crystal: 1500, acrylic: 1750, designer: 2050, luxury: 2650 },
+      boxes: { normal: 600, premium: 900, luxury: 1200 }
+    },
+    "12x36": {
+      papers: { glossy: 350, matte: 400, silky_matt: 450, hd_ntr: 500, luster: 550, velvet: 600, metallic: 700, embossed: 800 },
+      covers: { normal: 1500, leather: 2000, crystal: 2500, acrylic: 3000, designer: 3500, luxury: 4500 },
+      boxes: { normal: 1000, premium: 1500, luxury: 2000 }
+    }
+  };
+  assert.deepEqual(albumMod.cloneWeddingAlbumPricing(), expectedMatrix);
+
+  // 3. Exact user example: 12x18, 20 Glossy = 4000 + Leather 1000 + Premium Box 750 = ₹5,750
+  const exampleCalc = albumMod.calculateWeddingAlbumPrice({
+    sizeId: "12x18",
+    paperId: "glossy",
+    sheets: 20,
+    coverId: "leather",
+    boxId: "premium"
+  });
+  assert.equal(exampleCalc.paperTotal, 4000);
+  assert.equal(exampleCalc.coverPrice, 1000);
+  assert.equal(exampleCalc.boxPrice, 750);
+  assert.equal(exampleCalc.finalTotal, 5750);
+  assert.equal(exampleCalc.extraChargesExcluded, true);
+
+  // Verify Designing, GST, Delivery shown separately & NOT auto-added
+  const designerHtml = albumMod.renderWeddingAlbumDesignerHtml({
+    selection: { sizeId: "12x18", paperId: "glossy", sheets: 20, coverId: "leather", boxId: "premium" },
+    lang: "hi"
+  });
+  assert.ok(designerHtml.includes("STAR ARTIST STUDIO – Premium Wedding Album Collection"));
+  assert.ok(designerHtml.includes("₹5,750"));
+  assert.ok(designerHtml.includes("GST") && designerHtml.includes("डिज़ाइनिंग"));
+
+  // 4. Standalone & Linked Album Orders stay within unmodified firestore.rules limits
+  const standalone = albumMod.buildWeddingAlbumOrderBookingPayload({
+    customerName: "Rajesh Sharma",
+    phoneNumber: "+91 9812890081",
+    weddingDate: "2026-12-20",
+    sizeId: "12x18",
+    paperId: "glossy",
+    sheets: 20,
+    coverId: "leather",
+    boxId: "premium",
+    orderDate: "2026-12-14"
+  });
+  assert.equal(standalone.bookingDoc.categoryId, "wedding");
+  assert.equal(standalone.bookingDoc.status, "Pending");
+  assert.ok(standalone.bookingDoc.serviceType.length <= 100);
+  assert.ok(standalone.bookingDoc.notes.length <= 1000);
+  assert.equal(standalone.orderSummary.finalTotal, 5750);
+
+  const linked = albumMod.buildWeddingAlbumOrderBookingPayload({
+    customerName: "Priya Verma",
+    phoneNumber: "+91 9812800001",
+    weddingDate: "2026-12-22",
+    sizeId: "12x36",
+    paperId: "embossed",
+    sheets: 10,
+    coverId: "luxury",
+    boxId: "luxury",
+    linkedBookingId: "bk_wedding_001",
+    linkedBookingSummary: "Premium Wedding Package (2026-12-22)",
+    orderDate: "2026-12-14"
+  });
+  assert.equal(linked.orderSummary.finalTotal, 10 * 800 + 4500 + 2000); // 14,500
+  assert.equal(linked.orderSummary.linkedBookingId, "bk_wedding_001");
+
+  // 5. Updating Admin Price List NEVER changes old saved order's frozen finalTotal
+  const editedPricing = albumMod.cloneWeddingAlbumPricing();
+  editedPricing["12x18"].papers.glossy = 999;
+  albumMod.saveWeddingAlbumPricing(editedPricing, memStore);
+  const parsedOldOrder = albumMod.parseWeddingAlbumOrderRecord({
+    id: "ord_old_1",
+    userId: "u1",
+    ...standalone.bookingDoc
+  });
+  assert.equal(parsedOldOrder.finalTotal, 5750, "Old album order price must remain frozen after Admin price updates");
+
+  // 6. All 6 Admin statuses round-trip cleanly with valid Firestore bookings.status mapping & ZERO delete button
+  const validFirestoreStatuses = new Set(["Pending", "Approved", "Rejected", "Confirmed", "Completed", "Cancelled"]);
+  let rollingNotes = standalone.bookingDoc.notes;
+  for (const st of albumMod.ALBUM_ORDER_STATUSES) {
+    const mapped = albumMod.mapAlbumStatusToBookingStatus(st);
+    assert.ok(validFirestoreStatuses.has(mapped), `Mapped status ${mapped} must be allowed by unmodified firestore.rules`);
+    rollingNotes = albumMod.updateAlbumOrderStatusInNotes(rollingNotes, st);
+    const parsed = albumMod.parseWeddingAlbumOrderRecord({
+      id: "ord_old_1",
+      userId: "u1",
+      ...standalone.bookingDoc,
+      status: mapped,
+      notes: rollingNotes
+    });
+    assert.equal(parsed.orderStatus, st);
+    assert.equal(parsed.finalTotal, 5750, "Updating order status must never alter frozen price");
+  }
+
+  const adminTabHtml = albumMod.renderAdminAlbumOrdersTabHtml({
+    orders: [parsedOldOrder],
+    lang: "hi"
+  });
+  assert.ok(!adminTabHtml.includes("btn-danger"), "Admin Album Orders tab must NOT include any Delete button");
+  assert.ok(adminTabHtml.includes("Delivered") && adminTabHtml.includes("In Progress"));
+});
+
+test("27. All 6 Wedding Album Order Statuses persist independently across reload in Customer & Admin Dashboards", async () => {
+  const albumMod = await import("../js/wedding-album.js");
+  const portalMod = await import("../js/customer-portal.js");
+  const catMod = await import("../js/category-bookings.js");
+
+  const expectedSix = [
+    "Pending",
+    "Confirmed",
+    "In Progress",
+    "Completed",
+    "Delivered",
+    "Cancelled"
+  ];
+  assert.deepEqual([...albumMod.ALBUM_ORDER_STATUSES], expectedSix);
+
+  // Verify 6 completely distinct CSS badge classes (Delivered != Completed, In Progress != Confirmed)
+  const badgeClasses = expectedSix.map((st) => albumMod.getAlbumOrderStatusBadgeClass(st));
+  assert.equal(new Set(badgeClasses).size, 6, "All 6 Album Order statuses must have 6 distinct badge classes");
+  assert.equal(albumMod.getAlbumOrderStatusBadgeClass("In Progress"), "status-in-progress");
+  assert.equal(albumMod.getAlbumOrderStatusBadgeClass("Delivered"), "status-delivered");
+
+  const portalClasses = expectedSix.map((st) => portalMod.getApprovalStatusBadgeClass(st));
+  assert.equal(new Set(portalClasses).size, 6, "Customer Portal must assign 6 distinct status pill classes");
+  assert.equal(portalMod.getApprovalStatusBadgeClass("In Progress"), "portal-status-in-progress");
+  assert.equal(portalMod.getApprovalStatusBadgeClass("Delivered"), "portal-status-delivered");
+
+  const baseOrder = albumMod.buildWeddingAlbumOrderBookingPayload({
+    customerName: "Anil Kumar",
+    phoneNumber: "+91 9812800099",
+    weddingDate: "2026-12-28",
+    sizeId: "12x18",
+    paperId: "glossy",
+    sheets: 20,
+    coverId: "leather",
+    boxId: "premium",
+    orderDate: "2026-12-14"
+  });
+
+  // Simulate saving each of the 6 statuses, reloading from Firestore JSON, and rendering BOTH dashboards
+  let savedNotes = baseOrder.bookingDoc.notes;
+  for (const targetStatus of expectedSix) {
+    savedNotes = albumMod.updateAlbumOrderStatusInNotes(savedNotes, targetStatus);
+    const firestoreEnvelopeStatus = albumMod.mapAlbumStatusToBookingStatus(targetStatus);
+    const reloadedBookingDoc = JSON.parse(
+      JSON.stringify({
+        id: "album_6state_test",
+        userId: "cust_6state",
+        ...baseOrder.bookingDoc,
+        status: firestoreEnvelopeStatus,
+        notes: savedNotes
+      })
+    );
+
+    // 1. Reloaded parsed order status matches targetStatus EXACTLY
+    const reloadedOrder = albumMod.parseWeddingAlbumOrderRecord(reloadedBookingDoc);
+    assert.equal(reloadedOrder.orderStatus, targetStatus, `Reloaded status must stay '${targetStatus}'`);
+    assert.equal(reloadedOrder.finalTotal, 5750, "Frozen price must remain unchanged across status updates");
+
+    // 2. Customer Dashboard: My Wedding Album Orders section
+    const custAlbumHtml = albumMod.renderCustomerAlbumOrdersHtml({
+      orders: [reloadedOrder],
+      lang: "en"
+    });
+    assert.ok(custAlbumHtml.includes(targetStatus), `Customer Album Orders must show '${targetStatus}'`);
+    assert.ok(
+      custAlbumHtml.includes(albumMod.getAlbumOrderStatusBadgeClass(targetStatus)),
+      `Customer Album Orders must use distinct badge class for '${targetStatus}'`
+    );
+
+    // 3. Customer Portal: My Bookings, Approval Status, My Slot, Booking Status tabs
+    for (const tab of ["my-bookings", "approval-status", "my-slot", "booking-status"]) {
+      const portalHtml = portalMod.renderCustomerPortalHtml({
+        user: { uid: "cust_6state", displayName: "Anil Kumar", email: "anil@example.com" },
+        activeTab: tab,
+        bookings: [reloadedBookingDoc],
+        lang: "en"
+      });
+      assert.ok(
+        portalHtml.includes(targetStatus),
+        `Customer Portal tab '${tab}' must show exact status '${targetStatus}'`
+      );
+      if (targetStatus === "In Progress") {
+        assert.ok(
+          portalHtml.includes("portal-status-in-progress") || portalHtml.includes("status-in-progress"),
+          `Customer Portal tab '${tab}' must not collapse 'In Progress' into 'Confirmed'`
+        );
+      }
+      if (targetStatus === "Delivered") {
+        assert.ok(
+          portalHtml.includes("portal-status-delivered") || portalHtml.includes("status-delivered"),
+          `Customer Portal tab '${tab}' must not collapse 'Delivered' into 'Completed'`
+        );
+      }
+    }
+
+    // 4. Admin Dashboard: Wedding Album Orders tab & Category Bookings tab
+    const adminAlbumHtml = albumMod.renderAdminAlbumOrdersTabHtml({
+      orders: [reloadedOrder],
+      lang: "en"
+    });
+    assert.ok(
+      adminAlbumHtml.includes(`<option value="${targetStatus}" selected>`),
+      `Admin Album Orders dropdown must pre-select '${targetStatus}' after reload`
+    );
+    assert.ok(
+      adminAlbumHtml.includes(albumMod.getAlbumOrderStatusBadgeClass(targetStatus)),
+      `Admin Album Orders badge must use distinct class for '${targetStatus}'`
+    );
+
+    const adminCatHtml = catMod.renderAdminCategoryBookingsSectionHtml({
+      bookings: [reloadedBookingDoc],
+      activeCategoryId: "wedding",
+      lang: "en"
+    });
+    assert.ok(
+      adminCatHtml.includes(`data-album-order-status="${targetStatus}"`),
+      `Admin Category Bookings card must show exact independent status '${targetStatus}'`
+    );
+    assert.ok(
+      adminCatHtml.includes(`<option value="${targetStatus}" selected>`),
+      `Admin Category Bookings card must provide 6-status selector pre-selected to '${targetStatus}'`
+    );
+    assert.ok(!adminCatHtml.includes("data-adm-bk-del"), "Admin Category Bookings must NOT show Delete for Album Orders");
+  }
+});
+
+test("28. STAR ARTIST STUDIO Wedding Album Catalogue renders Black & Gold Poster, exact 4-Size Paper/Cover/Box Price List, and links Order Now to existing Calculator", async () => {
+  const catMod = await import("../js/wedding-album-catalogue.js");
+  const albumMod = await import("../js/wedding-album.js");
+  const indexHtml = fs.readFileSync(path.join(WEB_DIR, "index.html"), "utf8");
+  const appJs = fs.readFileSync(path.join(WEB_DIR, "js/app.js"), "utf8");
+  const stylesCss = fs.readFileSync(path.join(WEB_DIR, "styles.css"), "utf8");
+  const swJs = fs.readFileSync(path.join(WEB_DIR, "sw.js"), "utf8");
+
+  // 1. Structured data covers all 4 sizes with 8 papers, 6 covers, 3 boxes
+  const data = catMod.buildWeddingAlbumCatalogueData();
+  assert.equal(data.length, 4);
+  for (const item of data) {
+    assert.equal(item.papers.length, 8, `${item.sizeId} must list all 8 paper qualities`);
+    assert.equal(item.covers.length, 6, `${item.sizeId} must list all 6 album covers`);
+    assert.equal(item.boxes.length, 3, `${item.sizeId} must list all 3 album boxes`);
+  }
+
+  // Spot-check exact Studio prices across all 4 sizes
+  const byId = Object.fromEntries(data.map((d) => [d.sizeId, d]));
+  assert.equal(byId["12x18"].papers.find((p) => p.id === "glossy").price, 200);
+  assert.equal(byId["12x18"].covers.find((c) => c.id === "luxury").price, 2250);
+  assert.equal(byId["12x18"].boxes.find((b) => b.id === "luxury").price, 1000);
+
+  assert.equal(byId["12x24"].papers.find((p) => p.id === "embossed").price, 550);
+  assert.equal(byId["12x24"].covers.find((c) => c.id === "acrylic").price, 2000);
+  assert.equal(byId["12x24"].boxes.find((b) => b.id === "luxury").price, 1350);
+
+  assert.equal(byId["14x18"].papers.find((p) => p.id === "metallic").price, 400);
+  assert.equal(byId["14x18"].covers.find((c) => c.id === "designer").price, 2050);
+  assert.equal(byId["14x18"].boxes.find((b) => b.id === "premium").price, 900);
+
+  assert.equal(byId["12x36"].papers.find((p) => p.id === "embossed").price, 800);
+  assert.equal(byId["12x36"].covers.find((c) => c.id === "luxury").price, 4500);
+  assert.equal(byId["12x36"].boxes.find((b) => b.id === "luxury").price, 2000);
+
+  // 2. Full HTML Poster + all 4 Size Cards + Order Now buttons (EN & HI)
+  const htmlEn = catMod.renderWeddingAlbumCatalogueHtml({ lang: "en" });
+  assert.ok(htmlEn.includes('data-testid="wedding-album-catalogue-poster"'));
+  assert.ok(htmlEn.includes("STAR ARTIST STUDIO"));
+  assert.ok(htmlEn.includes("Premium Wedding Album Collection"));
+  assert.ok(htmlEn.includes("Designing, GST, and Delivery Charges"));
+  for (const sz of albumMod.ALBUM_SIZES) {
+    assert.ok(htmlEn.includes(`data-catalogue-size-card="${sz.id}"`), `Missing size card ${sz.id}`);
+    assert.ok(htmlEn.includes(`data-catalogue-order-now="${sz.id}"`), `Missing Order Now button for ${sz.id}`);
+  }
+
+  // 3. Single-size filter shows ONLY the chosen size card
+  const html12x36 = catMod.renderWeddingAlbumCatalogueHtml({ activeSizeId: "12x36", lang: "hi" });
+  assert.ok(html12x36.includes('data-catalogue-size-card="12x36"'));
+  assert.ok(!html12x36.includes('data-catalogue-size-card="12x18"'));
+  assert.ok(html12x36.includes("₹800") && html12x36.includes("₹4,500") && html12x36.includes("₹2,000"));
+
+  // 4. Wiring in index.html, app.js, styles.css, and sw.js without removing existing Catalog sections
+  assert.ok(indexHtml.includes('id="catalogWeddingVideoOnlyHost"'));
+  assert.ok(indexHtml.includes('id="catalogWeddingAlbumCatalogueHost"'));
+  assert.ok(indexHtml.includes('id="catalogGrid"'));
+  assert.ok(appJs.includes('e.target.closest("[data-catalogue-order-now]")'));
+  assert.ok(appJs.includes("state.albumDesignerSelection.sizeId = chosenSizeId"));
+  assert.ok(stylesCss.includes(".album-catalogue-poster") && stylesCss.includes(".album-cat-size-card"));
+  assert.ok(swJs.includes('"/js/wedding-album-catalogue.js"'));
+});
+
+test("29. Admin Payment Mode Controls, Search, Refund Queue & Official 9812890081@ybl Preservation", async () => {
+  const paymentMod = await import("../js/payment-system.js");
+  const i18nMod = await import("../js/i18n.js");
+  const t = (k) => i18nMod.TRANSLATIONS.en[k] || k;
+
+  assert.equal(paymentMod.OFFICIAL_STUDIO_UPI_ID, "9812890081@ybl");
+
+  const sampleConfig = {
+    ...paymentMod.DEFAULT_PAYMENT_CONFIG,
+    enabled: true,
+    qrVerified: true,
+    qrImageDataUrl: "data:image/png;base64," + "A".repeat(120),
+    modelAdvanceMode: "percentage",
+    modelAdvanceValue: 50,
+    weddingChargeMode: "fixed",
+    weddingChargeValue: 5000
+  };
+  const modeSummary = paymentMod.resolveActivePaymentModesSummary(sampleConfig);
+  assert.equal(modeSummary.upiId, "9812890081@ybl");
+  assert.equal(modeSummary.isEnabled, true);
+  assert.equal(modeSummary.qrVerified, true);
+  assert.equal(modeSummary.modelAdvanceValue, 50);
+  assert.equal(modeSummary.weddingChargeMode, "fixed");
+  assert.equal(modeSummary.weddingChargeValue, 5000);
+
+  const samplePayments = [
+    {
+      id: "pay_utr_1",
+      customerName: "Riya Verma",
+      customerContact: "9812800011",
+      serviceType: "Bridal Shoot",
+      paymentCategory: "wedding_booking",
+      paymentStatus: "Submitted for Verification",
+      bookingStatus: "Confirmed",
+      utrNumber: "429018273645",
+      totalPrice: 25000,
+      requiredAdvance: 10000,
+      paidAmount: 0,
+      remainingBalance: 25000
+    },
+    {
+      id: "pay_ref_2",
+      customerName: "Aman Gill",
+      customerContact: "9812800022",
+      serviceType: "Modeling Comp-Card",
+      paymentCategory: "model_advance",
+      paymentStatus: "Refund Requested",
+      bookingStatus: "Cancelled",
+      refundReason: "Date rescheduled by family",
+      totalPrice: 8000,
+      requiredAdvance: 2500,
+      paidAmount: 2500,
+      remainingBalance: 5500
+    }
+  ];
+
+  // Search + Status filter
+  assert.equal(paymentMod.filterAdminPayments(samplePayments, { filterStatus: "all", searchQuery: "429018" }).length, 1);
+  assert.equal(paymentMod.filterAdminPayments(samplePayments, { filterStatus: "all", searchQuery: "aman" })[0].id, "pay_ref_2");
+  assert.equal(paymentMod.filterAdminPayments(samplePayments, { filterStatus: "Refund Requested", searchQuery: "" }).length, 1);
+
+  const html = paymentMod.renderAdminPaymentDashboardHtml({
+    payments: samplePayments,
+    paymentConfig: sampleConfig,
+    filterStatus: "all",
+    searchQuery: "",
+    lang: "en",
+    t
+  });
+
+  assert.ok(html.includes('id="adminPaymentModePanel"'), "Admin Payment Mode panel must render");
+  assert.ok(html.includes('data-admin-payment-toggle-active="true"'), "Gateway Active/Pause toggle must render");
+  assert.ok(html.includes('data-admin-pay-preset="pct-standard"'), "Quick advance presets must render");
+  assert.ok(html.includes('id="adminPaymentSearchInput"'), "Admin Payment search input must render");
+  assert.ok(html.includes(t("adminPaySummaryRefundQueue")), "Refund Requests KPI must render");
+  assert.ok(html.includes("Date rescheduled by family"), "Refund reason must render inside payment card");
+  assert.ok(html.includes("9812890081@ybl"), "Official Studio UPI ID must remain intact");
+});
+
+test("30. Notification Bell 1:1 Unread Sync, Live Booking/Model/Payment Alerts, Error/Retry UI & Readability CSS", async () => {
+  const notifMod = await import("../js/notifications.js");
+  const alertMod = await import("../js/admin-email-alerts.js");
+  const i18nMod = await import("../js/i18n.js");
+  const tEn = (k) => i18nMod.TRANSLATIONS.en[k] || k;
+  const tHi = (k) => i18nMod.TRANSLATIONS.hi[k] || k;
+
+  // 1. Live Admin alerts deduplicate against existing adminEmailAlerts and surface Booking, Model, Payment alerts
+  const adminAlerts = [
+    {
+      id: "alert_bk_existing",
+      type: "booking",
+      recordId: "bk_1",
+      subject: "Booking Alert: Neha",
+      summary: "Fashion Shoot",
+      status: "queued",
+      isRead: false,
+      createdAt: "2026-12-16T10:00:00.000Z"
+    }
+  ];
+  const bookings = [
+    { id: "bk_1", clientName: "Neha", serviceType: "Fashion Shoot", status: "Pending", createdAt: "2026-12-16T10:00:00.000Z" },
+    { id: "bk_2", clientName: "Karan", serviceType: "Wedding Shoot", preferredDate: "2026-12-25", status: "Pending", createdAt: "2026-12-17T09:00:00.000Z" }
+  ];
+  const models = [
+    { id: "mdl_1", fullName: "Simran Kaur", age: 21, city: "Sirsa", status: "pending", createdAt: "2026-12-17T11:00:00.000Z" }
+  ];
+  const payments = [
+    { id: "pay_1", customerName: "Rohit", paymentStatus: "Submitted for Verification", utrNumber: "429018273645", serviceType: "Bridal Shoot", submittedAt: "2026-12-17T12:00:00.000Z" }
+  ];
+
+  const unified = notifMod.buildUnifiedNotifications({
+    myNotifications: [
+      { id: "un_1", title: "Slot Update", message: "Confirmed", isRead: true, createdAt: "2026-12-15T10:00:00.000Z" }
+    ],
+    adminEmailAlerts: adminAlerts,
+    bookings,
+    models,
+    payments,
+    acknowledgedAlertIds: [],
+    isAdmin: true,
+    lang: "en"
+  });
+
+  // Should contain un_1 (read) + alert_bk_existing + live_booking_bk_2 + live_model_mdl_1 + live_payment_pay_1 = 5 total, 4 unread
+  assert.equal(unified.length, 5, "bk_1 must not duplicate alert_bk_existing");
+  const badgeState = notifMod.computeNotificationBadgeState(unified, { isAuthenticated: true });
+  assert.equal(badgeState.unreadCount, 4, "Bell unread badge count must match exact unified unread count 1:1");
+  assert.equal(unified.find((x) => x.id === "live_payment_pay_1")?.targetAdminTab, "payments");
+  assert.equal(unified.find((x) => x.id === "live_model_mdl_1")?.targetAdminTab, "models");
+  assert.equal(unified.find((x) => x.id === "live_booking_bk_2")?.targetAdminTab, "bookings");
+
+  // 2. Mark All as Read tracks user notifications, Firestore admin alerts, AND live_* IDs
+  const liveAcked = [];
+  const adminMarked = [];
+  const markAllRes = await notifMod.markAllNotificationsInStore({
+    uid: "admin_uid",
+    myNotifications: [{ id: "un_unread", isRead: false }],
+    adminEmailAlerts: adminAlerts,
+    liveAdminAlerts: unified.filter((x) => x.source === "live_admin_alert"),
+    isAdmin: true,
+    markAllUserRead: async () => {},
+    markAllAdminRead: async (ids) => adminMarked.push(...ids),
+    onAcknowledgeLiveAlerts: async (ids) => liveAcked.push(...ids)
+  });
+  assert.equal(markAllRes.updatedCount, 5);
+  assert.deepEqual(adminMarked, ["alert_bk_existing"]);
+  assert.equal(liveAcked.length, 3);
+
+  // 3. Notification Error Banner + Retry renders cleanly instead of misleading empty state
+  const errHtml = notifMod.renderNotificationCenterHtml({
+    notifications: [],
+    filter: "all",
+    error: "Permission or network error loading alerts",
+    lang: "hi",
+    t: tHi
+  });
+  assert.ok(errHtml.includes('data-notif-error="true"') && errHtml.includes('data-notif-retry="true"'));
+  assert.ok(!errHtml.includes("notif-empty-state"), "Real error must NOT show false empty state");
+
+  // Payment alert type supported in Admin Email Alerts
+  const payAlert = alertMod.buildAdminEmailAlertRecord({ type: "payment", record: payments[0] });
+  assert.equal(payAlert.type, "payment");
+  assert.ok(payAlert.summary.includes("429018273645"));
+  assert.ok(tEn("notifErrorTitle") && tHi("notifErrorTitle"));
+
+  // Realtime bootstrap & typography / Light+Dark theme CSS
+  assert.ok(firebaseJs.includes("export async function adminSubscribeAllBookingPaymentsRealtime"));
+  assert.ok(appJs.includes("async function bootstrapAdminInboxAlertsOnSignIn()"));
+  assert.ok(stylesCss.includes("--font-size-body: 0.95rem"), "Body typography scale must be crisp and legible");
+  assert.ok(stylesCss.includes("Noto Sans Devanagari"), "Hindi Devanagari fallback font must be configured");
+  for (const selector of [
+    ".admin-payment-mode-card",
+    ".admin-pay-search-wrap",
+    ".notif-error-card",
+    ".notif-type-pill.is-payment",
+    '[data-theme="light"] .admin-payment-mode-card',
+    '[data-theme="light"] .notif-error-card'
+  ]) {
+    assert.ok(stylesCss.includes(selector), `Missing CSS selector: ${selector}`);
+  }
+});
+
+test("31. Phase 1 Home Page APK design parity, Category/Sort/Favorites/Expand Services, Quick Call/WhatsApp & Font Size preservation", async () => {
+  const homeMod = await import(pathToFileURL(path.join(WEB_DIR, "js/home-services.js")).href);
+  const dataMod = await import(pathToFileURL(path.join(WEB_DIR, "js/data.js")).href);
+  const i18nMod = await import(pathToFileURL(path.join(WEB_DIR, "js/i18n.js")).href);
+
+  // 1. All 8 core Studio packages + 9th Complete Wedding Package preserved
+  assert.equal(dataMod.STUDIO_SERVICES.length, 9);
+  assert.ok(dataMod.STUDIO_SERVICES.some((s) => s.id === "pkg_wedding_collection"));
+
+  // 2. Default collapsed view shows 3 featured packages with View All expand capability
+  const collapsed = homeMod.filterAndSortHomeServices(dataMod.STUDIO_SERVICES, {
+    category: "all",
+    favoritesOnly: false,
+    sortOrder: "featured",
+    expanded: false
+  });
+  assert.equal(collapsed.visibleServices.length, 3);
+  assert.equal(collapsed.totalCatalogCount, 9);
+  assert.equal(collapsed.canExpandToggle, true);
+
+  // 3. Expanded View All shows all 9 packages
+  const expanded = homeMod.filterAndSortHomeServices(dataMod.STUDIO_SERVICES, {
+    category: "all",
+    favoritesOnly: false,
+    sortOrder: "featured",
+    expanded: true
+  });
+  assert.equal(expanded.visibleServices.length, 9);
+
+  // 4. Category filter works for photography, modeling, production
+  const prodOnly = homeMod.filterAndSortHomeServices(dataMod.STUDIO_SERVICES, {
+    category: "production"
+  });
+  assert.ok(prodOnly.visibleServices.length >= 2);
+  assert.ok(prodOnly.visibleServices.every((p) => p.category === "production"));
+
+  // 5. Price sort Low -> High and High -> Low
+  const asc = homeMod.filterAndSortHomeServices(dataMod.STUDIO_SERVICES, { sortOrder: "price_asc" });
+  const desc = homeMod.filterAndSortHomeServices(dataMod.STUDIO_SERVICES, { sortOrder: "price_desc" });
+  assert.ok(
+    homeMod.getPackageLowestPriceInr(asc.visibleServices[0]) <=
+      homeMod.getPackageLowestPriceInr(asc.visibleServices[asc.visibleServices.length - 1])
+  );
+  assert.ok(
+    homeMod.getPackageLowestPriceInr(desc.visibleServices[0]) >=
+      homeMod.getPackageLowestPriceInr(desc.visibleServices[desc.visibleServices.length - 1])
+  );
+  assert.equal(asc.visibleServices[0].id, "pkg_photo_portrait");
+
+  // 6. Favorites toggle & filter
+  let favs = homeMod.toggleFavoriteServiceId([], "pkg_photo_fashion");
+  assert.deepEqual(favs, ["pkg_photo_fashion"]);
+  const favFiltered = homeMod.filterAndSortHomeServices(dataMod.STUDIO_SERVICES, {
+    favoritesOnly: true,
+    favoriteIds: favs
+  });
+  assert.equal(favFiltered.visibleServices.length, 1);
+  assert.equal(favFiltered.visibleServices[0].id, "pkg_photo_fashion");
+  favs = homeMod.toggleFavoriteServiceId(favs, "pkg_photo_fashion");
+  assert.deepEqual(favs, []);
+
+  // 7. WhatsApp & Share payload generation
+  const pkg = dataMod.STUDIO_SERVICES[0];
+  const waUrl = homeMod.buildPackageWhatsAppUrl(pkg, pkg.tiers[0], "hi", dataMod.STUDIO_CONTACT.whatsappUrl);
+  assert.ok(waUrl.startsWith("https://wa.me/919541024098?text="));
+  const sharePayload = homeMod.buildPackageSharePayload(pkg, pkg.tiers[0], "en");
+  assert.ok(sharePayload.title.includes(pkg.titleEn));
+
+  // 8. Required Home Page DOM elements (Marquee, Quick Call/WhatsApp, Studio Intro, Shortcuts Grid, Services Toolbar, Expand button)
+  for (const id of [
+    "homeMarqueeBar",
+    "homeQuickContactRow",
+    "homeQuickCallBtn",
+    "homeQuickWhatsappBtn",
+    "homeStudioIntroCard",
+    "homeFeatureShortcutsSection",
+    "homeFeatureShortcutsGrid",
+    "homeServicesSection",
+    "homeServicesToolbar",
+    "homeFeaturedServicesGrid",
+    "homeServicesExpandBtn"
+  ]) {
+    assert.ok(indexHtml.includes(`id="${id}"`), `Missing Phase 1 Home element #${id}`);
+  }
+  assert.ok(indexHtml.includes("tel:+919812890081") && indexHtml.includes("https://wa.me/919541024098"));
+
+  // 9. Preserve exact existing font-size / typography scale untouched + support both Black & Gold & Studio Light themes
+  assert.ok(stylesCss.includes("--font-size-xs: 0.78rem;"));
+  assert.ok(stylesCss.includes("--font-size-sm: 0.85rem;"));
+  assert.ok(stylesCss.includes("--font-size-body: 0.95rem;"));
+  assert.ok(stylesCss.includes(".home-marquee-bar") && stylesCss.includes("[data-theme=\"light\"] .home-marquee-bar"));
+  assert.ok(stylesCss.includes(".home-shortcuts-grid") && stylesCss.includes("[data-theme=\"light\"] .home-shortcut-tile"));
+  assert.ok(stylesCss.includes(".home-card-action-row") && stylesCss.includes(".home-fav-btn.is-favorited"));
+  assert.ok(i18nMod.TRANSLATIONS.en.homeQuickCallBtn && i18nMod.TRANSLATIONS.hi.homeQuickCallBtn);
+});
+
+test("32. Phase 2 Service Catalog & Wedding Album Catalogue APK parity, 9 Quick Search Pills, Budget/Sort/Favorites, Highlights, Hindi Chips & 4-Size Album Pricing", async () => {
+  const catalogMod = await import(pathToFileURL(path.join(WEB_DIR, "js/catalog-controls.js")).href);
+  const dataMod = await import(pathToFileURL(path.join(WEB_DIR, "js/data.js")).href);
+  const tierMod = await import(pathToFileURL(path.join(WEB_DIR, "js/tier-info.js")).href);
+  const albumMod = await import(pathToFileURL(path.join(WEB_DIR, "js/wedding-album.js")).href);
+  const catAlbumMod = await import(pathToFileURL(path.join(WEB_DIR, "js/wedding-album-catalogue.js")).href);
+  const homeMod = await import(pathToFileURL(path.join(WEB_DIR, "js/home-services.js")).href);
+  const i18nMod = await import(pathToFileURL(path.join(WEB_DIR, "js/i18n.js")).href);
+
+  // 1. All 9 STUDIO_SERVICES have Base Studio Inclusions (EN & HI) & localized Hindi tiers
+  assert.equal(dataMod.STUDIO_SERVICES.length, 9);
+  for (const pkg of dataMod.STUDIO_SERVICES) {
+    assert.ok(Array.isArray(pkg.highlightsEn) && pkg.highlightsEn.length >= 3, `${pkg.id} missing highlightsEn`);
+    assert.ok(Array.isArray(pkg.highlightsHi) && pkg.highlightsHi.length >= 3, `${pkg.id} missing highlightsHi`);
+    for (const tr of pkg.tiers) {
+      assert.ok(tr.durationHi && tr.turnaroundHi, `${pkg.id}/${tr.id} missing Hindi timing`);
+      assert.ok(Array.isArray(tr.deliverablesHi) && tr.deliverablesHi.length >= 2, `${pkg.id}/${tr.id} missing deliverablesHi`);
+    }
+  }
+
+  // 2. Catalog Header Stats (9 Offerings, ₹7,999+ Starting Price, 3 Tiers per Service)
+  const statsEn = catalogMod.renderCatalogHeaderStatsHtml({ services: dataMod.STUDIO_SERVICES, lang: "en" });
+  const statsHi = catalogMod.renderCatalogHeaderStatsHtml({ services: dataMod.STUDIO_SERVICES, lang: "hi" });
+  assert.ok(statsEn.includes(">9<") && statsEn.includes("₹7,999+") && statsEn.includes("Tiers per Service"));
+  assert.ok(statsHi.includes("शुरुआती दर") && statsHi.includes("सेवा पैकेज"));
+
+  // 3. 9 Quick Search Pills matching APK + every pill returns at least 1 package
+  assert.equal(catalogMod.CATALOG_QUICK_FILTERS.length, 9);
+  for (const pill of catalogMod.CATALOG_QUICK_FILTERS) {
+    const matched = catalogMod.filterAndSortCatalogPackages(dataMod.STUDIO_SERVICES, {
+      searchQuery: pill.queryToken
+    });
+    assert.ok(matched.length >= 1, `Quick search pill "${pill.labelEn}" (${pill.queryToken}) returned 0 matches`);
+  }
+
+  // 4. Budget Bracket Filters (Under ₹15K, ₹15K-₹30K, ₹30K+)
+  const under15k = catalogMod.filterAndSortCatalogPackages(dataMod.STUDIO_SERVICES, { budgetFilter: "under_15k" });
+  const mid15to30k = catalogMod.filterAndSortCatalogPackages(dataMod.STUDIO_SERVICES, { budgetFilter: "15k_30k" });
+  const above30k = catalogMod.filterAndSortCatalogPackages(dataMod.STUDIO_SERVICES, { budgetFilter: "above_30k" });
+  assert.ok(under15k.length >= 3 && under15k.every((p) => homeMod.getPackageLowestPriceInr(p) <= 15000));
+  assert.ok(mid15to30k.length >= 2 && mid15to30k.every((p) => {
+    const pr = homeMod.getPackageLowestPriceInr(p);
+    return pr > 15000 && pr <= 30000;
+  }));
+  assert.ok(above30k.length >= 2 && above30k.every((p) => homeMod.getPackageLowestPriceInr(p) > 30000));
+
+  // 5. Price Sorting + Favorites filtering
+  const sortedAsc = catalogMod.filterAndSortCatalogPackages(dataMod.STUDIO_SERVICES, { sortOrder: "price_asc" });
+  const sortedDesc = catalogMod.filterAndSortCatalogPackages(dataMod.STUDIO_SERVICES, { sortOrder: "price_desc" });
+  assert.equal(sortedAsc[0].id, "pkg_photo_portrait");
+  assert.equal(sortedDesc[0].id, "pkg_video_music");
+  const favOnly = catalogMod.filterAndSortCatalogPackages(dataMod.STUDIO_SERVICES, {
+    favoritesOnly: true,
+    favoriteIds: ["pkg_wedding_collection"]
+  });
+  assert.equal(favOnly.length, 1);
+  assert.equal(favOnly[0].id, "pkg_wedding_collection");
+
+  // 6. Tier buttons include tier price + Hindi deliverables render in Tier Info
+  const pkg0 = dataMod.STUDIO_SERVICES[0];
+  const tierHtmlHi = tierMod.renderCatalogTierSectionHtml({
+    pkg: pkg0,
+    activeTier: pkg0.tiers[1],
+    isGuideExpanded: true,
+    lang: "hi",
+    t: (k) => i18nMod.TRANSLATIONS.hi[k] || k,
+    escapeHtml: (s) => String(s ?? "")
+  });
+  assert.ok(tierHtmlHi.includes('class="tier-tab-price"') && tierHtmlHi.includes("₹21,999"));
+  assert.ok(tierHtmlHi.includes("25 मैगज़ीन-ग्रेड मास्टर रीटच स्टिल्स"));
+
+  // 7. Expandable Base Studio Inclusions block (collapsed vs expanded)
+  const hlCollapsed = catalogMod.renderCatalogHighlightsBlockHtml({ pkg: pkg0, isExpanded: false, lang: "en" });
+  const hlExpanded = catalogMod.renderCatalogHighlightsBlockHtml({ pkg: pkg0, isExpanded: true, lang: "hi" });
+  assert.ok(hlCollapsed.includes("data-toggle-highlights") && !hlCollapsed.includes("data-highlights-list"));
+  assert.ok(hlExpanded.includes("data-highlights-list") && hlExpanded.includes("4 कस्टम परिधान"));
+
+  // 8. Wedding Video Shoot Only ₹12,000 + 4-Size Album Price Calculations + Hindi Quick Paper Chips + Compact Toggle
+  const videoHtml = albumMod.renderWeddingVideoOnlyCardHtml({ lang: "hi" });
+  assert.ok(videoHtml.includes("₹12,000") && videoHtml.includes("Photography शामिल नहीं होगी") && videoHtml.includes("data-book-wedding-video-only"));
+
+  const c12x18 = albumMod.calculateWeddingAlbumPrice({ sizeId: "12x18", paperId: "glossy", sheets: 20, coverId: "leather", boxId: "premium" });
+  assert.equal(c12x18.finalTotal, 200 * 20 + 1000 + 750);
+  const c12x24 = albumMod.calculateWeddingAlbumPrice({ sizeId: "12x24", paperId: "embossed", sheets: 25, coverId: "acrylic", boxId: "luxury" });
+  assert.equal(c12x24.finalTotal, 550 * 25 + 2000 + 1350);
+  const c14x18 = albumMod.calculateWeddingAlbumPrice({ sizeId: "14x18", paperId: "metallic", sheets: 30, coverId: "designer", boxId: "premium" });
+  assert.equal(c14x18.finalTotal, 400 * 30 + 2050 + 900);
+  const c12x36 = albumMod.calculateWeddingAlbumPrice({ sizeId: "12x36", paperId: "embossed", sheets: 40, coverId: "luxury", boxId: "luxury" });
+  assert.equal(c12x36.finalTotal, 800 * 40 + 4500 + 2000);
+
+  const designerHiHtml = albumMod.renderWeddingAlbumDesignerHtml({ lang: "hi" });
+  assert.ok(designerHiHtml.includes("ग्लॉसी (Glossy)"), "Quick paper chips must render Hindi labelHi when lang === hi");
+  assert.ok(designerHiHtml.includes("लेदर कवर (Leather Cover)") && designerHiHtml.includes("प्रीमियम बॉक्स (Premium Box)"));
+
+  const compactCatHtml = catAlbumMod.renderWeddingAlbumCatalogueHtml({ isCollapsed: true, lang: "hi" });
+  assert.ok(compactCatHtml.includes('data-testid="wedding-album-compact-strip"') && compactCatHtml.includes('data-catalogue-collapse-toggle="true"'));
+  assert.ok(!compactCatHtml.includes('data-testid="wedding-album-catalogue-grid"'));
+
+  // 9. DOM hosts, i18n EN/HI parity, SW precache, preserved font sizes & both themes in CSS
+  assert.ok(indexHtml.includes('id="catalogStatsStrip"') && indexHtml.includes('id="catalogQuickFiltersHost"') && indexHtml.includes('id="catalogBudgetSortHost"'));
+  assert.equal(Object.keys(i18nMod.TRANSLATIONS.en).length, Object.keys(i18nMod.TRANSLATIONS.hi).length, "EN and HI translation keys must stay 1:1 matched");
+  assert.ok(swJs.includes('"/js/catalog-controls.js"'));
+  assert.match(swJs, /star-artist-pwa-v(12[4-9]|1[3-9]\d|[2-9]\d{2,})/);
+  assert.ok(stylesCss.includes("--font-size-xs: 0.78rem;") && stylesCss.includes("--font-size-sm: 0.85rem;") && stylesCss.includes("--font-size-body: 0.95rem;"));
+  assert.ok(stylesCss.includes(".catalog-horizontal-scroll") && stylesCss.includes('[data-theme="light"] .catalog-stat-pill'));
+});
+
+test("33. Phase 3 Remaining Pages Update — i18n parity, Gallery Search & Empty State, Quick-Jump Bars, Collapsible Notification Push Settings, Light Theme & Mobile Scrollable Rails, and Preservation", async () => {
+  const i18nMod = await import(pathToFileURL(path.join(WEB_DIR, "js/i18n.js")).href);
+  const stylesCss = fs.readFileSync(path.join(WEB_DIR, "styles.css"), "utf8");
+
+  // 1. Booking, Models, Companies, Creators, Gallery, Pro Network, Admin, Notifications i18n bindings & EN===HI key parity
+  const enKeys = Object.keys(i18nMod.TRANSLATIONS.en).sort();
+  const hiKeys = Object.keys(i18nMod.TRANSLATIONS.hi).sort();
+  assert.deepEqual(enKeys, hiKeys, "EN and HI keys must stay strictly 1:1 matched");
+  for (const key of [
+    "bookingEyebrow",
+    "bookingCatSelectorTitle",
+    "bookingTimeOpt1130",
+    "modelsEyebrow",
+    "modelJumpFormBtn",
+    "modelJumpDashboardBtn",
+    "companyStep1Jump",
+    "companyStep2Jump",
+    "companyStep3Jump",
+    "galleryEyebrow",
+    "gallerySearchPlaceholder",
+    "galleryEmptyTitle",
+    "proCatPhotographer",
+    "adminStatBookings",
+    "adminStatModels",
+    "adminGalleryApproveBtn",
+    "notifPushSettingsTitle",
+    "notifPushStatusGranted"
+  ]) {
+    assert.ok(i18nMod.TRANSLATIONS.en[key], `Missing EN key ${key}`);
+    assert.ok(i18nMod.TRANSLATIONS.hi[key], `Missing HI key ${key}`);
+  }
+
+  // 2. HTML UI enhancements mounted in remaining views
+  for (const id of [
+    "modelQuickJumpBar",
+    "modelDashboardPanel",
+    "companyStepJumpBar",
+    "companyRegistrationCard",
+    "gallerySearchBarWrap",
+    "gallerySearchInput",
+    "gallerySearchClearBtn",
+    "galleryResultsMeta",
+    "galleryResetFilterBtn",
+    "notifPushSettingsDetails",
+    "notifPushPermissionBadge",
+    "notifPushPermissionStatus",
+    "notifPushEnableBtn"
+  ]) {
+    assert.ok(indexHtml.includes(`id="${id}"`), `Missing Phase 3 HTML element #${id}`);
+  }
+  assert.ok(!indexHtml.includes('<details id="notifPushSettingsDetails" open'), "Notification Push settings must stay collapsed by default below inbox");
+
+  // 3. Gallery search + empty state + quick-jump + localized admin gallery in app.js while preserving Test 5 literals
+  assert.ok(appJs.includes("function filterGalleryVisibleItems()"));
+  assert.ok(appJs.includes("function resetGalleryFilters()"));
+  assert.ok(appJs.includes("function syncNotificationPushStatusUi()"));
+  assert.ok(appJs.includes("Total Bookings") && appJs.includes("18+ Models"));
+  assert.ok(appJs.includes('t("adminGalleryApproveBtn")') && appJs.includes('t("adminGalleryEmpty")'));
+
+  // 4. Light Theme contrast & Mobile scrollable rails + bottom-nav safe clearance while preserving Typography Scale
+  assert.ok(stylesCss.includes('[data-theme="light"] .btn-danger'));
+  assert.ok(stylesCss.includes('[data-theme="light"] .portal-denied-banner'));
+  assert.ok(stylesCss.includes('[data-theme="light"] .portal-private-lock'));
+  assert.ok(stylesCss.includes(".quick-jump-bar") && stylesCss.includes(".gallery-search-toolbar"));
+  assert.ok(stylesCss.includes(".notif-push-settings-card") && stylesCss.includes(".pro-network-tabs"));
+  assert.ok(stylesCss.includes("padding-bottom: 164px;"));
+  assert.ok(stylesCss.includes("--font-size-xs: 0.78rem;") && stylesCss.includes("--font-size-sm: 0.85rem;") && stylesCss.includes("--font-size-body: 0.95rem;"));
+
+  // 5. Strict safety preservation: UPI ID, Admin bar removal, exact static wa.me count (5), SW v125
+  assert.ok(indexHtml.includes("9812890081@ybl"));
+  assert.ok(!indexHtml.includes("adminVerifiedBar") && !stylesCss.includes(".admin-verified-bar"));
+  const waLinks = indexHtml.match(/href="https:\/\/wa\.me\/919541024098/g) || [];
+  assert.equal(waLinks.length, 5, "Static WhatsApp anchor count in web/index.html must remain 5");
+  assert.ok(swJs.includes('const CACHE_VERSION = "star-artist-pwa-v125";'));
+});
 
 

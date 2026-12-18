@@ -10,6 +10,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -35,7 +37,9 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.EventAvailable
 import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -49,6 +53,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -68,10 +73,14 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.AppLanguage
 import com.example.data.model.ShootBooking
+import com.example.data.model.WeddingAlbumCalculator
+import com.example.data.model.WeddingAlbumOrderStatus
+import com.example.ui.theme.ErrorRed
 import com.example.ui.theme.GoldContainer
 import com.example.ui.theme.GoldLight
 import com.example.ui.theme.GoldPrimary
@@ -79,6 +88,7 @@ import com.example.ui.theme.StudioBlack
 import com.example.ui.theme.StudioCardSurface
 import com.example.ui.theme.StudioElevatedSurface
 import com.example.ui.theme.StudioOutline
+import com.example.ui.theme.TextPrimary
 
 /**
  * Pure helper checks whether a Firestore booking status represents a pending request.
@@ -161,6 +171,7 @@ fun filterAdminBookingRequests(
  * Dedicated Material 3 Admin Dashboard component for viewing and managing
  * pending and lifecycle studio session booking requests from Cloud Firestore.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AdminBookingRequestsComponent(
     bookings: List<ShootBooking>,
@@ -169,7 +180,12 @@ fun AdminBookingRequestsComponent(
     onUpdateStatus: (bookingId: String, status: String) -> Unit,
     onDeleteBooking: (bookingId: String) -> Unit = {},
     initialFilter: String? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onFilterChanged: ((String) -> Unit)? = null,
+    sectionError: String? = null,
+    onRetry: (() -> Unit)? = null,
+    bottomContentPadding: Dp = 88.dp,
+    headerBannerContent: (@Composable () -> Unit)? = null
 ) {
     if (isLoading) {
         AdminSkeletonList()
@@ -190,11 +206,24 @@ fun AdminBookingRequestsComponent(
         )
     }
 
+    LaunchedEffect(initialFilter) {
+        if (initialFilter != null) {
+            hasUserSelectedStatus = true
+            bookingFilter = initialFilter
+        }
+    }
+
     // Automatically focus the pending queue when async Firestore data arrives unless the admin picked another tab.
     LaunchedEffect(pendingCount, hasUserSelectedStatus) {
         if (!hasUserSelectedStatus && initialFilter == null) {
             bookingFilter = if (pendingCount > 0) "PENDING" else "ALL"
         }
+    }
+
+    val selectBookingFilter: (String) -> Unit = { newFilter ->
+        hasUserSelectedStatus = true
+        bookingFilter = newFilter
+        onFilterChanged?.invoke(newFilter)
     }
 
     var serviceFilter by remember { mutableStateOf("ALL") }
@@ -311,7 +340,7 @@ fun AdminBookingRequestsComponent(
                 .weight(1f)
                 .padding(horizontal = 16.dp)
                 .testTag("admin_bookings_lazy_list"),
-            contentPadding = PaddingValues(top = 4.dp, bottom = 40.dp),
+            contentPadding = PaddingValues(top = 4.dp, bottom = bottomContentPadding),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             // 1. Pending Studio Session Queue Header Banner
@@ -373,10 +402,7 @@ fun AdminBookingRequestsComponent(
 
                         if (bookingFilter != "PENDING" && pendingCount > 0) {
                             OutlinedButton(
-                                onClick = {
-                                    hasUserSelectedStatus = true
-                                    bookingFilter = "PENDING"
-                                },
+                                onClick = { selectBookingFilter("PENDING") },
                                 border = BorderStroke(1.dp, Color(0xFFFBBF24)),
                                 colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFBBF24)),
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
@@ -395,41 +421,39 @@ fun AdminBookingRequestsComponent(
 
                     if (bookings.isNotEmpty()) {
                         Spacer(modifier = Modifier.height(8.dp))
-                        Row(
+                        FlowRow(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState())
                                 .testTag("admin_booking_status_summary_row"),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             BookingStatusChip(
                                 statusStr = "Pending",
                                 language = language,
                                 count = pendingCount,
-                                onClick = {
-                                    hasUserSelectedStatus = true
-                                    bookingFilter = "PENDING"
-                                },
+                                onClick = { selectBookingFilter("PENDING") },
                                 modifier = Modifier.testTag("admin_summary_chip_pending")
                             )
                             BookingStatusChip(
                                 statusStr = "Confirmed",
                                 language = language,
                                 count = confirmedCount,
-                                onClick = {
-                                    hasUserSelectedStatus = true
-                                    bookingFilter = "CONFIRMED"
-                                },
+                                onClick = { selectBookingFilter("CONFIRMED") },
                                 modifier = Modifier.testTag("admin_summary_chip_confirmed")
+                            )
+                            BookingStatusChip(
+                                statusStr = "Completed",
+                                language = language,
+                                count = completedCount,
+                                onClick = { selectBookingFilter("COMPLETED") },
+                                modifier = Modifier.testTag("admin_summary_chip_completed")
                             )
                             BookingStatusChip(
                                 statusStr = "Cancelled",
                                 language = language,
                                 count = cancelledCount,
-                                onClick = {
-                                    hasUserSelectedStatus = true
-                                    bookingFilter = "CANCELLED"
-                                },
+                                onClick = { selectBookingFilter("CANCELLED") },
                                 modifier = Modifier.testTag("admin_summary_chip_cancelled")
                             )
                         }
@@ -485,10 +509,7 @@ fun AdminBookingRequestsComponent(
                     count = bookings.size,
                     isSelected = bookingFilter == "ALL",
                     indicatorColor = null,
-                    onClick = {
-                        hasUserSelectedStatus = true
-                        bookingFilter = "ALL"
-                    },
+                    onClick = { selectBookingFilter("ALL") },
                     testTag = "admin_booking_filter_all"
                 )
                 StatusFilterChip(
@@ -496,10 +517,7 @@ fun AdminBookingRequestsComponent(
                     count = pendingCount,
                     isSelected = bookingFilter == "PENDING",
                     indicatorColor = Color(0xFFFBBF24),
-                    onClick = {
-                        hasUserSelectedStatus = true
-                        bookingFilter = "PENDING"
-                    },
+                    onClick = { selectBookingFilter("PENDING") },
                     testTag = "admin_booking_filter_pending"
                 )
                 StatusFilterChip(
@@ -507,10 +525,7 @@ fun AdminBookingRequestsComponent(
                     count = confirmedCount,
                     isSelected = bookingFilter == "CONFIRMED",
                     indicatorColor = Color(0xFF10B981),
-                    onClick = {
-                        hasUserSelectedStatus = true
-                        bookingFilter = "CONFIRMED"
-                    },
+                    onClick = { selectBookingFilter("CONFIRMED") },
                     testTag = "admin_booking_filter_confirmed"
                 )
                 StatusFilterChip(
@@ -518,10 +533,7 @@ fun AdminBookingRequestsComponent(
                     count = completedCount,
                     isSelected = bookingFilter == "COMPLETED",
                     indicatorColor = Color(0xFF38BDF8),
-                    onClick = {
-                        hasUserSelectedStatus = true
-                        bookingFilter = "COMPLETED"
-                    },
+                    onClick = { selectBookingFilter("COMPLETED") },
                     testTag = "admin_booking_filter_completed"
                 )
                 StatusFilterChip(
@@ -529,10 +541,7 @@ fun AdminBookingRequestsComponent(
                     count = cancelledCount,
                     isSelected = bookingFilter == "CANCELLED",
                     indicatorColor = Color(0xFFEF4444),
-                    onClick = {
-                        hasUserSelectedStatus = true
-                        bookingFilter = "CANCELLED"
-                    },
+                    onClick = { selectBookingFilter("CANCELLED") },
                     testTag = "admin_booking_filter_cancelled"
                 )
             }
@@ -556,6 +565,7 @@ fun AdminBookingRequestsComponent(
                     val selected = serviceFilter == key
                     Box(
                         modifier = Modifier
+                            .minimumInteractiveComponentSize()
                             .clip(RoundedCornerShape(10.dp))
                             .background(if (selected) GoldContainer else StudioCardSurface)
                             .border(
@@ -578,13 +588,70 @@ fun AdminBookingRequestsComponent(
             }
         }
 
-        // 5. Empty States or Booking Request Cards
-        if (bookings.isEmpty()) {
+        // Optional scrollable notice / collapsible tracker banner inside the bookings list
+        if (headerBannerContent != null) {
+            item(key = "tracker_banner") {
+                headerBannerContent()
+            }
+        }
+
+        // 5. Error State, Empty States, or Booking Request Cards
+        if (sectionError != null && bookings.isEmpty()) {
+            item(key = "error_all") {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, ErrorRed.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
+                        .testTag("admin_bookings_error_state"),
+                    colors = CardDefaults.cardColors(containerColor = StudioElevatedSurface),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(18.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Warning,
+                            contentDescription = null,
+                            tint = ErrorRed,
+                            modifier = Modifier.size(32.dp)
+                        )
+                        Text(
+                            text = sectionError,
+                            color = TextPrimary,
+                            textAlign = TextAlign.Center,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        if (onRetry != null) {
+                            OutlinedButton(
+                                onClick = onRetry,
+                                border = BorderStroke(1.dp, GoldPrimary),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = GoldPrimary),
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .testTag("admin_bookings_retry_btn")
+                            ) {
+                                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = if (isHindi) "पुनः प्रयास करें" else "Retry Sync",
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        } else if (bookings.isEmpty()) {
             item(key = "empty_all") {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 36.dp, horizontal = 16.dp),
+                        .padding(vertical = 36.dp, horizontal = 16.dp)
+                        .testTag("admin_bookings_empty_state"),
                     contentAlignment = Alignment.Center
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -632,10 +699,7 @@ fun AdminBookingRequestsComponent(
                         Spacer(modifier = Modifier.height(12.dp))
                         if (bookingFilter == "PENDING" && serviceFilter == "ALL" && searchQuery.isBlank()) {
                             OutlinedButton(
-                                onClick = {
-                                    hasUserSelectedStatus = true
-                                    bookingFilter = "ALL"
-                                },
+                                onClick = { selectBookingFilter("ALL") },
                                 border = BorderStroke(1.dp, GoldPrimary),
                                 colors = ButtonDefaults.outlinedButtonColors(contentColor = GoldPrimary),
                                 modifier = Modifier
@@ -650,10 +714,9 @@ fun AdminBookingRequestsComponent(
                         } else {
                             OutlinedButton(
                                 onClick = {
-                                    hasUserSelectedStatus = true
-                                    bookingFilter = "ALL"
                                     serviceFilter = "ALL"
                                     searchQuery = ""
+                                    selectBookingFilter("ALL")
                                 },
                                 border = BorderStroke(1.dp, GoldPrimary),
                                 colors = ButtonDefaults.outlinedButtonColors(contentColor = GoldPrimary),
@@ -725,9 +788,15 @@ fun AdminBookingCard(
 ) {
     val context = LocalContext.current
     val isHindi = language == AppLanguage.HINDI
-    val statuses = listOf("Pending", "Confirmed", "Completed", "Cancelled")
-    val itemStatus = AdminItemStatus.from(booking.status)
-    val isPending = isPendingBookingStatus(booking.status)
+    val isAlbumOrder = WeddingAlbumCalculator.isAlbumOrder(booking)
+    val effectiveStatus = WeddingAlbumCalculator.resolveEffectiveStatus(booking)
+    val statuses = if (isAlbumOrder) {
+        WeddingAlbumOrderStatus.entries.map { it.labelEn }
+    } else {
+        listOf("Pending", "Confirmed", "Completed", "Cancelled")
+    }
+    val itemStatus = AdminItemStatus.from(effectiveStatus)
+    val isPending = isPendingBookingStatus(effectiveStatus)
 
     var showDeclineDialog by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
@@ -879,7 +948,7 @@ fun AdminBookingCard(
                 Spacer(modifier = Modifier.width(8.dp))
 
                 BookingStatusChip(
-                    statusStr = booking.status,
+                    statusStr = effectiveStatus,
                     language = language,
                     modifier = Modifier.testTag("booking_status_chip_${booking.id}")
                 )
@@ -950,7 +1019,7 @@ fun AdminBookingCard(
                         }
                     }
 
-                    if (booking.id.isNotBlank()) {
+                    if (booking.id.isNotBlank() && !isAlbumOrder) {
                         IconButton(
                             onClick = { showDeleteDialog = true },
                             modifier = Modifier
@@ -968,11 +1037,12 @@ fun AdminBookingCard(
             }
 
             if (booking.notes.isNotBlank()) {
+                val formattedNotes = WeddingAlbumCalculator.formatReadableNotesOrSummary(booking, isHindi)
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = if (isHindi) "नोट्स: ${booking.notes}" else "Notes: ${booking.notes}",
+                    text = if (isAlbumOrder) formattedNotes else if (isHindi) "नोट्स: $formattedNotes" else "Notes: $formattedNotes",
                     style = MaterialTheme.typography.labelSmall,
-                    color = Color.Gray
+                    color = if (isAlbumOrder) GoldLight else Color.Gray
                 )
             }
 
@@ -1051,8 +1121,8 @@ fun AdminBookingCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 statuses.forEach { st ->
-                    val isSelected = booking.status.equals(st, ignoreCase = true) ||
-                        (st == "Pending" && isPendingBookingStatus(booking.status))
+                    val isSelected = effectiveStatus.equals(st, ignoreCase = true) ||
+                        (st == "Pending" && isPendingBookingStatus(effectiveStatus))
                     val stInfo = AdminItemStatus.from(st)
 
                     Box(

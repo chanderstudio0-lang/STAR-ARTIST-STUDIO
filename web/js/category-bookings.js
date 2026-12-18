@@ -11,6 +11,13 @@
  */
 
 import { STUDIO_TIME_SLOTS, normalizeStudioSlotCode, isValidIsoDateString, isActiveBlockingBookingStatus } from "./booking-calendar.js";
+import {
+  ALBUM_ORDER_STATUSES,
+  parseWeddingAlbumOrderRecord,
+  getAlbumOrderStatusLabel,
+  getAlbumOrderStatusBadgeClass
+} from "./wedding-album.js";
+import { formatInrCurrency } from "./wedding-packages.js";
 
 export const BOOKING_CATEGORIES = Object.freeze([
   Object.freeze({
@@ -595,6 +602,7 @@ export function renderAdminCategoryBookingsSectionHtml({
     ? activeSummary.bookings
         .map((b) => {
           const bkCatId = resolveBookingCategoryId(b.serviceType, b.categoryId);
+          const albumOrd = parseWeddingAlbumOrderRecord(b);
           const slotMarking = resolveBookingSlotMarkingStatus(b);
           const isBookedMarked = slotMarking === "Booked";
           const isCancelledMarked = slotMarking === "Cancelled";
@@ -603,6 +611,9 @@ export function renderAdminCategoryBookingsSectionHtml({
             : isBookedMarked
             ? "badge-booked"
             : "badge-available";
+          const albumSummaryLine = albumOrd
+            ? `<div style="font-size:0.84rem;color:var(--gold-light);margin-top:4px;">📖 ${escapeHtml(albumOrd.albumSize)} • ${escapeHtml(albumOrd.sheetQuantity)} ${escapeHtml(albumOrd.paperQuality)} (${escapeHtml(formatInrCurrency(albumOrd.paperTotal))}) + ${escapeHtml(albumOrd.coverType)} (${escapeHtml(formatInrCurrency(albumOrd.coverPrice))}) + ${escapeHtml(albumOrd.boxType)} (${escapeHtml(formatInrCurrency(albumOrd.boxPrice))}) = <strong>${escapeHtml(formatInrCurrency(albumOrd.finalTotal))}</strong> • ${escapeHtml(albumOrd.orderStatus)}</div>`
+            : "";
           return `
             <div class="studio-card admin-cat-booking-card" data-adm-booking-card="${escapeHtml(b.id)}" data-adm-booking-category="${escapeHtml(bkCatId)}">
               <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;align-items:center;">
@@ -610,7 +621,7 @@ export function renderAdminCategoryBookingsSectionHtml({
                 <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
                   <span class="cat-slot-badge ${slotBadgeCls}">${escapeHtml(slotMarking)}</span>
                   ${renderTimelineChip(b)}
-                  <span class="badge status-${String(b.status || "pending").toLowerCase()}">${escapeHtml(b.status)}</span>
+                  <span class="badge ${albumOrd ? getAlbumOrderStatusBadgeClass(albumOrd.orderStatus) : `status-${String(b.status || "pending").toLowerCase()}`}" ${albumOrd ? `data-album-order-status="${escapeHtml(albumOrd.orderStatus)}"` : ""}>${escapeHtml(albumOrd ? getAlbumOrderStatusLabel(albumOrd.orderStatus, lang) : b.status)}</span>
                 </div>
               </div>
               <div class="admin-booking-ids-row">
@@ -621,29 +632,43 @@ export function renderAdminCategoryBookingsSectionHtml({
               <div style="font-size:0.86rem;color:var(--text-secondary);">
                 ${escapeHtml(b.preferredDate)} ${escapeHtml(b.preferredTime || "")} • ${escapeHtml(b.contactNumber)} • ${escapeHtml(b.location || "")}
               </div>
-              <div class="admin-booking-slot-controls">
-                <label class="admin-slot-checkbox-wrap">
-                  <input
-                    type="checkbox"
-                    class="admin-slot-checkbox"
-                    data-adm-bk-slot-check="${escapeHtml(b.id)}"
-                    ${isBookedMarked ? "checked" : ""}
-                  />
-                  <span>${escapeHtml(isBookedMarked ? (isHi ? "Slot Booked" : "Marked Booked") : (isHi ? "Mark Booked" : "Mark as Booked"))}</span>
-                </label>
-                <button type="button" class="chip-btn ${isBookedMarked ? "active" : ""}" data-adm-bk-mark-id="${escapeHtml(b.id)}" data-adm-bk-mark="Booked">Booked</button>
-                <button type="button" class="chip-btn ${slotMarking === "Available" ? "active" : ""}" data-adm-bk-mark-id="${escapeHtml(b.id)}" data-adm-bk-mark="Available">Available</button>
-                <button type="button" class="chip-btn ${isCancelledMarked ? "active" : ""}" data-adm-bk-mark-id="${escapeHtml(b.id)}" data-adm-bk-mark="Cancelled">Cancelled</button>
-              </div>
-              <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:6px;">
-                <button type="button" class="chip-btn" data-adm-bk-id="${escapeHtml(b.id)}" data-adm-bk-st="Approved">Approve</button>
-                <button type="button" class="chip-btn" data-adm-bk-id="${escapeHtml(b.id)}" data-adm-bk-st="Confirmed">Confirm</button>
-                <button type="button" class="chip-btn" data-adm-bk-id="${escapeHtml(b.id)}" data-adm-bk-st="Rejected">Reject</button>
-                <button type="button" class="chip-btn" data-adm-bk-id="${escapeHtml(b.id)}" data-adm-bk-st="Completed">Complete</button>
-                <button type="button" class="chip-btn" data-adm-bk-id="${escapeHtml(b.id)}" data-adm-bk-st="Cancelled">Cancel</button>
-                <button type="button" class="chip-btn" data-open-email-preview-type="booking" data-open-email-preview-id="${escapeHtml(b.id)}">${escapeHtml(t("adminEmailPreviewQuickBtn"))}</button>
-                <button type="button" class="btn-danger" data-adm-bk-del="${escapeHtml(b.id)}">Delete</button>
-              </div>
+              ${albumSummaryLine}
+              ${
+                albumOrd
+                  ? `<div class="admin-album-status-bar" style="margin-top:8px;">
+                      <label for="catAlbumStatus-${escapeHtml(b.id)}" style="font-size:0.82rem;color:var(--text-secondary);">${escapeHtml(isHi ? "एल्बम ऑर्डर स्टेटस (6 स्वतंत्र विकल्प):" : "Album Order Status (6 Independent States):")}</label>
+                      <select id="catAlbumStatus-${escapeHtml(b.id)}" class="studio-input admin-album-status-select" data-admin-album-status-select="${escapeHtml(b.id)}">
+                        ${ALBUM_ORDER_STATUSES.map(
+                          (st) => `<option value="${escapeHtml(st)}" ${albumOrd.orderStatus === st ? "selected" : ""}>${escapeHtml(getAlbumOrderStatusLabel(st, lang))}</option>`
+                        ).join("")}
+                      </select>
+                      <button type="button" class="btn-gold btn-sm" data-admin-album-status-save="${escapeHtml(b.id)}">${escapeHtml(isHi ? "स्टेटस सेव करें" : "Save Status")}</button>
+                      <button type="button" class="chip-btn" data-open-email-preview-type="booking" data-open-email-preview-id="${escapeHtml(b.id)}">${escapeHtml(t("adminEmailPreviewQuickBtn"))}</button>
+                    </div>`
+                  : `<div class="admin-booking-slot-controls">
+                      <label class="admin-slot-checkbox-wrap">
+                        <input
+                          type="checkbox"
+                          class="admin-slot-checkbox"
+                          data-adm-bk-slot-check="${escapeHtml(b.id)}"
+                          ${isBookedMarked ? "checked" : ""}
+                        />
+                        <span>${escapeHtml(isBookedMarked ? (isHi ? "Slot Booked" : "Marked Booked") : (isHi ? "Mark Booked" : "Mark as Booked"))}</span>
+                      </label>
+                      <button type="button" class="chip-btn ${isBookedMarked ? "active" : ""}" data-adm-bk-mark-id="${escapeHtml(b.id)}" data-adm-bk-mark="Booked">Booked</button>
+                      <button type="button" class="chip-btn ${slotMarking === "Available" ? "active" : ""}" data-adm-bk-mark-id="${escapeHtml(b.id)}" data-adm-bk-mark="Available">Available</button>
+                      <button type="button" class="chip-btn ${isCancelledMarked ? "active" : ""}" data-adm-bk-mark-id="${escapeHtml(b.id)}" data-adm-bk-mark="Cancelled">Cancelled</button>
+                    </div>
+                    <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:6px;">
+                      <button type="button" class="chip-btn" data-adm-bk-id="${escapeHtml(b.id)}" data-adm-bk-st="Approved">Approve</button>
+                      <button type="button" class="chip-btn" data-adm-bk-id="${escapeHtml(b.id)}" data-adm-bk-st="Confirmed">Confirm</button>
+                      <button type="button" class="chip-btn" data-adm-bk-id="${escapeHtml(b.id)}" data-adm-bk-st="Rejected">Reject</button>
+                      <button type="button" class="chip-btn" data-adm-bk-id="${escapeHtml(b.id)}" data-adm-bk-st="Completed">Complete</button>
+                      <button type="button" class="chip-btn" data-adm-bk-id="${escapeHtml(b.id)}" data-adm-bk-st="Cancelled">Cancel</button>
+                      <button type="button" class="chip-btn" data-open-email-preview-type="booking" data-open-email-preview-id="${escapeHtml(b.id)}">${escapeHtml(t("adminEmailPreviewQuickBtn"))}</button>
+                      <button type="button" class="btn-danger" data-adm-bk-del="${escapeHtml(b.id)}">Delete</button>
+                    </div>`
+              }
             </div>`;
         })
         .join("")

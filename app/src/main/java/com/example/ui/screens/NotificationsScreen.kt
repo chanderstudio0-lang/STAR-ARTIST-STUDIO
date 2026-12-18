@@ -81,10 +81,23 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.ScrollableTabRow
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.text.style.TextAlign
+import com.example.data.model.AdminEmailAlert
 import com.example.data.model.AppLanguage
 import com.example.data.model.AppointmentNotification
 import com.example.data.model.StudioAnnouncement
 import com.example.notification.StudioNotificationManager
+import com.example.ui.theme.ErrorRed
 import com.example.ui.theme.GoldContainer
 import com.example.ui.theme.GoldDark
 import com.example.ui.theme.GoldLight
@@ -103,11 +116,14 @@ import java.util.Date
 import java.util.Locale
 
 private sealed class UnifiedFeedEntry(val sortMillis: Long) {
+    class AdminAlertEntry(val item: AdminEmailAlert) :
+        UnifiedFeedEntry((item.createdAt ?: item.updatedAt)?.toDate()?.time ?: 0L)
+
     class AppointmentEntry(val item: AppointmentNotification) :
-        UnifiedFeedEntry(item.createdAt?.toDate()?.time ?: 0L)
+        UnifiedFeedEntry((item.createdAt ?: item.updatedAt)?.toDate()?.time ?: 0L)
 
     class AnnouncementEntry(val item: StudioAnnouncement) :
-        UnifiedFeedEntry(item.createdAt?.toDate()?.time ?: 0L)
+        UnifiedFeedEntry((item.createdAt ?: item.updatedAt)?.toDate()?.time ?: 0L)
 }
 
 @Composable
@@ -119,11 +135,16 @@ fun NotificationsScreen(
     appointmentPushOptIn: Boolean,
     announcements: List<StudioAnnouncement>,
     appointmentNotifications: List<AppointmentNotification>,
+    adminAlerts: List<AdminEmailAlert> = emptyList(),
+    notificationsError: String? = null,
     isSubmitting: Boolean = false,
+    initialShowPushSettings: Boolean = false,
     onBack: () -> Unit,
     onSyncFcm: () -> Unit,
+    onRetryNotifications: () -> Unit = {},
     onUpdatePushPreferences: (announcementsOptIn: Boolean, appointmentPushOptIn: Boolean) -> Unit,
     onMarkNotificationRead: (notificationId: String) -> Unit,
+    onMarkAdminAlertRead: (alertId: String) -> Unit = {},
     onMarkAllNotificationsRead: () -> Unit,
     onPublishAnnouncement: (title: String, message: String, category: String, priority: String, actionRoute: String, onSuccess: () -> Unit) -> Unit = { _, _, _, _, _, _ -> },
     onDeleteAnnouncement: (announcementId: String) -> Unit = {},
@@ -144,17 +165,23 @@ fun NotificationsScreen(
         }
     }
 
-    var selectedTab by remember { mutableIntStateOf(0) } // 0 = All, 1 = Appointments, 2 = Announcements
+    var selectedTab by rememberSaveable { mutableIntStateOf(0) } // 0 = All, 1 = Appointments, 2 = Announcements, 3 = Admin Alerts (Admin only)
     var showBroadcastDialog by remember { mutableStateOf(false) }
+    var isPushSettingsExpanded by rememberSaveable { mutableStateOf(initialShowPushSettings) }
 
-    val unreadCount = remember(appointmentNotifications) {
-        appointmentNotifications.count { !it.isRead }
+    val unreadCount = remember(appointmentNotifications, adminAlerts, isAdmin) {
+        appointmentNotifications.count { !it.isRead } +
+            if (isAdmin) adminAlerts.count { !it.isRead } else 0
     }
 
-    val unifiedFeed = remember(announcements, appointmentNotifications) {
-        (appointmentNotifications.map { UnifiedFeedEntry.AppointmentEntry(it) } +
-            announcements.map { UnifiedFeedEntry.AnnouncementEntry(it) })
-            .sortedByDescending { it.sortMillis }
+    val unifiedFeed = remember(announcements, appointmentNotifications, adminAlerts, isAdmin) {
+        val entries = mutableListOf<UnifiedFeedEntry>()
+        appointmentNotifications.forEach { entries.add(UnifiedFeedEntry.AppointmentEntry(it)) }
+        if (isAdmin) {
+            adminAlerts.forEach { entries.add(UnifiedFeedEntry.AdminAlertEntry(it)) }
+        }
+        announcements.forEach { entries.add(UnifiedFeedEntry.AnnouncementEntry(it)) }
+        entries.sortedByDescending { it.sortMillis }
     }
 
     Column(
@@ -224,19 +251,10 @@ fun NotificationsScreen(
         }
 
         // Filter Tabs
-        TabRow(
-            selectedTabIndex = selectedTab,
-            containerColor = StudioBlack,
-            contentColor = GoldPrimary,
-            indicator = { tabPositions ->
-                TabRowDefaults.SecondaryIndicator(
-                    modifier = Modifier.tabIndicatorOffset(tabPositions[selectedTab]),
-                    color = GoldPrimary
-                )
-            }
-        ) {
+        val effectiveTab = if (!isAdmin && selectedTab == 3) 0 else selectedTab
+        val tabsRowContent: @Composable () -> Unit = {
             Tab(
-                selected = selectedTab == 0,
+                selected = effectiveTab == 0,
                 onClick = { selectedTab = 0 },
                 modifier = Modifier.testTag("notif_tab_all"),
                 text = {
@@ -247,12 +265,14 @@ fun NotificationsScreen(
                             "All (${unifiedFeed.size})",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
-                        color = if (selectedTab == 0) GoldPrimary else TextSecondary
+                        maxLines = 1,
+                        softWrap = false,
+                        color = if (effectiveTab == 0) GoldPrimary else TextSecondary
                     )
                 }
             )
             Tab(
-                selected = selectedTab == 1,
+                selected = effectiveTab == 1,
                 onClick = { selectedTab = 1 },
                 modifier = Modifier.testTag("notif_tab_appointments"),
                 text = {
@@ -263,12 +283,14 @@ fun NotificationsScreen(
                             "Appointments (${appointmentNotifications.size})",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
-                        color = if (selectedTab == 1) GoldPrimary else TextSecondary
+                        maxLines = 1,
+                        softWrap = false,
+                        color = if (effectiveTab == 1) GoldPrimary else TextSecondary
                     )
                 }
             )
             Tab(
-                selected = selectedTab == 2,
+                selected = effectiveTab == 2,
                 onClick = { selectedTab = 2 },
                 modifier = Modifier.testTag("notif_tab_announcements"),
                 text = {
@@ -279,10 +301,65 @@ fun NotificationsScreen(
                             "Announcements (${announcements.size})",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
-                        color = if (selectedTab == 2) GoldPrimary else TextSecondary
+                        maxLines = 1,
+                        softWrap = false,
+                        color = if (effectiveTab == 2) GoldPrimary else TextSecondary
                     )
                 }
             )
+            if (isAdmin) {
+                Tab(
+                    selected = effectiveTab == 3,
+                    onClick = { selectedTab = 3 },
+                    modifier = Modifier.testTag("notif_tab_admin_alerts"),
+                    text = {
+                        Text(
+                            text = if (language == AppLanguage.HINDI)
+                                "एडमिन अलर्ट (${adminAlerts.size})"
+                            else
+                                "Admin Alerts (${adminAlerts.size})",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false,
+                            color = if (effectiveTab == 3) GoldPrimary else TextSecondary
+                        )
+                    }
+                )
+            }
+        }
+
+        if (isAdmin) {
+            ScrollableTabRow(
+                selectedTabIndex = effectiveTab.coerceIn(0, 3),
+                containerColor = StudioBlack,
+                contentColor = GoldPrimary,
+                edgePadding = 12.dp,
+                indicator = { tabPositions ->
+                    val idx = effectiveTab.coerceIn(0, tabPositions.lastIndex)
+                    TabRowDefaults.SecondaryIndicator(
+                        modifier = Modifier.tabIndicatorOffset(tabPositions[idx]),
+                        color = GoldPrimary
+                    )
+                }
+            ) {
+                tabsRowContent()
+            }
+        } else {
+            TabRow(
+                selectedTabIndex = effectiveTab.coerceIn(0, 2),
+                containerColor = StudioBlack,
+                contentColor = GoldPrimary,
+                indicator = { tabPositions ->
+                    val idx = effectiveTab.coerceIn(0, tabPositions.lastIndex)
+                    TabRowDefaults.SecondaryIndicator(
+                        modifier = Modifier.tabIndicatorOffset(tabPositions[idx]),
+                        color = GoldPrimary
+                    )
+                }
+            ) {
+                tabsRowContent()
+            }
         }
 
         LazyColumn(
@@ -294,9 +371,360 @@ fun NotificationsScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Permission Banner on Android 13+ if needed
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasPostPermission) {
-                item(key = "push_permission_banner") {
+            // 1. Real Firestore Error Banner (never hidden behind fake empty state)
+            if (!notificationsError.isNullOrBlank()) {
+                item(key = "notifications_error_card") {
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.2.dp, ErrorRed.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
+                            .testTag("notifications_error_card"),
+                        colors = CardDefaults.cardColors(containerColor = ErrorRed.copy(alpha = 0.12f)),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Warning,
+                                    contentDescription = null,
+                                    tint = ErrorRed,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Text(
+                                    text = if (language == AppLanguage.HINDI)
+                                        "सूचनाएं सिंक करने में त्रुटि"
+                                    else
+                                        "Notification Sync Error",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = ErrorRed
+                                )
+                            }
+                            Text(
+                                text = notificationsError,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextPrimary
+                            )
+                            OutlinedButton(
+                                onClick = onRetryNotifications,
+                                border = BorderStroke(1.dp, GoldPrimary),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = GoldPrimary),
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .testTag("notifications_retry_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Refresh,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = if (language == AppLanguage.HINDI) "पुनः प्रयास करें" else "Retry Sync",
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 2. Actual Notifications Feed FIRST (immediately visible on opening Bell)
+            when (effectiveTab) {
+                0 -> {
+                    if (unifiedFeed.isEmpty()) {
+                        if (notificationsError.isNullOrBlank()) {
+                            item(key = "empty_all") {
+                                EmptyNotificationsCard(language = language, tabIndex = 0)
+                            }
+                        }
+                    } else {
+                        items(
+                            items = unifiedFeed,
+                            key = { entry ->
+                                when (entry) {
+                                    is UnifiedFeedEntry.AdminAlertEntry -> "admin_${entry.item.id}"
+                                    is UnifiedFeedEntry.AppointmentEntry -> "appt_${entry.item.id}"
+                                    is UnifiedFeedEntry.AnnouncementEntry -> "ann_${entry.item.id}"
+                                }
+                            }
+                        ) { entry ->
+                            when (entry) {
+                                is UnifiedFeedEntry.AdminAlertEntry -> {
+                                    AdminAlertInboxCard(
+                                        alert = entry.item,
+                                        language = language,
+                                        onMarkRead = { onMarkAdminAlertRead(entry.item.id) },
+                                        onOpenDashboard = {
+                                            if (!entry.item.isRead) {
+                                                onMarkAdminAlertRead(entry.item.id)
+                                            }
+                                            onNavigateToScreen(StudioScreen.AdminDashboard)
+                                        }
+                                    )
+                                }
+                                is UnifiedFeedEntry.AppointmentEntry -> {
+                                    AppointmentNotificationCard(
+                                        notification = entry.item,
+                                        language = language,
+                                        onMarkRead = { onMarkNotificationRead(entry.item.id) },
+                                        onViewBookings = {
+                                            if (!entry.item.isRead) {
+                                                onMarkNotificationRead(entry.item.id)
+                                            }
+                                            onNavigateToScreen(StudioScreen.MyBookings)
+                                        }
+                                    )
+                                }
+                                is UnifiedFeedEntry.AnnouncementEntry -> {
+                                    StudioAnnouncementCard(
+                                        announcement = entry.item,
+                                        language = language,
+                                        isAdmin = isAdmin,
+                                        onDelete = { onDeleteAnnouncement(entry.item.id) },
+                                        onOpenAction = {
+                                            onNavigateToScreen(resolveAnnouncementDestination(entry.item.actionRoute))
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                1 -> {
+                    if (appointmentNotifications.isEmpty()) {
+                        if (notificationsError.isNullOrBlank()) {
+                            item(key = "empty_appointments") {
+                                EmptyNotificationsCard(language = language, tabIndex = 1)
+                            }
+                        }
+                    } else {
+                        items(
+                            items = appointmentNotifications,
+                            key = { "appt_${it.id}" }
+                        ) { notif ->
+                            AppointmentNotificationCard(
+                                notification = notif,
+                                language = language,
+                                onMarkRead = { onMarkNotificationRead(notif.id) },
+                                onViewBookings = {
+                                    if (!notif.isRead) {
+                                        onMarkNotificationRead(notif.id)
+                                    }
+                                    onNavigateToScreen(StudioScreen.MyBookings)
+                                }
+                            )
+                        }
+                    }
+                }
+                2 -> {
+                    if (announcements.isEmpty()) {
+                        if (notificationsError.isNullOrBlank()) {
+                            item(key = "empty_announcements") {
+                                EmptyNotificationsCard(language = language, tabIndex = 2)
+                            }
+                        }
+                    } else {
+                        items(
+                            items = announcements,
+                            key = { "ann_${it.id}" }
+                        ) { announcement ->
+                            StudioAnnouncementCard(
+                                announcement = announcement,
+                                language = language,
+                                isAdmin = isAdmin,
+                                onDelete = { onDeleteAnnouncement(announcement.id) },
+                                onOpenAction = {
+                                    onNavigateToScreen(resolveAnnouncementDestination(announcement.actionRoute))
+                                }
+                            )
+                        }
+                    }
+                }
+                else -> {
+                    if (adminAlerts.isEmpty()) {
+                        if (notificationsError.isNullOrBlank()) {
+                            item(key = "empty_admin_alerts") {
+                                EmptyNotificationsCard(language = language, tabIndex = 3)
+                            }
+                        }
+                    } else {
+                        items(
+                            items = adminAlerts,
+                            key = { "admin_${it.id}" }
+                        ) { alert ->
+                            AdminAlertInboxCard(
+                                alert = alert,
+                                language = language,
+                                onMarkRead = { onMarkAdminAlertRead(alert.id) },
+                                onOpenDashboard = {
+                                    if (!alert.isRead) {
+                                        onMarkAdminAlertRead(alert.id)
+                                    }
+                                    onNavigateToScreen(StudioScreen.AdminDashboard)
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 3. Admin Quick Broadcast CTA (compact, below inbox items so feed stays first)
+            if (isAdmin) {
+                item(key = "admin_quick_broadcast") {
+                    Button(
+                        onClick = { showBroadcastDialog = true },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = GoldPrimary,
+                            contentColor = Color(0xFF141000)
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("open_admin_broadcast_dialog_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Campaign,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = if (language == AppLanguage.HINDI)
+                                "नई स्टूडियो घोषणा प्रसारित करें (FCM टॉपिक)"
+                            else
+                                "Broadcast Studio Announcement (FCM Topic)",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp
+                        )
+                    }
+                }
+            }
+
+            // 4. Collapsible Push Notification & FCM Settings Card (placed BELOW feed)
+            item(key = "collapsible_push_settings") {
+                CollapsiblePushSettingsSection(
+                    language = language,
+                    isExpanded = isPushSettingsExpanded,
+                    onToggleExpanded = { isPushSettingsExpanded = !isPushSettingsExpanded },
+                    fcmToken = fcmToken,
+                    hasPostPermission = hasPostPermission,
+                    announcementsOptIn = announcementsOptIn,
+                    appointmentPushOptIn = appointmentPushOptIn,
+                    onRequestPushPermission = {
+                        permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    },
+                    onSyncFcm = onSyncFcm,
+                    onUpdatePushPreferences = onUpdatePushPreferences
+                )
+            }
+        }
+    }
+
+    if (showBroadcastDialog) {
+        StudioAnnouncementComposerDialog(
+            language = language,
+            isSubmitting = isSubmitting,
+            onDismiss = { showBroadcastDialog = false },
+            onPublish = { title, message, category, priority, actionRoute ->
+                onPublishAnnouncement(title, message, category, priority, actionRoute) {
+                    showBroadcastDialog = false
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun CollapsiblePushSettingsSection(
+    language: AppLanguage,
+    isExpanded: Boolean,
+    onToggleExpanded: () -> Unit,
+    fcmToken: String,
+    hasPostPermission: Boolean,
+    announcementsOptIn: Boolean,
+    appointmentPushOptIn: Boolean,
+    onRequestPushPermission: () -> Unit,
+    onSyncFcm: () -> Unit,
+    onUpdatePushPreferences: (Boolean, Boolean) -> Unit
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(BorderStroke(1.dp, StudioOutline), RoundedCornerShape(14.dp))
+                .clickable(onClick = onToggleExpanded)
+                .testTag("fcm_settings_toggle_card"),
+            colors = CardDefaults.cardColors(containerColor = StudioCardSurface),
+            shape = RoundedCornerShape(14.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 52.dp)
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Tune,
+                        contentDescription = null,
+                        tint = GoldPrimary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column {
+                        Text(
+                            text = if (language == AppLanguage.HINDI)
+                                "पुश नोटिफिकेशन व FCM सेटिंग्स"
+                            else
+                                "Push Notification & FCM Settings",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = TextPrimary
+                        )
+                        val tokenLabel = if (fcmToken.isNotBlank()) {
+                            "Token Ready ••••${fcmToken.takeLast(8)}"
+                        } else if (language == AppLanguage.HINDI) {
+                            "पुश चैनल और अनुमति बदलें"
+                        } else {
+                            "Tap to manage push channels & device sync"
+                        }
+                        Text(
+                            text = tokenLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (fcmToken.isNotBlank()) SuccessGreen else TextSecondary
+                        )
+                    }
+                }
+                Icon(
+                    imageVector = if (isExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                    contentDescription = if (isExpanded) "Collapse push settings" else "Expand push settings",
+                    tint = GoldPrimary
+                )
+            }
+        }
+
+        AnimatedVisibility(visible = isExpanded) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasPostPermission) {
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -334,7 +762,7 @@ fun NotificationsScreen(
                             )
                             Spacer(modifier = Modifier.height(10.dp))
                             Button(
-                                onClick = { permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) },
+                                onClick = onRequestPushPermission,
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = GoldPrimary,
                                     contentColor = Color(0xFF141000)
@@ -351,10 +779,7 @@ fun NotificationsScreen(
                         }
                     }
                 }
-            }
 
-            // FCM Device Token & Topic Subscription Preferences Card
-            item(key = "fcm_preferences_card") {
                 FcmSubscriptionPreferencesCard(
                     language = language,
                     fcmToken = fcmToken,
@@ -364,147 +789,188 @@ fun NotificationsScreen(
                     onUpdatePushPreferences = onUpdatePushPreferences
                 )
             }
+        }
+    }
+}
 
-            // Admin Quick Broadcast CTA
-            if (isAdmin) {
-                item(key = "admin_quick_broadcast") {
-                    Button(
-                        onClick = { showBroadcastDialog = true },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = GoldPrimary,
-                            contentColor = Color(0xFF141000)
-                        ),
-                        shape = RoundedCornerShape(12.dp),
+@Composable
+fun AdminAlertInboxCard(
+    alert: AdminEmailAlert,
+    language: AppLanguage,
+    onMarkRead: () -> Unit,
+    onOpenDashboard: () -> Unit
+) {
+    val normalizedType = alert.type.trim().lowercase()
+    val (typeIcon, typeColor, typeLabel) = when (normalizedType) {
+        "model" -> Triple(
+            Icons.Default.PersonAdd,
+            Color(0xFF38BDF8),
+            if (language == AppLanguage.HINDI) "नया मॉडल" else "MODEL"
+        )
+        "payment" -> Triple(
+            Icons.Default.AccountBalanceWallet,
+            Color(0xFF10B981),
+            if (language == AppLanguage.HINDI) "पेमेंट अलर्ट" else "PAYMENT"
+        )
+        "booking" -> Triple(
+            Icons.Default.EventAvailable,
+            GoldPrimary,
+            if (language == AppLanguage.HINDI) "नई बुकिंग" else "BOOKING"
+        )
+        else -> Triple(
+            Icons.Default.NotificationsActive,
+            GoldLight,
+            normalizedType.uppercase().ifBlank { "ADMIN" }
+        )
+    }
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(
+                BorderStroke(
+                    width = if (alert.isRead) 1.dp else 1.5.dp,
+                    color = if (alert.isRead) StudioOutline else GoldPrimary.copy(alpha = 0.85f)
+                ),
+                RoundedCornerShape(14.dp)
+            )
+            .clickable {
+                if (!alert.isRead) onMarkRead()
+            }
+            .testTag("admin_alert_card_${alert.id}"),
+        colors = CardDefaults.cardColors(
+            containerColor = if (alert.isRead) StudioCardSurface else StudioElevatedSurface
+        ),
+        shape = RoundedCornerShape(14.dp)
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = typeIcon,
+                        contentDescription = null,
+                        tint = typeColor,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .testTag("open_admin_broadcast_dialog_button")
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(typeColor.copy(alpha = 0.16f))
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Campaign,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = if (language == AppLanguage.HINDI)
-                                "नई स्टूडियो घोषणा प्रसारित करें (FCM टॉपिक)"
-                            else
-                                "Broadcast Studio Announcement (FCM Topic)",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp
+                            text = typeLabel,
+                            color = typeColor,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold
                         )
                     }
+                    Text(
+                        text = if (alert.isRead) {
+                            if (language == AppLanguage.HINDI) "पढ़ा गया" else "READ"
+                        } else {
+                            if (language == AppLanguage.HINDI) "नया अलर्ट" else "UNREAD"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (alert.isRead) TextSecondary else GoldPrimary,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                if (!alert.isRead) {
+                    Box(
+                        modifier = Modifier
+                            .size(10.dp)
+                            .clip(CircleShape)
+                            .background(GoldPrimary)
+                            .testTag("unread_admin_dot_${alert.id}")
+                    )
                 }
             }
 
-            // Filtered Feed Items
-            when (selectedTab) {
-                0 -> {
-                    if (unifiedFeed.isEmpty()) {
-                        item(key = "empty_all") {
-                            EmptyNotificationsCard(language = language, tabIndex = 0)
-                        }
-                    } else {
-                        items(
-                            items = unifiedFeed,
-                            key = { entry ->
-                                when (entry) {
-                                    is UnifiedFeedEntry.AppointmentEntry -> "appt_${entry.item.id}"
-                                    is UnifiedFeedEntry.AnnouncementEntry -> "ann_${entry.item.id}"
-                                }
-                            }
-                        ) { entry ->
-                            when (entry) {
-                                is UnifiedFeedEntry.AppointmentEntry -> {
-                                    AppointmentNotificationCard(
-                                        notification = entry.item,
-                                        language = language,
-                                        onMarkRead = { onMarkNotificationRead(entry.item.id) },
-                                        onViewBookings = {
-                                            if (!entry.item.isRead) {
-                                                onMarkNotificationRead(entry.item.id)
-                                            }
-                                            onNavigateToScreen(StudioScreen.MyBookings)
-                                        }
-                                    )
-                                }
-                                is UnifiedFeedEntry.AnnouncementEntry -> {
-                                    StudioAnnouncementCard(
-                                        announcement = entry.item,
-                                        language = language,
-                                        isAdmin = isAdmin,
-                                        onDelete = { onDeleteAnnouncement(entry.item.id) },
-                                        onOpenAction = {
-                                            onNavigateToScreen(resolveAnnouncementDestination(entry.item.actionRoute))
-                                        }
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-                1 -> {
-                    if (appointmentNotifications.isEmpty()) {
-                        item(key = "empty_appointments") {
-                            EmptyNotificationsCard(language = language, tabIndex = 1)
-                        }
-                    } else {
-                        items(
-                            items = appointmentNotifications,
-                            key = { "appt_${it.id}" }
-                        ) { notif ->
-                            AppointmentNotificationCard(
-                                notification = notif,
-                                language = language,
-                                onMarkRead = { onMarkNotificationRead(notif.id) },
-                                onViewBookings = {
-                                    if (!notif.isRead) {
-                                        onMarkNotificationRead(notif.id)
-                                    }
-                                    onNavigateToScreen(StudioScreen.MyBookings)
-                                }
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Text(
+                text = alert.subject.ifBlank { "Studio Admin Alert" },
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = TextPrimary
+            )
+            if (alert.summary.isNotBlank()) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = alert.summary,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary,
+                    lineHeight = 18.sp
+                )
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = formatTimestampLabel((alert.createdAt ?: alert.updatedAt)?.toDate(), language),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextSecondary.copy(alpha = 0.8f)
+                )
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (!alert.isRead) {
+                        TextButton(
+                            onClick = onMarkRead,
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("mark_admin_alert_read_btn_${alert.id}")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.CheckCircle,
+                                contentDescription = null,
+                                tint = GoldPrimary,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = if (language == AppLanguage.HINDI) "पढ़ा गया" else "Mark Read",
+                                color = GoldPrimary,
+                                fontSize = 11.sp
                             )
                         }
                     }
-                }
-                else -> {
-                    if (announcements.isEmpty()) {
-                        item(key = "empty_announcements") {
-                            EmptyNotificationsCard(language = language, tabIndex = 2)
-                        }
-                    } else {
-                        items(
-                            items = announcements,
-                            key = { "ann_${it.id}" }
-                        ) { announcement ->
-                            StudioAnnouncementCard(
-                                announcement = announcement,
-                                language = language,
-                                isAdmin = isAdmin,
-                                onDelete = { onDeleteAnnouncement(announcement.id) },
-                                onOpenAction = {
-                                    onNavigateToScreen(resolveAnnouncementDestination(announcement.actionRoute))
-                                }
-                            )
-                        }
+
+                    OutlinedButton(
+                        onClick = onOpenDashboard,
+                        border = BorderStroke(1.dp, GoldPrimary.copy(alpha = 0.6f)),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("open_admin_alert_${alert.id}")
+                    ) {
+                        Text(
+                            text = if (language == AppLanguage.HINDI) "डैशबोर्ड खोलें" else "Open Admin",
+                            color = GoldPrimary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
             }
         }
-    }
-
-    if (showBroadcastDialog) {
-        StudioAnnouncementComposerDialog(
-            language = language,
-            isSubmitting = isSubmitting,
-            onDismiss = { showBroadcastDialog = false },
-            onPublish = { title, message, category, priority, actionRoute ->
-                onPublishAnnouncement(title, message, category, priority, actionRoute) {
-                    showBroadcastDialog = false
-                }
-            }
-        )
     }
 }
 
@@ -994,12 +1460,15 @@ private fun EmptyNotificationsCard(language: AppLanguage, tabIndex: Int) {
                     tabIndex == 1 -> "No appointment status alerts yet."
                     tabIndex == 2 && language == AppLanguage.HINDI -> "अभी कोई स्टूडियो घोषणा नहीं है।"
                     tabIndex == 2 -> "No studio announcements posted yet."
+                    tabIndex == 3 && language == AppLanguage.HINDI -> "अभी कोई नया बुकिंग, मॉडल या पेमेंट अलर्ट नहीं है।"
+                    tabIndex == 3 -> "No new Booking, Model Registration, or Payment alerts."
                     language == AppLanguage.HINDI -> "आपका सूचना केंद्र अभी खाली है।"
                     else -> "You're all caught up! No notifications yet."
                 },
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
-                color = TextPrimary
+                color = TextPrimary,
+                textAlign = TextAlign.Center
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
@@ -1008,7 +1477,8 @@ private fun EmptyNotificationsCard(language: AppLanguage, tabIndex: Int) {
                 else
                     "Booking confirmations, status transitions, and studio casting broadcasts appear here in real time.",
                 style = MaterialTheme.typography.bodySmall,
-                color = TextSecondary
+                color = TextSecondary,
+                textAlign = TextAlign.Center
             )
         }
     }

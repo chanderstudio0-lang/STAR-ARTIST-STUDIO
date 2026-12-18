@@ -18,7 +18,9 @@ export const DEFAULT_WEDDING_TIERS = [
     priceInr: 45000,
     priceFormatted: "₹45,000",
     durationEn: "1-Day Wedding Ceremony",
+    durationHi: "1-दिन विवाह समारोह",
     turnaroundEn: "7 Days Delivery",
+    turnaroundHi: "7 दिन में डिलीवरी",
     isRecommended: false,
     deliverablesEn: [
       "Full wedding day Traditional Photography + HD Videography",
@@ -26,6 +28,13 @@ export const DEFAULT_WEDDING_TIERS = [
       "150 color-graded high-resolution wedding photographs",
       "30-sheet premium printed matte wedding photo album",
       "Private cloud gallery link for family sharing"
+    ],
+    deliverablesHi: [
+      "पूरे विवाह दिवस की पारंपरिक फोटोग्राफी + HD वीडियोग्राफी",
+      "मुख्य रस्मों और पारिवारिक पोर्ट्रेट्स के लिए 1 कैंडिड फोटोग्राफर",
+      "150 कलर-ग्रेडेड हाई-रेज़ोल्यूशन शादी की तस्वीरें",
+      "30-शीट प्रीमियम प्रिंटेड मैट वेडिंग फोटो एल्बम",
+      "परिवार के साथ शेयरिंग के लिए प्राइवेट क्लाउड गैलरी लिंक"
     ]
   },
   {
@@ -35,7 +44,9 @@ export const DEFAULT_WEDDING_TIERS = [
     priceInr: 85000,
     priceFormatted: "₹85,000",
     durationEn: "2-Day Events (Haldi, Mehndi & Wedding)",
+    durationHi: "2-दिवसीय इवेंट (हल्दी, मेहंदी व शादी)",
     turnaroundEn: "5 Days Priority",
+    turnaroundHi: "5 दिन प्राथमिकता",
     isRecommended: true,
     deliverablesEn: [
       "2-day coverage across Haldi, Mehndi, Sangeet & Wedding ceremony",
@@ -44,6 +55,14 @@ export const DEFAULT_WEDDING_TIERS = [
       "50-sheet luxury Karizma hardbound wedding album + couple box",
       "3-minute 4K cinematic wedding highlight film + 2 Instagram reels",
       "350 retouched high-resolution stills + digital cloud backup"
+    ],
+    deliverablesHi: [
+      "हल्दी, मेहंदी, संगीत और शादी की 2-दिवसीय संपूर्ण कवरेज",
+      "कैंडिड + पारंपरिक फोटोग्राफी व 4K सिनेमैटिक वीडियोग्राफी",
+      "बारात व वेन्यू के लिए ड्रोन एरियल कवरेज",
+      "50-शीट लक्ज़री करिश्मा हार्डबाउंड एल्बम + कपल बॉक्स",
+      "3 मिनट की 4K वेडिंग हाइलाइट फिल्म + 2 इंस्टाग्राम रील्स",
+      "350 रीटच हाई-रेज़ तस्वीरें + डिजिटल क्लाउड बैकअप"
     ]
   },
   {
@@ -53,7 +72,9 @@ export const DEFAULT_WEDDING_TIERS = [
     priceInr: 145000,
     priceFormatted: "₹1,45,000",
     durationEn: "3-Day Royal Destination Coverage",
+    durationHi: "3-दिवसीय रॉयल डेस्टिनेशन कवरेज",
     turnaroundEn: "48 Hours Sneak Peek",
+    turnaroundHi: "48 घंटे स्नीक पीक",
     isRecommended: false,
     deliverablesEn: [
       "3-day complete royal destination coverage with 6-member cinema crew",
@@ -63,6 +84,15 @@ export const DEFAULT_WEDDING_TIERS = [
       "2 Handcrafted Italian leather luxury albums + 2 mini parent albums",
       "Full 4K master wedding feature film + 5 vertical social cutdowns",
       "600+ editorial retouched photographs + USB crystal keepsake box"
+    ],
+    deliverablesHi: [
+      "6-सदस्यीय सिनेमा क्रू के साथ 3-दिवसीय रॉयल डेस्टिनेशन कवरेज",
+      "प्री-वेडिंग एडिटोरियल पोर्ट्रेट व टीज़र फिल्म शूट शामिल",
+      "डुअल 4K सिनेमा कैमरे, गिम्बल, ड्रोन और LED स्टेज लाइटिंग",
+      "रिसेप्शन पर लाइव स्क्रीनिंग के लिए सेम-डे एडिट (SDE) फिल्म",
+      "2 इटैलियन लेदर लक्ज़री एल्बम + 2 मिनी पेरेंट एल्बम",
+      "फुल 4K मास्टर वेडिंग फीचर फिल्म + 5 वर्टिकल सोशल कट्स",
+      "600+ एडिटोरियल रीटच फोटो + USB क्रिस्टल कीपसेक बॉक्स"
     ]
   }
 ];
@@ -247,7 +277,14 @@ export function mergeWeddingTierConfigs(baseServices = [], cloudConfigs = []) {
     if (pkg.id !== WEDDING_PACKAGE_ID) return pkg;
     const mergedTiers = (pkg.tiers || DEFAULT_WEDDING_TIERS).map((tier) => {
       const ov = overrideMap.get(tier.id);
-      if (!ov) return { ...tier, deliverablesEn: [...(tier.deliverablesEn || [])], isCustomized: false };
+      if (!ov) {
+        return {
+          ...tier,
+          deliverablesEn: [...(tier.deliverablesEn || [])],
+          deliverablesHi: [...(tier.deliverablesHi || tier.deliverablesEn || [])],
+          isCustomized: false
+        };
+      }
       const parsedPrice = Number.parseInt(String(ov.priceInr ?? ""), 10);
       const safePrice =
         Number.isInteger(parsedPrice) && parsedPrice >= MIN_WEDDING_PRICE_INR && parsedPrice <= MAX_WEDDING_PRICE_INR
@@ -261,6 +298,7 @@ export function mergeWeddingTierConfigs(baseServices = [], cloudConfigs = []) {
         durationEn: String(ov.durationEn || "").trim().slice(0, 100) || tier.durationEn,
         turnaroundEn: String(ov.turnaroundEn || "").trim().slice(0, 100) || tier.turnaroundEn,
         deliverablesEn: services.length ? services : [...(tier.deliverablesEn || [])],
+        deliverablesHi: services.length ? services : [...(tier.deliverablesHi || tier.deliverablesEn || [])],
         isCustomized: true
       };
     });

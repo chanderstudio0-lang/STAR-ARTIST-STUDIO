@@ -14611,9 +14611,9 @@ test("All website WhatsApp links, buttons, and contact data consistently use 954
   assert.equal(dataMod.STUDIO_CONTACT.formattedWhatsapp, "+91 9541024098");
   assert.equal(dataMod.STUDIO_CONTACT.whatsappUrl, expectedUrl);
 
-  // 2. Every wa.me link in index.html points to the verified URL (Home + About Desk + About CTA + Creators Contact Admin)
+  // 2. Every wa.me link in index.html points to the verified URL (Home Quick Strip + Home Contact + About Desk + About CTA + Creators Contact Admin)
   const htmlWaLinks = [...html.matchAll(/href="(https:\/\/wa\.me\/[^"]+)"/g)].map((m) => m[1]);
-  assert.equal(htmlWaLinks.length, 4, "Expected 4 WhatsApp links in web/index.html");
+  assert.equal(htmlWaLinks.length, 5, "Expected 5 WhatsApp links in web/index.html");
   for (const href of htmlWaLinks) {
     assert.equal(href, expectedUrl);
   }

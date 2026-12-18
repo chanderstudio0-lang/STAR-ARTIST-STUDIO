@@ -87,6 +87,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.model.AppLanguage
 import com.example.data.model.ServiceReview
 import com.example.data.model.ShootBooking
+import com.example.data.model.WeddingAlbumCalculator
 import com.example.notification.SessionReminderScheduler
 import com.example.notification.SessionReminderUiState
 import com.example.ui.components.BookingReviewStatusBlock
@@ -190,8 +191,8 @@ object BookingScheduleHelper {
         booking: ShootBooking,
         todayMidnightMillis: Long = todayMidnightMillis()
     ): BookingScheduleBucket {
-        val normalizedStatus = booking.status.trim().lowercase(Locale.ROOT)
-        if (normalizedStatus == "completed" || normalizedStatus == "cancelled") {
+        val normalizedStatus = WeddingAlbumCalculator.resolveEffectiveStatus(booking).trim().lowercase(Locale.ROOT)
+        if (normalizedStatus == "completed" || normalizedStatus == "delivered" || normalizedStatus == "cancelled") {
             return BookingScheduleBucket.PAST
         }
         val parsedMillis = parsePreferredDateMidnightMillis(booking.preferredDate)
@@ -208,9 +209,15 @@ object BookingScheduleHelper {
         todayMidnightMillis: Long = todayMidnightMillis()
     ): String {
         val isHindi = language == AppLanguage.HINDI
-        val normalizedStatus = booking.status.trim().lowercase(Locale.ROOT)
+        val normalizedStatus = WeddingAlbumCalculator.resolveEffectiveStatus(booking).trim().lowercase(Locale.ROOT)
         if (normalizedStatus == "cancelled") {
             return if (isHindi) "रद्द किया गया" else "Cancelled"
+        }
+        if (normalizedStatus == "delivered") {
+            return if (isHindi) "डिलीवर हो चुका" else "Delivered"
+        }
+        if (normalizedStatus == "in progress") {
+            return if (isHindi) "कार्य प्रगति पर" else "In Progress"
         }
         if (normalizedStatus == "completed") {
             return if (isHindi) "शूट पूर्ण" else "Session Completed"
@@ -235,18 +242,22 @@ object BookingScheduleHelper {
     ): PartitionedBookings {
         val cleanQuery = searchQuery.trim().lowercase(Locale.ROOT)
         val filtered = bookings.filter { booking ->
+            val effectiveStatus = WeddingAlbumCalculator.resolveEffectiveStatus(booking)
             val matchesStatus = when (statusFilter) {
                 BookingStatusFilter.ALL -> true
-                BookingStatusFilter.PENDING -> booking.status.equals("Pending", ignoreCase = true)
-                BookingStatusFilter.CONFIRMED -> booking.status.equals("Confirmed", ignoreCase = true)
-                BookingStatusFilter.COMPLETED -> booking.status.equals("Completed", ignoreCase = true)
-                BookingStatusFilter.CANCELLED -> booking.status.equals("Cancelled", ignoreCase = true)
+                BookingStatusFilter.PENDING -> effectiveStatus.equals("Pending", ignoreCase = true)
+                BookingStatusFilter.CONFIRMED -> effectiveStatus.equals("Confirmed", ignoreCase = true) ||
+                    effectiveStatus.equals("In Progress", ignoreCase = true)
+                BookingStatusFilter.COMPLETED -> effectiveStatus.equals("Completed", ignoreCase = true) ||
+                    effectiveStatus.equals("Delivered", ignoreCase = true)
+                BookingStatusFilter.CANCELLED -> effectiveStatus.equals("Cancelled", ignoreCase = true)
             }
             val matchesQuery = cleanQuery.isEmpty() ||
                 booking.serviceType.lowercase(Locale.ROOT).contains(cleanQuery) ||
                 booking.clientName.lowercase(Locale.ROOT).contains(cleanQuery) ||
                 booking.location.lowercase(Locale.ROOT).contains(cleanQuery) ||
                 booking.preferredDate.lowercase(Locale.ROOT).contains(cleanQuery) ||
+                effectiveStatus.lowercase(Locale.ROOT).contains(cleanQuery) ||
                 booking.status.lowercase(Locale.ROOT).contains(cleanQuery) ||
                 booking.notes.lowercase(Locale.ROOT).contains(cleanQuery)
             matchesStatus && matchesQuery
@@ -1121,7 +1132,8 @@ fun MyAppointmentCard(
     onOpenReviewDialog: () -> Unit = {}
 ) {
     val isHindi = language == AppLanguage.HINDI
-    val normalizedStatus = booking.status.trim().lowercase(Locale.ROOT)
+    val effectiveStatus = WeddingAlbumCalculator.resolveEffectiveStatus(booking)
+    val normalizedStatus = effectiveStatus.trim().lowercase(Locale.ROOT)
 
     val (statusColor, statusIcon, statusLabel) = when (normalizedStatus) {
         "confirmed" -> Triple(
@@ -1129,10 +1141,20 @@ fun MyAppointmentCard(
             Icons.Default.CheckCircle,
             if (isHindi) "पुष्ट (Confirmed)" else "Confirmed"
         )
+        "in progress" -> Triple(
+            Color(0xFF3B82F6),
+            Icons.Default.Schedule,
+            if (isHindi) "प्रगति पर (In Progress)" else "In Progress"
+        )
         "completed" -> Triple(
             GoldPrimary,
             Icons.Default.TaskAlt,
             if (isHindi) "पूर्ण (Completed)" else "Completed"
+        )
+        "delivered" -> Triple(
+            Color(0xFF14B8A6),
+            Icons.Default.CheckCircle,
+            if (isHindi) "डिलीवर (Delivered)" else "Delivered"
         )
         "cancelled" -> Triple(
             ErrorRed,
@@ -1384,7 +1406,10 @@ fun MyAppointmentCard(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = booking.notes,
+                            text = WeddingAlbumCalculator.formatReadableNotesOrSummary(
+                                booking = booking,
+                                isHindi = isHindi
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = TextPrimary,
                             lineHeight = 17.sp

@@ -12,6 +12,11 @@ import {
   renderBookingStatusTrackerHtml,
   renderPortalEntertainmentHeaderHtml
 } from "./booking-status-tracker.js";
+import {
+  getAlbumOrderStatusLabel,
+  parseWeddingAlbumOrderRecord
+} from "./wedding-album.js";
+import { formatInrCurrency } from "./wedding-packages.js";
 
 export const CUSTOMER_PORTAL_TABS = [
   "my-catalog",
@@ -130,6 +135,11 @@ export function normalizePortalApprovalStatus(rawStatus = "") {
 }
 
 export function getApprovalStatusBadgeClass(status) {
+  const raw = String(status || "").trim().toLowerCase();
+  if (raw === "in progress") return "portal-status-in-progress";
+  if (raw === "delivered") return "portal-status-delivered";
+  if (raw === "completed" || raw === "done") return "portal-status-completed";
+  if (raw === "cancelled" || raw === "canceled") return "portal-status-cancelled";
   const norm = normalizePortalApprovalStatus(status);
   if (norm === "Confirmed") return "portal-status-confirmed";
   if (norm === "Approved") return "portal-status-approved";
@@ -142,23 +152,29 @@ const PORTAL_STATUS_TOOLTIPS = {
     pending: "Pending: Awaiting Admin Approval",
     approved: "Approved: Verified by Studio Admin",
     confirmed: "Confirmed: Approved & Slot Reserved",
-    completed: "Completed: Session Successfully Finished",
+    "in progress": "In Progress: Designing / Printing Currently Underway",
+    completed: "Completed: Session or Album Ready",
+    delivered: "Delivered: Handed Over to Customer",
     rejected: "Rejected: Request Declined — Contact Admin",
-    cancelled: "Cancelled: Booking Cancelled or Inactive"
+    cancelled: "Cancelled: Booking or Order Cancelled"
   },
   hi: {
     pending: "लंबित (Pending): एडमिन स्वीकृति की प्रतीक्षा में",
     approved: "स्वीकृत (Approved): स्टूडियो एडमिन द्वारा सत्यापित",
     confirmed: "पुष्ट (Confirmed): स्वीकृत और स्लॉट आरक्षित",
-    completed: "पूर्ण (Completed): सत्र सफलतापूर्वक पूर्ण हुआ",
+    "in progress": "प्रगति पर (In Progress): डिजाइनिंग / प्रिंटिंग कार्य जारी है",
+    completed: "पूर्ण (Completed): सत्र या एल्बम तैयार है",
+    delivered: "डिलीवर (Delivered): ग्राहक को सफलतापूर्वक सौंप दिया गया",
     rejected: "अस्वीकृत (Rejected): अनुरोध अस्वीकार — एडमिन से संपर्क करें",
-    cancelled: "रद्द (Cancelled): बुकिंग रद्द या निष्क्रिय"
+    cancelled: "रद्द (Cancelled): बुकिंग या ऑर्डर रद्द"
   }
 };
 
 export function getPortalStatusTooltip(rawStatus = "", lang = "en") {
   const locale = lang === "hi" ? "hi" : "en";
   const raw = String(rawStatus || "").trim().toLowerCase();
+  if (raw === "in progress") return PORTAL_STATUS_TOOLTIPS[locale]["in progress"];
+  if (raw === "delivered") return PORTAL_STATUS_TOOLTIPS[locale].delivered;
   if (raw === "completed" || raw === "done") return PORTAL_STATUS_TOOLTIPS[locale].completed;
   if (raw === "cancelled" || raw === "canceled") return PORTAL_STATUS_TOOLTIPS[locale].cancelled;
   const normKey = normalizePortalApprovalStatus(rawStatus).toLowerCase();
@@ -356,6 +372,7 @@ export function buildCustomerOwnSlots({ currentUid = "", assignedSlots = [], boo
   const ownBookings = filterCustomerOwnedRecords(bookings, currentUid);
   for (const b of ownBookings) {
     if (b.id && assignedBookingIds.has(b.id)) continue;
+    const albumOrd = parseWeddingAlbumOrderRecord(b);
     ownSlots.push({
       id: `booking_${b.id || Math.random()}`,
       source: "booking",
@@ -365,7 +382,7 @@ export function buildCustomerOwnSlots({ currentUid = "", assignedSlots = [], boo
       eventTime: b.preferredTime || "",
       slotLabel: b.preferredTime ? `Requested Slot • ${b.preferredTime}` : "Requested Shoot Slot",
       location: b.location || "Star Artist Studio, Talwara Khurd",
-      approvalStatus: normalizePortalApprovalStatus(b.status),
+      approvalStatus: albumOrd ? albumOrd.orderStatus : normalizePortalApprovalStatus(b.status),
       customerNote: "",
       createdAt: b.createdAt || null
     });
@@ -416,13 +433,14 @@ export function buildCustomerApprovalSummary({
     });
   }
   for (const b of filterCustomerOwnedRecords(bookings, currentUid)) {
+    const albumOrd = parseWeddingAlbumOrderRecord(b);
     items.push({
       id: b.id,
-      type: "Shoot Booking",
+      type: albumOrd ? "Wedding Album Order" : "Shoot Booking",
       title: b.serviceType || "Studio Shoot",
       dateLabel: [b.preferredDate, b.preferredTime].filter(Boolean).join(" • "),
-      status: normalizePortalApprovalStatus(b.status),
-      rawStatus: b.status || "Pending",
+      status: albumOrd ? albumOrd.orderStatus : normalizePortalApprovalStatus(b.status),
+      rawStatus: albumOrd ? albumOrd.orderStatus : (b.status || "Pending"),
       submittedAt: b.createdAt || null
     });
   }
@@ -798,13 +816,32 @@ export function renderCustomerPortalHtml({
             ? `<div class="portal-cards-grid">
                 ${ownBookings
                   .map((b) => {
-                    const normStatus = normalizePortalApprovalStatus(b.status);
+                    const albumOrd = parseWeddingAlbumOrderRecord(b);
+                    const normStatus = albumOrd
+                      ? getAlbumOrderStatusLabel(albumOrd.orderStatus, lang)
+                      : normalizePortalApprovalStatus(b.status);
                     const isHighlighted = highlightedBookingId && highlightedBookingId === b.id;
+                    const typeBadgeLabel = albumOrd
+                      ? lang === "hi"
+                        ? "📖 वेडिंग एल्बम ऑर्डर"
+                        : "📖 Wedding Album Order"
+                      : t("portalShootBookingType");
+                    const albumDetailsHtml = albumOrd
+                      ? `
+                        <div><span>${escapeHtml(lang === "hi" ? "एल्बम साइज़" : "Album Size")}:</span> <strong>${escapeHtml(albumOrd.albumSize)}</strong></div>
+                        <div><span>${escapeHtml(lang === "hi" ? "पेपर व शीट्स" : "Paper & Sheets")}:</span> <strong>${escapeHtml(albumOrd.sheetQuantity)} × ${escapeHtml(albumOrd.paperQuality)} (${escapeHtml(formatInrCurrency(albumOrd.paperTotal))})</strong></div>
+                        <div><span>${escapeHtml(lang === "hi" ? "कवर व बॉक्स" : "Cover & Box")}:</span> <strong>${escapeHtml(albumOrd.coverType)} (${escapeHtml(formatInrCurrency(albumOrd.coverPrice))}) + ${escapeHtml(albumOrd.boxType)} (${escapeHtml(formatInrCurrency(albumOrd.boxPrice))})</strong></div>
+                        <div><span>${escapeHtml(lang === "hi" ? "फाइनल कीमत (लॉक)" : "Final Total (Frozen)")}:</span> <strong style="color:var(--gold-light);">${escapeHtml(formatInrCurrency(albumOrd.finalTotal))}</strong></div>
+                        <div><span>${escapeHtml(lang === "hi" ? "ऑर्डर तारीख" : "Order Date")}:</span> <strong>${escapeHtml(albumOrd.orderDate)}</strong></div>
+                        ${albumOrd.customerNotes ? `<div><span>${escapeHtml(t("portalMyNotesLabel"))}:</span> <strong>${escapeHtml(albumOrd.customerNotes)}</strong></div>` : ""}`
+                      : b.notes
+                      ? `<div><span>${escapeHtml(t("portalMyNotesLabel"))}:</span> <strong>${escapeHtml(b.notes)}</strong></div>`
+                      : "";
                     return `
                     <article class="studio-card portal-item-card ${isHighlighted ? "is-highlighted" : ""}" data-portal-booking-id="${escapeHtml(b.id || "")}">
                       <div class="portal-card-top">
-                        <span class="badge">${escapeHtml(t("portalShootBookingType"))}</span>
-                        ${renderPortalStatusPillHtml(normStatus, { lang, displayLabel: normStatus, escapeHtml })}
+                        <span class="badge">${escapeHtml(typeBadgeLabel)}</span>
+                        ${renderPortalStatusPillHtml(albumOrd ? albumOrd.orderStatus : normStatus, { lang, displayLabel: normStatus, escapeHtml })}
                       </div>
                       <h4 style="margin:6px 0 4px;color:var(--gold-light);">${escapeHtml(b.serviceType || "Studio Shoot")}</h4>
                       <div class="portal-kv-list">
@@ -812,7 +849,7 @@ export function renderCustomerPortalHtml({
                         <div><span>${escapeHtml(t("portalEventDateLabel"))}:</span> <strong>${escapeHtml(b.preferredDate || "—")}</strong></div>
                         <div><span>${escapeHtml(t("portalEventTimeLabel"))}:</span> <strong>${escapeHtml(b.preferredTime || "—")}</strong></div>
                         <div><span>${escapeHtml(t("portalLocationLabel"))}:</span> <strong>${escapeHtml(b.location || "—")}</strong></div>
-                        ${b.notes ? `<div><span>${escapeHtml(t("portalMyNotesLabel"))}:</span> <strong>${escapeHtml(b.notes)}</strong></div>` : ""}
+                        ${albumDetailsHtml}
                       </div>
                       <div class="portal-card-actions">
                         <button

@@ -11,6 +11,11 @@ import {
   normalizeBookingStatus,
   renderBookingStatusBadgeHtml
 } from "./booking-status.js";
+import {
+  parseWeddingAlbumOrderRecord,
+  getAlbumOrderStatusLabel,
+  getAlbumOrderStatusBadgeClass
+} from "./wedding-album.js";
 
 export const TRACKER_STATUS_FILTERS = Object.freeze([
   "all",
@@ -667,8 +672,11 @@ export function renderBookingStatusTrackerHtml({
     .map((booking) => {
       const category = detectEntertainmentServiceCategory(booking);
       const isEnt = category !== "studio";
+      const albumOrd = parseWeddingAlbumOrderRecord(booking);
       const progress = getBookingTrackerProgress(booking.status);
-      const badgeHtml = renderBookingStatusBadgeHtml(booking.status, lang);
+      const badgeHtml = albumOrd
+        ? `<span class="badge ${getAlbumOrderStatusBadgeClass(albumOrd.orderStatus)}" data-album-order-status="${escapeHtml(albumOrd.orderStatus)}">${escapeHtml(getAlbumOrderStatusLabel(albumOrd.orderStatus, lang))}</span>`
+        : renderBookingStatusBadgeHtml(booking.status, lang);
       const isHighlighted = highlightedBookingId && highlightedBookingId === booking.id;
       const refCode = booking.id ? `#${String(booking.id).slice(-6).toUpperCase()}` : "—";
       const guidance = getStatusGuidance(progress.canonical, isEnt, t);

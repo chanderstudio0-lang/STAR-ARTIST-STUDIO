@@ -15,6 +15,12 @@ import {
 } from "./model-portal.js";
 import { validateWeddingTierConfig, WEDDING_TIER_IDS } from "./wedding-packages.js";
 import {
+  isWeddingAlbumOrderRecord,
+  mapAlbumStatusToBookingStatus,
+  normalizeAlbumOrderStatus,
+  updateAlbumOrderStatusInNotes
+} from "./wedding-album.js";
+import {
   buildStudioSlotKey,
   normalizeStudioSlotCode,
   isActiveBlockingBookingStatus
@@ -847,6 +853,76 @@ export async function createShootBooking(payload) {
   return ref.id;
 }
 
+/**
+ * Saves a Standalone or Linked Wedding Album Order to Firestore `bookings`
+ * strictly within existing unmodified `firestore.rules` (Option A).
+ * Does NOT claim a studio `bookedSlots` bay so customers can order an album
+ * independently or on the exact same date as their Wedding Shoot booking.
+ */
+export async function createWeddingAlbumOrder(albumBookingDoc) {
+  const ctx = await initFirebaseClient();
+  if (!ctx.ready) throw new Error(CLOUD_UNAVAILABLE_MESSAGE);
+  const user = ctx.auth.currentUser;
+  if (!user || user.isAnonymous === true) {
+    throw new Error("Please sign in first to place a Wedding Album Order.");
+  }
+
+  const { fsMod, db } = ctx;
+  const docData = {
+    userId: user.uid,
+    clientName: String(albumBookingDoc.clientName || "").trim().slice(0, 100),
+    contactNumber: String(albumBookingDoc.contactNumber || "").trim().slice(0, 20),
+    serviceType: String(albumBookingDoc.serviceType || "Wedding Album Order").trim().slice(0, 100),
+    categoryId: "wedding",
+    categoryLabel: "Wedding Shoot",
+    preferredDate: String(albumBookingDoc.preferredDate || "").trim().slice(0, 50),
+    preferredTime: String(albumBookingDoc.preferredTime || "Album Order").trim().slice(0, 50),
+    location: String(albumBookingDoc.location || "Standalone Wedding Album Order").trim().slice(0, 200),
+    notes: String(albumBookingDoc.notes || "").trim().slice(0, 1000),
+    status: "Pending",
+    createdAt: fsMod.serverTimestamp(),
+    updatedAt: fsMod.serverTimestamp()
+  };
+
+  const ref = await fsMod.addDoc(fsMod.collection(db, "bookings"), docData);
+  triggerSparkEmailRelay("new_booking", ref.id).catch(() => {});
+  return ref.id;
+}
+
+/**
+ * Admin-only status update for Wedding Album Orders (all 6 statuses:
+ * Pending, Confirmed, In Progress, Completed, Delivered, Cancelled).
+ * Preserves the frozen order price snapshot inside `notes` and maps `status`
+ * to a valid `bookings` status under unmodified `firestore.rules` (Option A).
+ */
+export async function adminUpdateWeddingAlbumOrderStatus(bookingId, nextAlbumStatus) {
+  const ctx = await initFirebaseClient();
+  requireAuthorizedAdmin(ctx);
+  const { fsMod, db } = ctx;
+  const bookingRef = fsMod.doc(db, "bookings", bookingId);
+  const existingSnap = await fsMod.getDoc(bookingRef);
+  if (!existingSnap.exists()) {
+    throw new Error("Wedding Album Order not found.");
+  }
+  const existingData = existingSnap.data() || {};
+  const safeAlbumStatus = normalizeAlbumOrderStatus(nextAlbumStatus);
+  const mappedFirestoreStatus = mapAlbumStatusToBookingStatus(safeAlbumStatus);
+  const nextNotes = updateAlbumOrderStatusInNotes(existingData.notes || "", safeAlbumStatus);
+
+  await fsMod.updateDoc(bookingRef, {
+    status: mappedFirestoreStatus,
+    notes: nextNotes,
+    updatedAt: fsMod.serverTimestamp()
+  });
+
+  return {
+    id: bookingId,
+    orderStatus: safeAlbumStatus,
+    status: mappedFirestoreStatus,
+    notes: nextNotes
+  };
+}
+
 export async function getBookingSyncContext() {
   const projectId = activeConfig?.projectId || FIREBASE_PROJECT_DEFAULTS.projectId;
   const databaseId = activeConfig?.databaseId || FIREBASE_PROJECT_DEFAULTS.databaseId;
@@ -1638,6 +1714,10 @@ export async function adminUpdateBookingStatus(bookingId, status, { slotStatusOv
   const bookingRef = fsMod.doc(db, "bookings", bookingId);
   const existingSnap = await fsMod.getDoc(bookingRef).catch(() => null);
   const existingData = existingSnap?.exists() ? existingSnap.data() : null;
+
+  if (existingData && isWeddingAlbumOrderRecord(existingData) && !slotStatusOverride) {
+    return adminUpdateWeddingAlbumOrderStatus(bookingId, status);
+  }
 
   const categoryId = existingData
     ? resolveBookingCategoryId(existingData.serviceType, existingData.categoryId)
@@ -3557,6 +3637,32 @@ export async function adminFetchAllBookingPayments() {
   );
   return items.sort(
     (a, b) => (b.updatedAt?.seconds || b.createdAt?.seconds || 0) - (a.updatedAt?.seconds || a.createdAt?.seconds || 0)
+  );
+}
+
+export async function adminSubscribeAllBookingPaymentsRealtime({ onPayments, onError } = {}) {
+  const ctx = await initFirebaseClient();
+  requireAuthorizedAdmin(ctx);
+  const { fsMod, db } = ctx;
+  return fsMod.onSnapshot(
+    fsMod.collection(db, "bookingPayments"),
+    (snap) => {
+      const items = snap.docs
+        .map((d) => ({ id: d.id, ...d.data() }))
+        .sort(
+          (a, b) =>
+            (b.updatedAt?.seconds || b.createdAt?.seconds || 0) -
+            (a.updatedAt?.seconds || a.createdAt?.seconds || 0)
+        );
+      if (typeof onPayments === "function") {
+        onPayments(items);
+      }
+    },
+    (err) => {
+      if (typeof onError === "function") {
+        onError(err);
+      }
+    }
   );
 }
 

@@ -5,6 +5,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,8 +22,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AdminPanelSettings
@@ -36,6 +40,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Logout
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Star
@@ -63,12 +68,18 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -78,6 +89,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.credentials.CredentialManager
+import com.example.data.model.AdminEmailAlert
 import com.example.data.model.AppLanguage
 import com.example.data.model.BlogPost
 import com.example.data.model.BookingPaymentRecord
@@ -89,9 +101,12 @@ import com.example.data.model.ShootBooking
 import com.example.data.model.SparkEmailRelayConfig
 import com.example.data.model.SparkEmailRelayResult
 import com.example.data.model.StudioAnnouncement
+import com.example.data.model.WeddingAlbumCalculator
+import com.example.data.model.WeddingAlbumOrderStatus
 import com.example.ui.auth.GoogleLogoBadge
 import com.example.ui.auth.onGoogleSignInClicked
 import com.example.ui.auth.signOutUser
+import com.example.ui.theme.ErrorRed
 import com.example.ui.theme.GoldContainer
 import com.example.ui.theme.GoldDark
 import com.example.ui.theme.GoldLight
@@ -101,12 +116,10 @@ import com.example.ui.theme.StudioCardSurface
 import com.example.ui.theme.StudioElevatedSurface
 import com.example.ui.theme.StudioOutline
 import com.example.ui.theme.SuccessGreen
+import com.example.ui.theme.TextPrimary
 import com.example.util.StudioConstants
 import com.example.util.StudioContactDetails
 import com.example.util.StudioStrings
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.ui.graphics.vector.ImageVector
 import com.example.ui.components.AdminBookingRequestsComponent
 import com.example.ui.components.AdminCreatorsAndBookingsSection
 import com.example.ui.components.AdminDashboardMetrics
@@ -162,13 +175,35 @@ fun AdminDashboardScreen(
     isTestingSparkRelay: Boolean = false,
     lastSparkRelayTestResult: SparkEmailRelayResult? = null,
     onSaveSparkRelayConfig: (SparkEmailRelayConfig) -> Unit = {},
-    onSendSparkRelayTestEmail: () -> Unit = {}
+    onSendSparkRelayTestEmail: () -> Unit = {},
+    onUpdateAlbumOrderStatus: (bookingId: String, nextStatus: WeddingAlbumOrderStatus) -> Unit = { _, _ -> },
+    onSetModelDisabled: (modelId: String, isDisabled: Boolean, adminNotes: String?) -> Unit = { _, _, _ -> },
+    onDeleteModel: (modelId: String) -> Unit = {},
+    onBulkUpdateModelStatus: ((items: List<Pair<String, String>>, newStatus: String, onCompleted: (succeeded: Int, failed: Int, firstError: String?) -> Unit) -> Unit)? = null,
+    busyModelIds: Set<String> = emptySet(),
+    isBulkModelUpdating: Boolean = false,
+    orphanPublicModelIds: List<String> = emptyList(),
+    isCheckingOrphanModels: Boolean = false,
+    isCleaningOrphanModels: Boolean = false,
+    orphanCheckError: String? = null,
+    onRefreshOrphanModels: () -> Unit = {},
+    onCleanupOrphanModels: () -> Unit = {},
+    adminDataError: String? = null,
+    sectionErrors: Map<String, String> = emptyMap(),
+    onRetryAdminData: (() -> Unit)? = null,
+    adminAlerts: List<AdminEmailAlert> = emptyList(),
+    notificationsError: String? = null,
+    onMarkAdminAlertRead: (String) -> Unit = {},
+    onMarkAllAdminAlertsRead: () -> Unit = {},
+    onRetryNotifications: () -> Unit = {}
 ) {
     val s = StudioStrings(language)
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     val credentialManager = remember { CredentialManager.create(context) }
-    var selectedTab by remember { mutableIntStateOf(0) }
+    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    var isSummaryExpanded by rememberSaveable { mutableStateOf(true) }
+    var bookingInitialFilter by rememberSaveable { mutableStateOf<String?>(null) }
 
     // If not authenticated as admin, render the dedicated Secure Admin Login Page
     if (!isAdmin) {
@@ -198,13 +233,49 @@ fun AdminDashboardScreen(
         return
     }
 
-    // Authenticated Admin Dashboard Console
-    Column(
+    // Authenticated Admin Dashboard Console with collapsible header + coordinated nested scrolling
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(StudioBlack)
             .testTag("admin_dashboard_screen")
     ) {
+        val viewportHeight = maxHeight
+        val tabBarReservedHeight = 48.dp
+        val tabContentHeight = (viewportHeight - tabBarReservedHeight).coerceAtLeast(360.dp)
+        val outerScrollState = rememberScrollState()
+        val nestedScrollConnection = remember(outerScrollState) {
+            object : NestedScrollConnection {
+                override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                    // Scroll outer header/summary UP first so tab content occupies full viewport
+                    if (available.y < 0f && outerScrollState.canScrollForward) {
+                        val consumedForward = outerScrollState.dispatchRawDelta(-available.y)
+                        return Offset(0f, -consumedForward)
+                    }
+                    return Offset.Zero
+                }
+
+                override fun onPostScroll(
+                    consumed: Offset,
+                    available: Offset,
+                    source: NestedScrollSource
+                ): Offset {
+                    // Once inner list is at top, pull outer header/summary back down
+                    if (available.y > 0f && outerScrollState.canScrollBackward) {
+                        val consumedBack = outerScrollState.dispatchRawDelta(-available.y)
+                        return Offset(0f, -consumedBack)
+                    }
+                    return Offset.Zero
+                }
+            }
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .nestedScroll(nestedScrollConnection)
+                .verticalScroll(outerScrollState)
+        ) {
         // Admin Header Banner
         Card(
             modifier = Modifier
@@ -317,7 +388,64 @@ fun AdminDashboardScreen(
             }
         }
 
-        // Real-Time Studio Operational Summary Metrics Dashboard
+        // Non-silent Firestore / Auth Error Banner (never mask failures as 0 counts)
+        if (!adminDataError.isNullOrBlank()) {
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                    .border(1.dp, ErrorRed.copy(alpha = 0.75f), RoundedCornerShape(12.dp))
+                    .testTag("admin_error_banner"),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF2B1215)),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Warning,
+                        contentDescription = null,
+                        tint = ErrorRed,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(
+                        text = adminDataError,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextPrimary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (onRetryAdminData != null) {
+                        OutlinedButton(
+                            onClick = onRetryAdminData,
+                            border = BorderStroke(1.dp, GoldPrimary),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = GoldPrimary),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("admin_error_retry_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Refresh,
+                                contentDescription = null,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = if (language == AppLanguage.HINDI) "पुनः प्रयास" else "Retry",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Real-Time Studio Operational Summary Metrics Dashboard (Collapsible)
         val summaryMetrics = remember(allModels, allBookings, allGalleryItems, allBlogPosts) {
             AdminDashboardMetrics.compute(
                 models = allModels,
@@ -330,8 +458,19 @@ fun AdminDashboardScreen(
         AdminSummaryDashboard(
             metrics = summaryMetrics,
             language = language,
+            isExpanded = isSummaryExpanded,
+            onToggleExpanded = { isSummaryExpanded = !isSummaryExpanded },
+            selectedBookingStatusFilter = if (selectedTab == 1) bookingInitialFilter else null,
+            onSelectBookingStatus = { targetStatus ->
+                bookingInitialFilter = targetStatus
+                selectedTab = 1
+                isSummaryExpanded = false
+            },
             onSelectTab = { targetTab ->
                 selectedTab = targetTab
+                if (targetTab == 4 || targetTab == 1) {
+                    isSummaryExpanded = false
+                }
             }
         )
 
@@ -418,6 +557,10 @@ fun AdminDashboardScreen(
                     )
                 }
             )
+            val unreadAdminAlertsCount = remember(adminAlerts) {
+                adminAlerts.count { !it.isRead }
+            }
+            val alertsBadgeCount = unreadAdminAlertsCount + allAnnouncements.size
             Tab(
                 selected = selectedTab == 5,
                 onClick = { selectedTab = 5 },
@@ -425,9 +568,9 @@ fun AdminDashboardScreen(
                 text = {
                     Text(
                         text = if (language == AppLanguage.HINDI)
-                            "📣 अलर्ट (${allAnnouncements.size})"
+                            "📣 अलर्ट ($alertsBadgeCount)"
                         else
-                            "📣 Alerts (${allAnnouncements.size})",
+                            "📣 Alerts ($alertsBadgeCount)",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = if (selectedTab == 5) GoldPrimary else Color.Gray,
@@ -490,8 +633,34 @@ fun AdminDashboardScreen(
                     )
                 }
             )
+            val albumOrdersCount = remember(allBookings) {
+                allBookings.count { WeddingAlbumCalculator.isAlbumOrder(it) }
+            }
+            Tab(
+                selected = selectedTab == 9,
+                onClick = { selectedTab = 9 },
+                modifier = Modifier.testTag("admin_tab_wedding_albums"),
+                text = {
+                    Text(
+                        text = if (language == AppLanguage.HINDI)
+                            "📖 वेडिंग एल्बम ($albumOrdersCount)"
+                        else
+                            "📖 Wedding Albums ($albumOrdersCount)",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (selectedTab == 9) GoldPrimary else Color.Gray,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            )
         }
 
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(tabContentHeight)
+        ) {
         when (selectedTab) {
             0 -> {
                 // Dedicated Manual Model Verification & Official Studio Roster Section
@@ -499,58 +668,127 @@ fun AdminDashboardScreen(
                     models = allModels,
                     isLoading = isLoading,
                     language = language,
-                    onUpdateModelStatus = onUpdateModelStatus
+                    onUpdateModelStatus = onUpdateModelStatus,
+                    onSetModelDisabled = onSetModelDisabled,
+                    onDeleteModel = onDeleteModel,
+                    onBulkUpdateModelStatus = onBulkUpdateModelStatus,
+                    busyModelIds = busyModelIds,
+                    isBulkModelUpdating = isBulkModelUpdating,
+                    orphanPublicModelIds = orphanPublicModelIds,
+                    isCheckingOrphanModels = isCheckingOrphanModels,
+                    isCleaningOrphanModels = isCleaningOrphanModels,
+                    orphanCheckError = orphanCheckError,
+                    onRefreshOrphanModels = onRefreshOrphanModels,
+                    onCleanupOrphanModels = onCleanupOrphanModels,
+                    sectionError = sectionErrors["models"] ?: adminDataError,
+                    onRetry = onRetryAdminData,
+                    bottomContentPadding = 88.dp
                 )
             }
             1 -> {
-                Column(modifier = Modifier.fillMaxSize()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 6.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(GoldContainer.copy(alpha = 0.25f))
-                            .border(1.dp, GoldPrimary.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
-                            .padding(horizontal = 12.dp, vertical = 8.dp)
-                            .testTag("admin_fcm_booking_notice"),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Campaign,
-                            contentDescription = null,
-                            tint = GoldPrimary,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = if (language == AppLanguage.HINDI)
-                                "स्थिति बदलने पर ग्राहक को रीयल-टाइम FCM अपॉइंटमेंट अलर्ट स्वतः भेजा जाता है।"
-                            else
-                                "Updating a booking status dispatches a real-time FCM appointment alert to the client.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = GoldLight
-                        )
+                AdminBookingRequestsComponent(
+                    bookings = allBookings,
+                    isLoading = isLoading,
+                    language = language,
+                    onUpdateStatus = onUpdateBookingStatus,
+                    onDeleteBooking = onDeleteBooking,
+                    initialFilter = bookingInitialFilter,
+                    onFilterChanged = { bookingInitialFilter = it },
+                    sectionError = sectionErrors["bookings"] ?: adminDataError,
+                    onRetry = onRetryAdminData,
+                    bottomContentPadding = 88.dp,
+                    headerBannerContent = {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(GoldContainer.copy(alpha = 0.25f))
+                                    .border(1.dp, GoldPrimary.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+                                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                                    .testTag("admin_fcm_booking_notice"),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Campaign,
+                                    contentDescription = null,
+                                    tint = GoldPrimary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = if (language == AppLanguage.HINDI)
+                                        "स्थिति बदलने पर ग्राहक को रीयल-टाइम FCM अपॉइंटमेंट अलर्ट स्वतः भेजा जाता है।"
+                                    else
+                                        "Updating a booking status dispatches a real-time FCM appointment alert to the client.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = GoldLight
+                                )
+                            }
+                            AdminRealtimeBookingTrackerCard(
+                                bookings = allBookings,
+                                trackerState = bookingTrackerState,
+                                language = language,
+                                onToggleAutoComplete = onToggleBookingTracker,
+                                onCheckNow = onCheckBookingStatusesNow,
+                                collapsible = true,
+                                initiallyExpanded = false,
+                                horizontalPadding = 0.dp
+                            )
+                        }
                     }
-                    AdminRealtimeBookingTrackerCard(
-                        bookings = allBookings,
-                        trackerState = bookingTrackerState,
-                        language = language,
-                        onToggleAutoComplete = onToggleBookingTracker,
-                        onCheckNow = onCheckBookingStatusesNow
-                    )
-                    AdminBookingRequestsComponent(
-                        bookings = allBookings,
-                        isLoading = isLoading,
-                        language = language,
-                        onUpdateStatus = onUpdateBookingStatus,
-                        onDeleteBooking = onDeleteBooking
-                    )
-                }
+                )
             }
             2 -> {
                 // Gallery Review
+                val galleryError = sectionErrors["gallery"]
                 if (isLoading) {
                     AdminSkeletonList()
+                } else if (galleryError != null && allGalleryItems.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(24.dp)
+                            .testTag("admin_gallery_error_state"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Warning,
+                                contentDescription = null,
+                                tint = ErrorRed,
+                                modifier = Modifier.size(36.dp)
+                            )
+                            Text(
+                                text = galleryError,
+                                color = TextPrimary,
+                                textAlign = TextAlign.Center
+                            )
+                            if (onRetryAdminData != null) {
+                                OutlinedButton(
+                                    onClick = onRetryAdminData,
+                                    border = BorderStroke(1.dp, GoldPrimary),
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = GoldPrimary),
+                                    modifier = Modifier
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .testTag("admin_gallery_retry_btn")
+                                ) {
+                                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = if (language == AppLanguage.HINDI) "पुनः प्रयास करें" else "Retry Sync",
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                    }
                 } else if (allGalleryItems.isEmpty()) {
                     Box(
                         modifier = Modifier
@@ -568,7 +806,7 @@ fun AdminDashboardScreen(
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(horizontal = 16.dp),
-                        contentPadding = PaddingValues(top = 14.dp, bottom = 40.dp),
+                        contentPadding = PaddingValues(top = 14.dp, bottom = 88.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         items(allGalleryItems) { item ->
@@ -669,7 +907,7 @@ fun AdminDashboardScreen(
                     } else {
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 88.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             items(filteredBlogPosts, key = { it.id.ifBlank { it.title } }) { post ->
@@ -717,7 +955,8 @@ fun AdminDashboardScreen(
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxSize()
-                        .testTag("admin_analytics_tab_content")
+                        .testTag("admin_analytics_tab_content"),
+                    contentPadding = PaddingValues(bottom = 88.dp)
                 ) {
                     item {
                         Box(
@@ -771,8 +1010,10 @@ fun AdminDashboardScreen(
                 }
             }
             5 -> {
-                // Studio Announcements Broadcast & History (FCM Topic: studio_announcements)
+                // Admin Operational Alerts (Booking / Model / Payment) & Studio Announcements Broadcast
                 var showAnnouncementComposer by remember { mutableStateOf(false) }
+                var alertsSubTab by rememberSaveable { mutableIntStateOf(0) } // 0 = Admin Alerts, 1 = Studio Broadcasts
+                val unreadAdminAlerts = remember(adminAlerts) { adminAlerts.count { !it.isRead } }
 
                 Column(
                     modifier = Modifier
@@ -788,13 +1029,19 @@ fun AdminDashboardScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = if (language == AppLanguage.HINDI) "स्टूडियो FCM प्रसारण" else "FCM Topic Broadcasts",
+                                text = if (language == AppLanguage.HINDI)
+                                    "एडमिन अलर्ट व स्टूडियो प्रसारण"
+                                else
+                                    "Admin Alerts & Studio Broadcasts",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = GoldLight
                             )
                             Text(
-                                text = "Topic: studio_announcements",
+                                text = if (language == AppLanguage.HINDI)
+                                    "$unreadAdminAlerts अपठित एडमिन अलर्ट • ${allAnnouncements.size} प्रसारण"
+                                else
+                                    "$unreadAdminAlerts unread admin alerts • ${allAnnouncements.size} broadcasts",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = GoldPrimary
                             )
@@ -821,7 +1068,133 @@ fun AdminDashboardScreen(
                         }
                     }
 
-                    if (allAnnouncements.isEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp)
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        StatusFilterChip(
+                            label = if (language == AppLanguage.HINDI) "एडमिन अलर्ट" else "Admin Alerts",
+                            count = adminAlerts.size,
+                            isSelected = alertsSubTab == 0,
+                            indicatorColor = if (unreadAdminAlerts > 0) GoldPrimary else Color(0xFF10B981),
+                            onClick = { alertsSubTab = 0 },
+                            testTag = "admin_alerts_subtab_alerts"
+                        )
+                        StatusFilterChip(
+                            label = if (language == AppLanguage.HINDI) "FCM प्रसारण" else "Broadcasts",
+                            count = allAnnouncements.size,
+                            isSelected = alertsSubTab == 1,
+                            indicatorColor = null,
+                            onClick = { alertsSubTab = 1 },
+                            testTag = "admin_alerts_subtab_broadcasts"
+                        )
+                        if (alertsSubTab == 0 && unreadAdminAlerts > 0) {
+                            OutlinedButton(
+                                onClick = onMarkAllAdminAlertsRead,
+                                border = BorderStroke(1.dp, GoldPrimary),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = GoldPrimary),
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .testTag("admin_tab_mark_all_alerts_read")
+                            ) {
+                                Text(
+                                    text = if (language == AppLanguage.HINDI)
+                                        "सभी पढ़ें ($unreadAdminAlerts)"
+                                    else
+                                        "Mark All Read ($unreadAdminAlerts)",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+
+                    if (!notificationsError.isNullOrBlank()) {
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 6.dp)
+                                .border(1.dp, ErrorRed.copy(alpha = 0.7f), RoundedCornerShape(12.dp))
+                                .testTag("admin_alerts_error_banner"),
+                            colors = CardDefaults.cardColors(containerColor = ErrorRed.copy(alpha = 0.12f)),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = notificationsError,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextPrimary,
+                                    modifier = Modifier.weight(1f).padding(end = 8.dp)
+                                )
+                                OutlinedButton(
+                                    onClick = onRetryNotifications,
+                                    border = BorderStroke(1.dp, GoldPrimary),
+                                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                                ) {
+                                    Text(
+                                        text = if (language == AppLanguage.HINDI) "पुनः प्रयास" else "Retry",
+                                        color = GoldPrimary,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (alertsSubTab == 0) {
+                        if (adminAlerts.isEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(24.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = if (!notificationsError.isNullOrBlank()) {
+                                        notificationsError
+                                    } else if (language == AppLanguage.HINDI) {
+                                        "अभी कोई नई बुकिंग, मॉडल या पेमेंट अलर्ट लंबित नहीं है।"
+                                    } else {
+                                        "No Booking, Model Registration, or Payment alerts right now."
+                                    },
+                                    color = Color.Gray,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        } else {
+                            LazyColumn(
+                                modifier = Modifier.fillMaxSize(),
+                                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 88.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                items(adminAlerts, key = { "dash_admin_${it.id}" }) { alert ->
+                                    AdminAlertInboxCard(
+                                        alert = alert,
+                                        language = language,
+                                        onMarkRead = { onMarkAdminAlertRead(alert.id) },
+                                        onOpenDashboard = {
+                                            if (!alert.isRead) onMarkAdminAlertRead(alert.id)
+                                            when (alert.type.trim().lowercase()) {
+                                                "model" -> selectedTab = 0
+                                                "booking" -> selectedTab = 1
+                                                "payment" -> selectedTab = 4
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    } else if (allAnnouncements.isEmpty()) {
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -840,7 +1213,7 @@ fun AdminDashboardScreen(
                     } else {
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 88.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             items(allAnnouncements, key = { it.id }) { announcement ->
@@ -885,7 +1258,10 @@ fun AdminDashboardScreen(
                 )
             }
             8 -> {
-                LazyColumn(modifier = Modifier.fillMaxSize()) {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(bottom = 88.dp)
+                ) {
                     item {
                         AdminSparkEmailRelayCard(
                             config = sparkRelayConfig,
@@ -899,6 +1275,15 @@ fun AdminDashboardScreen(
                     }
                 }
             }
+            9 -> {
+                AdminWeddingAlbumManagementTab(
+                    language = language,
+                    allBookings = allBookings,
+                    onUpdateAlbumOrderStatus = onUpdateAlbumOrderStatus
+                )
+            }
+        }
+        }
         }
     }
 }

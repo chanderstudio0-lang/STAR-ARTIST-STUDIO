@@ -102,6 +102,10 @@ import com.example.data.model.ServicePackageCategory
 import com.example.data.model.ServicePricingTier
 import com.example.data.model.ServiceReview
 import com.example.data.model.StudioServicesData
+import com.example.data.model.WEDDING_VIDEO_ONLY_SERVICE_NAME
+import com.example.data.model.WeddingAlbumSize
+import com.example.data.repository.WeddingAlbumLocalConfigStore
+import com.example.ui.components.WeddingAlbumCatalogueSection
 import com.example.ui.components.ScrollToTopFab
 import com.example.ui.components.ServiceCatalogFeedbackSection
 import com.example.ui.components.catalogReviewBookingId
@@ -143,7 +147,9 @@ fun ServiceCatalogScreen(
         onSuccess: () -> Unit
     ) -> Unit = { _, _, _, _, _ -> },
     onBack: () -> Unit,
-    onBookService: (String) -> Unit
+    onBookService: (String) -> Unit,
+    onOpenAlbumDesigner: () -> Unit = {},
+    onOrderAlbumSize: (WeddingAlbumSize) -> Unit = { onOpenAlbumDesigner() }
 ) {
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
@@ -322,6 +328,37 @@ fun ServiceCatalogScreen(
                         }
                     }
                 }
+            }
+
+            // =================================================================
+            // 1B. SEPARATE WEDDING VIDEO SHOOT ONLY + PREMIUM ALBUM DESIGNER
+            // =================================================================
+            item(key = "catalog_wedding_video_only") {
+                val videoOnlyConfig = remember(context) {
+                    WeddingAlbumLocalConfigStore.loadVideoOnlyConfig(context)
+                }
+                WeddingVideoOnlyHighlightCard(
+                    language = language,
+                    config = videoOnlyConfig,
+                    onBookVideoOnly = { onBookService(WEDDING_VIDEO_ONLY_SERVICE_NAME) },
+                    onOpenAlbumDesigner = onOpenAlbumDesigner,
+                    modifier = Modifier.widthIn(max = 760.dp)
+                )
+            }
+
+            // =================================================================
+            // 1C. STAR ARTIST STUDIO – WEDDING ALBUM CATALOGUE & 4-SIZE RATES
+            // =================================================================
+            item(key = "catalog_wedding_album_catalogue") {
+                val albumPricing = remember(context) {
+                    WeddingAlbumLocalConfigStore.loadAlbumPricing(context)
+                }
+                WeddingAlbumCatalogueSection(
+                    language = language,
+                    pricing = albumPricing,
+                    onOrderAlbumSize = onOrderAlbumSize,
+                    modifier = Modifier.widthIn(max = 760.dp)
+                )
             }
 
             // =================================================================

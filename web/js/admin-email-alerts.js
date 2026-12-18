@@ -56,9 +56,16 @@ export function buildAdminEmailAlertRecord({
   errorMessage = "",
   overrides = {}
 } = {}) {
-  const safeType = type === "model" ? "model" : type === "company" ? "company" : "booking";
+  const safeType =
+    type === "model"
+      ? "model"
+      : type === "company"
+      ? "company"
+      : type === "payment"
+      ? "payment"
+      : "booking";
   const preview = buildAdminEmailPreview({
-    type: safeType,
+    type: safeType === "payment" ? "booking" : safeType,
     record: record && typeof record === "object" ? record : {},
     overrides
   });
@@ -68,10 +75,22 @@ export function buildAdminEmailAlertRecord({
       .slice(0, 128) || `${safeType}_item`;
 
   let summary = "";
+  let customSubject = preview.subject;
   if (safeType === "model") {
     summary = `${record?.fullName || "Model Applicant"} (${record?.age || "18+"} yrs) • ${record?.city || "India"}`;
   } else if (safeType === "company") {
     summary = `${record?.companyName || "Company"} • ${record?.modelsCount || 1} ${record?.modelRequirement || "Models"}`;
+  } else if (safeType === "payment") {
+    const pStatus = String(record?.paymentStatus || "Payment Pending");
+    const customer = String(record?.customerName || "Customer");
+    const utr = record?.utrNumber ? `UTR: ${record.utrNumber} • ` : "";
+    customSubject =
+      pStatus === "Refund Requested"
+        ? `Refund Requested — ${customer}`
+        : pStatus === "Submitted for Verification"
+        ? `UTR Payment Submitted — ${customer}`
+        : `Payment Pricing Needed — ${customer}`;
+    summary = `${utr}${record?.serviceType || record?.eventType || "Studio Payment"} • ${pStatus}`;
   } else {
     summary = `${record?.clientName || "Client"} • ${record?.serviceType || "Studio Shoot"} (${record?.preferredDate || "TBD"})`;
   }
@@ -80,7 +99,7 @@ export function buildAdminEmailAlertRecord({
     type: safeType,
     recordId,
     recipientEmail: LOCKED_ADMIN_ALERT_RECIPIENT,
-    subject: String(preview.subject || "Studio Admin Alert").slice(0, 200),
+    subject: String(customSubject || preview.subject || "Studio Admin Alert").slice(0, 200),
     summary: summary.trim().slice(0, 500),
     textBody: String(preview.text || ""),
     status: ["queued", "sent", "failed", "skipped", "acknowledged"].includes(status) ? status : "queued",
@@ -111,6 +130,7 @@ export function summarizeAdminEmailAlerts({ alerts = [], settings = DEFAULT_ADMI
   let unread = 0;
   let bookingCount = 0;
   let modelCount = 0;
+  let paymentCount = 0;
 
   for (const item of list) {
     const st = String(item?.status || "queued").toLowerCase();
@@ -121,6 +141,7 @@ export function summarizeAdminEmailAlerts({ alerts = [], settings = DEFAULT_ADMI
 
     if (item?.isRead === false) unread += 1;
     if (item?.type === "model") modelCount += 1;
+    else if (item?.type === "payment") paymentCount += 1;
     else if (item?.type === "booking") bookingCount += 1;
   }
 
@@ -133,6 +154,7 @@ export function summarizeAdminEmailAlerts({ alerts = [], settings = DEFAULT_ADMI
     unread,
     bookingCount,
     modelCount,
+    paymentCount,
     activeCount: (cfg.bookingAlertsEnabled ? 1 : 0) + (cfg.modelAlertsEnabled ? 1 : 0)
   };
 }
@@ -141,6 +163,7 @@ export function filterAdminEmailAlerts(alerts = [], filter = "all") {
   const list = Array.isArray(alerts) ? alerts : [];
   if (filter === "booking") return list.filter((a) => a?.type === "booking");
   if (filter === "model") return list.filter((a) => a?.type === "model");
+  if (filter === "payment") return list.filter((a) => a?.type === "payment");
   if (filter === "unread") return list.filter((a) => a?.isRead === false);
   return list;
 }
@@ -210,6 +233,8 @@ export function renderAdminEmailAlertsSectionHtml({
               ? t("adminEmailAlertTypeModel")
               : alert.type === "company"
               ? t("adminEmailAlertTypeCompany")
+              : alert.type === "payment"
+              ? t("adminEmailAlertTypePayment")
               : t("adminEmailAlertTypeBooking");
           const isUnread = alert.isRead === false;
           const dispatchKey = `${alert.type}:${alert.recordId}`;
@@ -370,6 +395,7 @@ export function renderAdminEmailAlertsSectionHtml({
           <button type="button" class="chip-btn ${filter === "all" ? "active" : ""}" data-admin-alert-filter="all">${escapeHtml(t("filterAll"))} (${summary.total})</button>
           <button type="button" class="chip-btn ${filter === "booking" ? "active" : ""}" data-admin-alert-filter="booking">${escapeHtml(t("adminTabBookings"))} (${summary.bookingCount})</button>
           <button type="button" class="chip-btn ${filter === "model" ? "active" : ""}" data-admin-alert-filter="model">${escapeHtml(t("adminTabModels"))} (${summary.modelCount})</button>
+          <button type="button" class="chip-btn ${filter === "payment" ? "active" : ""}" data-admin-alert-filter="payment">${escapeHtml(t("adminEmailAlertTypePayment"))} (${summary.paymentCount})</button>
           <button type="button" class="chip-btn ${filter === "unread" ? "active" : ""}" data-admin-alert-filter="unread">${escapeHtml(t("adminEmailAlertsFilterUnread"))} (${summary.unread})</button>
         </div>
         ${

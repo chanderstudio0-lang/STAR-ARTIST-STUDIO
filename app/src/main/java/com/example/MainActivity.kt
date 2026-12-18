@@ -1,6 +1,7 @@
 package com.example
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
@@ -82,6 +83,7 @@ import com.example.ui.screens.PhotographerNetworkScreen
 import com.example.ui.screens.ProductionHouseScreen
 import com.example.ui.screens.ServiceCatalogScreen
 import com.example.ui.screens.ShootBookingScreen
+import com.example.ui.screens.WeddingAlbumDesignerScreen
 import com.example.ui.screens.StudioAnalyticsScreen
 import com.example.ui.screens.UpiPaymentScreen
 import com.example.ui.screens.UserProfileScreen
@@ -384,7 +386,8 @@ fun StudioMainContent(
                     artistDraftsRepository = draftsRepo,
                     artistBioRepository = bioRepo,
                     portfolioProjectsRepository = portfolioProjectsRepo,
-                    serviceCatalogReferenceRepository = catalogReferenceRepo
+                    serviceCatalogReferenceRepository = catalogReferenceRepo,
+                    acknowledgedAlertsPrefs = app.getSharedPreferences("studio_admin_alerts", Context.MODE_PRIVATE)
                 )
             }
         }
@@ -533,6 +536,9 @@ fun StudioMainContent(
     LaunchedEffect(isAdmin) {
         upiPaymentViewModel.setAdminMode(isAdmin)
     }
+    LaunchedEffect(isAdmin, allBookingPayments) {
+        studioViewModel.syncObservedPaymentsForAdminAlerts(if (isAdmin) allBookingPayments else emptyList())
+    }
     val bookingTrackerState by studioViewModel.bookingTrackerState.collectAsStateWithLifecycle()
     val allGalleryItems by studioViewModel.allGalleryItems.collectAsState()
     val blogPosts by studioViewModel.blogPosts.collectAsState()
@@ -540,6 +546,14 @@ fun StudioMainContent(
 
     val isLoadingGallery by studioViewModel.isLoadingGallery.collectAsState()
     val isLoadingAdmin by studioViewModel.isLoadingAdmin.collectAsState()
+    val adminDataError by studioViewModel.adminDataError.collectAsStateWithLifecycle()
+    val adminSectionErrors by studioViewModel.adminSectionErrors.collectAsStateWithLifecycle()
+    val busyModelIds by studioViewModel.busyModelIds.collectAsStateWithLifecycle()
+    val isBulkModelUpdating by studioViewModel.isBulkModelUpdating.collectAsStateWithLifecycle()
+    val orphanPublicModelIds by studioViewModel.orphanPublicModelIds.collectAsStateWithLifecycle()
+    val isCheckingOrphanModels by studioViewModel.isCheckingOrphanModels.collectAsStateWithLifecycle()
+    val isCleaningOrphanModels by studioViewModel.isCleaningOrphanModels.collectAsStateWithLifecycle()
+    val orphanCheckError by studioViewModel.orphanCheckError.collectAsStateWithLifecycle()
     val isLoadingUserData by studioViewModel.isLoadingUserData.collectAsState()
     val cachedStudioInfo by studioViewModel.cachedStudioInfo.collectAsState()
     val localArtistBio by studioViewModel.localArtistBio.collectAsState()
@@ -548,6 +562,8 @@ fun StudioMainContent(
     val voiceBookingPrefill by studioViewModel.voiceBookingPrefill.collectAsState()
     val studioAnnouncements by studioViewModel.studioAnnouncements.collectAsState()
     val myAppointmentNotifications by studioViewModel.myAppointmentNotifications.collectAsState()
+    val adminInboxAlerts by studioViewModel.adminInboxAlerts.collectAsStateWithLifecycle()
+    val notificationsError by studioViewModel.notificationsError.collectAsStateWithLifecycle()
     val unreadNotificationsCount by studioViewModel.unreadNotificationsCount.collectAsState()
     val fcmToken by studioViewModel.fcmToken.collectAsState()
     val announcementsOptIn by studioViewModel.announcementsOptIn.collectAsState()
@@ -1211,6 +1227,43 @@ fun StudioMainContent(
                         onUpdateModelStatus = { id, st, notes ->
                             studioViewModel.updateModelStatus(id, st, notes)
                         },
+                        onSetModelDisabled = { id, disabled, notes ->
+                            studioViewModel.setModelDisabled(id, disabled, notes)
+                        },
+                        onDeleteModel = { id ->
+                            studioViewModel.deleteModelRegistration(id)
+                        },
+                        onBulkUpdateModelStatus = { items, newStatus, onCompleted ->
+                            studioViewModel.bulkUpdateModelStatus(items, newStatus, onCompleted)
+                        },
+                        busyModelIds = busyModelIds,
+                        isBulkModelUpdating = isBulkModelUpdating,
+                        orphanPublicModelIds = orphanPublicModelIds,
+                        isCheckingOrphanModels = isCheckingOrphanModels,
+                        isCleaningOrphanModels = isCleaningOrphanModels,
+                        orphanCheckError = orphanCheckError,
+                        onRefreshOrphanModels = {
+                            studioViewModel.refreshOrphanPublicModels()
+                        },
+                        onCleanupOrphanModels = {
+                            studioViewModel.cleanupOrphanPublicModels()
+                        },
+                        adminDataError = adminDataError,
+                        sectionErrors = adminSectionErrors,
+                        onRetryAdminData = {
+                            studioViewModel.retryAdminData()
+                        },
+                        adminAlerts = adminInboxAlerts,
+                        notificationsError = notificationsError,
+                        onMarkAdminAlertRead = { alertId ->
+                            studioViewModel.markAdminAlertRead(alertId)
+                        },
+                        onMarkAllAdminAlertsRead = {
+                            studioViewModel.markAllNotificationsRead()
+                        },
+                        onRetryNotifications = {
+                            studioViewModel.retryNotifications()
+                        },
                         onUpdateBookingStatus = { id, st ->
                             studioViewModel.updateBookingStatus(id, st)
                         },
@@ -1269,6 +1322,9 @@ fun StudioMainContent(
                         onSendSparkRelayTestEmail = {
                             contentCreatorViewModel.adminSendSparkRelayTestEmail(language)
                         },
+                        onUpdateAlbumOrderStatus = { bookingId, nextStatus ->
+                            studioViewModel.updateWeddingAlbumOrderStatus(bookingId, nextStatus)
+                        },
                         onSignOut = {
                             val credentialManager = CredentialManager.create(context)
                             signOutUser(
@@ -1305,14 +1361,20 @@ fun StudioMainContent(
                         appointmentPushOptIn = appointmentPushOptIn,
                         announcements = studioAnnouncements,
                         appointmentNotifications = myAppointmentNotifications,
+                        adminAlerts = adminInboxAlerts,
+                        notificationsError = notificationsError,
                         isSubmitting = isSubmitting,
                         onBack = { studioViewModel.navigateTo(StudioScreen.Home) },
                         onSyncFcm = { studioViewModel.refreshFcmToken(context) },
+                        onRetryNotifications = { studioViewModel.retryNotifications() },
                         onUpdatePushPreferences = { annOpt, apptOpt ->
                             studioViewModel.updatePushPreferences(context, annOpt, apptOpt)
                         },
                         onMarkNotificationRead = { notifId ->
                             studioViewModel.markNotificationRead(notifId)
+                        },
+                        onMarkAdminAlertRead = { alertId ->
+                            studioViewModel.markAdminAlertRead(alertId)
                         },
                         onMarkAllNotificationsRead = {
                             studioViewModel.markAllNotificationsRead()
@@ -1374,6 +1436,29 @@ fun StudioMainContent(
                         onBack = { studioViewModel.navigateTo(StudioScreen.Home) },
                         onBookService = { serviceWithTier ->
                             studioViewModel.navigateToBookingWithService(serviceWithTier)
+                        },
+                        onOpenAlbumDesigner = {
+                            studioViewModel.navigateTo(StudioScreen.WeddingAlbumDesigner)
+                        },
+                        onOrderAlbumSize = { albumSize ->
+                            studioViewModel.openWeddingAlbumDesignerWithSize(albumSize)
+                        }
+                    )
+                }
+                is StudioScreen.WeddingAlbumDesigner -> {
+                    val preselectedAlbumSize by studioViewModel.selectedCatalogueAlbumSize.collectAsStateWithLifecycle()
+                    WeddingAlbumDesignerScreen(
+                        language = language,
+                        myBookings = myBookings,
+                        userProfile = userProfile,
+                        isSubmitting = isSubmitting,
+                        initialSize = preselectedAlbumSize,
+                        onBack = { studioViewModel.navigateTo(StudioScreen.ServiceCatalog) },
+                        onSubmitAlbumOrder = { albumBookingPayload, onSuccess ->
+                            studioViewModel.submitWeddingAlbumOrder(
+                                orderBooking = albumBookingPayload,
+                                onSuccess = onSuccess
+                            )
                         }
                     )
                 }
@@ -1741,7 +1826,10 @@ fun StudioMainContent(
                 }
             }
 
-            if (currentScreen !is StudioScreen.PrivacyAndConsent && currentScreen !is StudioScreen.PhotoPreview) {
+            if (currentScreen !is StudioScreen.PrivacyAndConsent &&
+                currentScreen !is StudioScreen.PhotoPreview &&
+                currentScreen !is StudioScreen.AdminDashboard
+            ) {
                 StudioQuickActionsMenu(
                     currentScreen = currentScreen,
                     language = language,

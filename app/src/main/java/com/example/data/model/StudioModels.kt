@@ -1,5 +1,6 @@
 package com.example.data.model
 
+import androidx.annotation.Keep
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentId
 import com.google.firebase.firestore.IgnoreExtraProperties
@@ -42,6 +43,7 @@ data class UserProfile(
     }
 }
 
+@Keep
 @IgnoreExtraProperties
 data class ModelRegistration(
     @DocumentId val id: String = "",
@@ -57,7 +59,11 @@ data class ModelRegistration(
     val status: String = "pending", // "pending", "approved", "rejected"
     val adminNotes: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    @ServerTimestamp val updatedAt: Timestamp? = null,
+    @get:PropertyName("isDisabled")
+    @field:PropertyName("isDisabled")
+    val isDisabled: Boolean = false,
+    val photoConsent: Boolean? = null
 )
 
 @IgnoreExtraProperties
@@ -152,6 +158,25 @@ data class AppointmentNotification(
     @field:PropertyName("isRead")
     val isRead: Boolean = false,
     val channelType: String = "appointment_status",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@IgnoreExtraProperties
+data class AdminEmailAlert(
+    @DocumentId val id: String = "",
+    val type: String = "booking",
+    val recordId: String = "",
+    val recipientEmail: String = "",
+    val subject: String = "",
+    val summary: String = "",
+    val status: String = "queued",
+    val source: String = "",
+    val messageId: String = "",
+    val errorMessage: String = "",
+    @get:PropertyName("isRead")
+    @field:PropertyName("isRead")
+    val isRead: Boolean = false,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
